@@ -21,9 +21,21 @@ docker run --rm --network none metakat-worker:test
 ```
 
 Copy `compose.worker.yml` and `worker.env.example` to a deployment directory,
-rename the environment file to `worker.env` and edit the nonsecret settings.
+rename the environment file to `worker.env` and fill the uncommented required
+settings: image, API URL, host data directory and worker key path. Optional settings
+are documented with their defaults; uncomment and edit whichever you need.
+Compose loads this file into the worker, including polling, cleanup, processing,
+logging, mail, status reports and custom error messages. No YAML edits are needed.
+Keep it beside the Compose file; if renaming it, also set `WORKER_ENV_FILE` to its
+path, because `--env-file` alone changes only Compose's substitution input.
 Store credentials in separate mode-600 files readable by `WORKER_UID`; use
-absolute paths. The selected UID/GID must own the data directory. The default
+absolute host paths for `WORKER_DATA_DIR` and `WORKER_KEY_PATH`. For OpenRouter,
+put its key in `WORKER_DATA_DIR/secrets/openrouter.key` and uncomment
+`OPENROUTER_API_KEY_FILE=/data/secrets/openrouter.key`. It is optional; engines
+without OpenRouter need no inference key. Other worker paths are container paths;
+keep persistent files under `/data`. Inline provider keys and SMTP passwords can
+also be set in `worker.env`; protect that file with mode 600 and use single quotes
+for literal values containing `$` or `#`. The selected UID/GID must own the data directory. The default
 image account is `10001:10001`. Do not share writable caches between workers.
 
 ```bash

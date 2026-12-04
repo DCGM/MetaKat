@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -11,6 +12,17 @@ DOCKER = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("check_version", DOCKER / "check_version.py")
 version_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(version_module)
+
+
+def test_env_template_documents_all_worker_settings():
+    from metakat.worker.docapi.config import Config
+
+    template = (DOCKER / "worker.env.example").read_text()
+    names = set(re.findall(r"^(?:# )?([A-Z][A-Z_0-9]*)=", template, re.MULTILINE))
+    # Authentication is mounted by Compose, rather than configured twice.
+    assert set(Config.setting_names()) - names == {"WORKER_KEY", "WORKER_KEY_FILE"}
+    active = set(re.findall(r"^([A-Z][A-Z_0-9]*)=", template, re.MULTILINE))
+    assert active == {"WORKER_IMAGE", "API_URL", "WORKER_DATA_DIR", "WORKER_KEY_PATH"}
 
 
 @pytest.mark.parametrize("version,tag,valid", [
