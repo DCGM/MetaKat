@@ -1,0 +1,93 @@
+# MetaKat worker image
+
+This directory packages the DocAPI queue worker. Build from the repository root
+(the build context includes the package and submodules), after initializing submodules:
+
+```bash
+git submodule update --init --recursive
+VERSION=$(python3 metakat/worker/docapi/docker/check_version.py)
+docker build --target worker -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:local \
+  --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$(git rev-parse HEAD)" \
+  --build-arg DOCAPI_COMMIT="$(git rev-parse HEAD:libs/DocAPI)" .
+docker run --rm metakat-worker:local --version
+```
+
+`worker` is the production target; `test` adds the suite and test tools. CI runs
+the latter without external networking and publishes only the former on release
+tags. Both install the same locked runtime and the checked-out submodules.
+
+```bash
+docker build --target test -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:test .
+docker run --rm --network none metakat-worker:test
+```
+
+Copy `compose.worker.yml` and `worker.env.example` to a deployment directory,
+rename the environment file to `worker.env` and fill the uncommented required
+settings: image, API URL, host data directory and worker key path. Optional settings
+are documented with their defaults; uncomment and edit whichever you need.
+Compose loads this file into the worker, including polling, cleanup, processing,
+logging, mail, status reports and custom error messages. No YAML edits are needed.
+Keep it beside the Compose file; if renaming it, also set `WORKER_ENV_FILE` to its
+path, because `--env-file` alone changes only Compose's substitution input.
+Store credentials in separate mode-600 files readable by `WORKER_UID`; use
+absolute host paths for `WORKER_DATA_DIR` and `WORKER_KEY_PATH`. For OpenRouter,
+put its key in `WORKER_DATA_DIR/secrets/openrouter.key` and uncomment
+`OPENROUTER_API_KEY_FILE=/data/secrets/openrouter.key`. It is optional; engines
+without OpenRouter need no inference key. Other worker paths are container paths;
+keep persistent files under `/data`. Inline provider keys and SMTP passwords can
+also be set in `worker.env`; protect that file with mode 600 and use single quotes
+for literal values containing `$` or `#`. The selected UID/GID must own the data directory. The default
+image account is `10001:10001`. Do not share writable caches between workers.
+
+```bash
+docker compose --env-file worker.env -f compose.worker.yml config --quiet
+docker compose --env-file worker.env -f compose.worker.yml up -d
+```
+
+Full deployment instructions, GPU setup, migration and rollback:
+[Deploying the worker](https://github.com/DCGM/MetaKat/wiki/Deploying-the-worker).
+Version policy, lock updates and publishing:
+[Worker releases](https://github.com/DCGM/MetaKat/wiki/Worker-releases).
+
+Dependency requirements in `pyproject.toml` and the submodules describe allowed
+versions; they do not certify a working environment. `requirements.in` supplies
+the roots for resolution. The committed `requirements.lock` is the manually
+reviewed, tested selection of the newest working releases for Python 3.12 on
+Linux x86-64, including transitive dependencies. Builds and CI install this exact
+selection and never refresh it automatically.
+
+The 2026-12-04 lock uses PyTorch 2.13.0+cu129 / CUDA 12.9, Transformers 5.0.0,
+NumPy 2.5.5, OpenCV 5.1.0.95 and PyMuPDF 2.2. Transformers is bounded to
+`>=4.57.6,<5.1`: 5.1 removes the ModernBERT attention-mask method used by our
+padding fix, and 5.18 also changes DINO attention checkpoint keys. The worker
+deliberately stays on the official CUDA 12.9 wheel channel; 2.13.0 is its newest
+available PyTorch release for this target. The two `--find-links`
+entries in the lock let pip fetch those exact CUDA wheels while other packages
+come from PyPI. The aligner submodule still requires OR-Tools 9.14. Supporting versions outside these bounds
+requires code changes and model validation, rather than only regenerating the lock.
+
+Validation of this selection: 1,323 tests passed in the clean installed image
+without networking, worker startup/shutdown and CUDA/BF16 checks passed, and
+non-VLM monograph (36 pages) and periodical (4 pages) jobs completed through
+local DocAPI in the Compose container on an RTX 3090. Their JSON, MODS and PDF
+outputs were checked, using the installed package without mounting repository
+source. The image includes the compiler toolchain used by ModernBERT's runtime
+TorchInductor/Triton compilation; CI exercises an offline compiled operation. The job checks used encoder batches of one and a limited GPU memory budget.
+
+For an intentional refresh, resolve to a temporary candidate file with `uv pip
+compile --upgrade --torch-backend cu129 --emit-find-links`, review its diff, then
+test that exact selection in a clean image and representative jobs. Adopt it only after validation; retain or bound
+older versions when newer ones fail. See the wiki's release instructions for the
+command and checks.
+
+`pyproject.toml` is the version authority. Release tags are `vMAJOR.MINOR.PATCH`
+and must match it. Full tags are never reused; patches include dependency/image
+rebuilds. During 0.x, breaking changes require a minor bump and migration notes;
+from 1.0 they require a major bump. Worker, engine and DocAPI versions are
+independent. GHCR gets full versions and floating major/minor/latest aliases;
+production should pin a release digest. A release must be on main and pass CI.
+
+The first planned image is `ghcr.io/dcgm/metakat-worker:v0.1.0`; it exists only
+after the release tag workflow succeeds. This setup does not migrate a running
+worker. The image supports API-backed VLM engines; local vLLM and optional
+FlashAttention are not included.

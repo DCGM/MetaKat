@@ -1,0 +1,8 @@
+# Dependency roots for a candidate lock; package ranges alone do not prove compatibility.
+# Review the resolved versions and validate the exact lock before committing it.
+# Resolve with --torch-backend cu129 and export these wheel locations with --emit-find-links.
+--find-links https://download.pytorch.org/whl/cu129/torch/
+--find-links https://download.pytorch.org/whl/cu129/torchvision/
+.[worker]
+./libs/DocAPI[worker]
+./libs/text-geometry-aligner

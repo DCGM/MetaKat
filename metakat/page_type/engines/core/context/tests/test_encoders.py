@@ -11,6 +11,26 @@ from metakat.page_type.engines.core.context import mmbert as mmbert_module
 from metakat.page_type.engines.core.context.mmbert import MmbertEncoder
 
 
+def test_mmbert_padding_patch_with_real_modernbert():
+    from transformers import ModernBertConfig, ModernBertModel
+
+    config = ModernBertConfig(
+        hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+        num_attention_heads=4, vocab_size=128, pad_token_id=0,
+        max_position_embeddings=64, local_attention=16,
+        global_attn_every_n_layers=2, attn_implementation='sdpa',
+    )
+    model = ModernBertModel(config).eval()
+    mmbert_module.patch_padding_nan(model)
+    with torch.inference_mode():
+        hidden = model(
+            input_ids=torch.tensor([[1, 2, 3, 4], [1, 2, 0, 0]]),
+            attention_mask=torch.tensor([[1, 1, 1, 1], [1, 1, 0, 0]]),
+        ).last_hidden_state
+    assert hidden.shape == (2, 4, 32)
+    assert torch.isfinite(hidden).all()
+
+
 def dump_image_reference(path, image_size):
     """Frozen preprocessing from the retired image dump command."""
     with Image.open(path) as image:

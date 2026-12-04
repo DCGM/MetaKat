@@ -278,8 +278,9 @@ def worker_description() -> str:
         except (OSError, subprocess.SubprocessError):
             return "unknown"
 
-    return (f"metakat {commit(Path(metakat.__file__).parent)}, "
-            f"docapi {commit(Path(doc_api.__file__).parent)}, {socket.gethostname()}")
+    return (f"metakat {os.environ.get('APP_GIT_COMMIT') or commit(Path(metakat.__file__).parent)}, "
+            f"docapi {os.environ.get('DOCAPI_GIT_COMMIT') or commit(Path(doc_api.__file__).parent)}, "
+            f"{socket.gethostname()}")
 
 
 def _extension_set(value: str) -> set:

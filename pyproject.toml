@@ -9,14 +9,15 @@ description = "Enriches an ordered batch of document pages with structured metad
 readme = "metakat/README.md"
 requires-python = ">=3.12"
 
-# Versions are pinned to the environment MetaKat is currently running in
-# (Python 3.12.13). Upgrades are deliberate and wholesale, not incremental:
-# bump these together, fix the code, re-run the suite.
+# Minimum supported versions belong here. The Docker worker requirements.lock
+# records the exact, tested runtime (including transitive dependencies).
+# Fresh package installs may resolve newer versions; refresh and test the lock
+# deliberately before publishing a worker image.
 dependencies = [
-    "pydantic==2.13.4",
-    "PyYAML==6.0.3",
-    "natsort==8.4.0",
-    "Pillow==12.3.0",
+    "pydantic>=2.13.4",
+    "PyYAML>=6.0.3",
+    "natsort>=8.4.0",
+    "Pillow>=12.3.0",
 ]
 
 [project.optional-dependencies]
@@ -29,18 +30,20 @@ dependencies = [
 # Fetching a KNAV volume whose contents page has no ALTO also needs easyocr,
 # left out here: it brings torch and its own OpenCV build.
 vis = [
-    "PyMuPDF==1.27.2.3",
-    "numpy==1.26.4",
-    "opencv-python==4.8.0.76",
+    "PyMuPDF>=1.27.2.3",
+    "numpy>=1.26.4",
+    "opencv-python>=4.8.0.76",
 ]
 
 # The deep-learning runtime used by [inference]. This is an internal grouping
 # rather than a tier to install on its own: no engine reports it as the extra
 # to install.
 torch = [
-    "torch==2.8.0",
-    "torchvision==0.23.0",
-    "transformers==4.57.6",
+    "torch>=2.8.0",
+    "torchvision>=0.23.0",
+    # mmBERT's padding fix uses ModernBertModel._update_attention_mask,
+    # removed in 5.1. DINO's checkpoint key layout also changes in 5.18.
+    "transformers>=4.57.6,<5.1",
 ]
 
 # Everything the processing pipeline needs on top of the base IO layer: the
@@ -56,16 +59,19 @@ torch = [
 # ultralytics depends on torch, so this tier is never lighter than [torch].
 inference = [
     "metakat[torch]",
-    "ultralytics==8.4.70",
-    "numpy==1.26.4",
-    "opencv-python==4.8.0.76",
-    "ortools==9.14.6206",
+    "ultralytics>=8.4.70",
+    # Ultralytics' Image.open wrapper imports this when an image cannot be read.
+    # Install it explicitly instead of letting the runtime invoke pip.
+    "pi-heif>=1.4.0",
+    "numpy>=1.26.4",
+    "opencv-python>=4.8.0.76",
+    "ortools>=9.14.6206",
     "text-geometry-aligner",
 ]
 
 # metakat/worker/docapi is a thin wrapper around the pipeline: the engines it
 # runs, the PDF exporter it writes when STORE_METAKAT_PDF is set (from [vis],
-# whose numpy and OpenCV are the ones [inference] pins), and the DocAPI client
+# whose numpy and OpenCV requirements match [inference]), and the DocAPI client
 # it polls for jobs.
 #
 # doc-api's own worker extra keeps the API service's stack -- SQLAlchemy,
@@ -82,21 +88,22 @@ worker = [
 # build on [inference].
 vlm = [
     "metakat[inference]",
-    "openai==3.24.0",
-    "jsonschema==4.26.0",
-    "Jinja2==3.1.6",
+    "openai>=3.24.0",
+    "jsonschema>=4.26.0",
+    "Jinja2>=3.1.6",
 ]
 
 # Optional, outside [inference]: it compiles against the installed torch and CUDA toolkit. With flash-attn the
 # mmBERT page-text encoder runs unpadded attention (about 1.6x faster on CUDA), without it the padded sdpa
 # path, which gives the same vectors to float16 rounding and a cosine of 0.9999 or better.
 flash = [
-    "flash-attn==2.8.3.post1",
+    "flash-attn>=2.8.3.post1",
 ]
 
 dev = [
     "pytest>=8.3",
     "pytest-cov>=5.0",
+    "lxml>=4.9.4",
 ]
 
 all = ["metakat[worker,dev]"]

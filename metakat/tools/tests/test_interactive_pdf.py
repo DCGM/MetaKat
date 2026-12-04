@@ -67,7 +67,11 @@ def test_full_width_panel_bands_and_stacked_confidences(tmp_path, page_image, do
             assert band["rect"].x0 == pytest.approx(image.x1)
             assert band["rect"].x1 == pytest.approx(rendered.rect.x1)
             assert band["rect"].height == pytest.approx(bands[0]["rect"].height)
-            conf, = rendered.search_for(confidence)
+            # Search literal panel text: dehyphenation can remove the standalone
+            # "--" placeholder in newer MuPDF versions.
+            conf, = rendered.search_for(
+                confidence, flags=pymupdf.TEXTFLAGS_SEARCH & ~pymupdf.TEXT_DEHYPHENATE,
+            )
             assert conf.y0 > band["rect"].y1
             if label:
                 text, = rendered.search_for(label)
