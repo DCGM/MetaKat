@@ -7,6 +7,16 @@ import torch
 from transformers import AutoModel, AutoTokenizer
 
 
+def prepare_text(text, normalization='none', max_chars=4000):
+    """Normalize before truncation, matching embeddings.text.normalization in training."""
+    if normalization == 'ocr_lines':
+        lines = (' '.join(line.split()) for line in text.split('\n'))
+        text = '\n'.join(line for line in lines if line)
+    elif normalization != 'none':
+        raise ValueError(f'Unsupported text normalization: {normalization}')
+    return text[:max_chars] if text.strip() else ''
+
+
 def patch_padding_nan(model):
     """Keep fully masked ModernBERT padding queries finite (Transformers 4.57)."""
     original = model._update_attention_mask
@@ -26,11 +36,13 @@ def default_attention(device):
 
 class MmbertEncoder:
     def __init__(self, model_dir, device='cpu', batch_size=8, max_tokens_per_batch=16384,
-                 max_length=8192, max_chars=4000, attn_implementation=None):
+                 max_length=8192, max_chars=4000, attn_implementation=None, normalization='none'):
         if min(batch_size, max_tokens_per_batch, max_length, max_chars) < 1 or max_length < 2:
             raise ValueError('Invalid text encoding limits')
         if max_tokens_per_batch < max_length:
             raise ValueError('text token budget must accommodate max_length')
+        prepare_text('', normalization, max_chars)
+        self.normalization = normalization
         self.device, self.batch_size = torch.device(device), batch_size
         self.max_tokens_per_batch, self.max_length, self.max_chars = max_tokens_per_batch, max_length, max_chars
         self.tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
@@ -60,7 +72,7 @@ class MmbertEncoder:
             indices = [first + i for i, text in enumerate(chunk) if text is not None]
             if not indices:
                 continue
-            inputs = [chunk[i - first][:self.max_chars] if chunk[i - first].strip() else '' for i in indices]
+            inputs = [prepare_text(chunk[i - first], self.normalization, self.max_chars) for i in indices]
             ids = self.tokenizer(inputs, add_special_tokens=True, truncation=False,
                                  return_attention_mask=False)['input_ids']
             ids = [x if len(x) <= self.max_length else x[:self.max_length - 1] + x[-1:] for x in ids]

@@ -68,9 +68,30 @@ class PageTypeCoreEngineContext(PageTypeCoreEngine):
         self.device = torch.device(self.config.get('device', 'cuda' if torch.cuda.is_available() else 'cpu'))
         # Deployment artifacts contain tensors and primitive metadata only, never optimizer/RNG pickle.
         state = torch.load(self.config['checkpoint_path'], map_location='cpu', weights_only=True)
-        if (state.get('format') != 'metakat_context_v4'
+        if (state.get('format') not in ('metakat_context_v4', 'metakat_context_v5')
                 or tuple(state['page_types']) != PAGE_TYPES or tuple(state['placements']) != PLACEMENTS):
             raise ValueError('Unsupported context inference artifact or label order; export the training checkpoint first')
+        if state['format'] == 'metakat_context_v4' and state['specification'].get('auxiliary_edges') is not True:
+            raise ValueError('Legacy v4 artifacts require auxiliary heads')
+        text_config = dict(self.config.get('text', {}))
+        if state['format'] == 'metakat_context_v5':
+            self.feature_precision = state.get('feature_precision')
+            if self.feature_precision not in ('float16', 'float32'):
+                raise ValueError('Unsupported or missing feature precision contract')
+            contract = state.get('text_preprocessing')
+            if (not isinstance(contract, dict) or set(contract) != {'normalization', 'max_chars', 'max_length'}
+                    or contract['normalization'] not in ('none', 'ocr_lines')
+                    or type(contract['max_chars']) is not int or contract['max_chars'] < 1
+                    or type(contract['max_length']) is not int or contract['max_length'] < 2):
+                raise ValueError('Unsupported or missing text preprocessing contract')
+            for key, value in contract.items():
+                if key in text_config and text_config[key] != value:
+                    raise ValueError(f'Text {key} differs from checkpoint preprocessing')
+                text_config[key] = value
+        elif text_config.get('normalization', 'none') != 'none':
+            raise ValueError('Legacy v4 artifacts require unchanged text preprocessing')
+        else:
+            self.feature_precision = 'float32'
         self.model = from_specification(state['specification'])
         base_dims = {k: v for k, v in self.model.dims.items() if k not in ('pagination', 'boundaries')}
         self.pagination = state.get('pagination')
@@ -92,7 +113,8 @@ class PageTypeCoreEngineContext(PageTypeCoreEngine):
             self.inference.tail, self.inference.overlap_merge, self.inference.ramp_end,
             self.inference.ignored_edge_pages,
             self.inference.ramp_end - self.inference.ignored_edge_pages, self.inference.ramp_power)
-        self.stats = AltoStatsEncoder(state['features']['normalization'])
+        self.stats = AltoStatsEncoder(state['features']['normalization'],
+                                      state['features'].get('stats_extra_groups'))
         self.stats.validate_feature_state(state['features'], base_dims)
         # Labels in training use archive spellings (FlyLeaf, TitlePage, ...).
         by_archive_label = {('FlyLeaf' if t is PageType.FLY_LEAF else t.value[0].upper() + t.value[1:]): t
@@ -108,7 +130,7 @@ class PageTypeCoreEngineContext(PageTypeCoreEngine):
         self.dino = DinoEncoder(self.config['image_checkpoint_path'], self.device,
                                 **self.config.get('image', {}))
         self.mmbert = MmbertEncoder(self.config['text_model_dir'], self.device,
-                                    **self.config.get('text', {}))
+                                    **text_config)
         if {'image': self.dino.dim, 'text': self.mmbert.dim, 'stats': self.stats.dim} != base_dims:
             raise ValueError('Feature encoder dimensions differ from context checkpoint')
 
@@ -139,6 +161,10 @@ class PageTypeCoreEngineContext(PageTypeCoreEngine):
         values['pagination'] = encode_page_numbers(
             [p.page_number for p in pages], self.pagination['cap'])
         values['presence'] = np.stack((image_present, text_present, stats_present), axis=-1).astype(np.float32)
+        if self.feature_precision == 'float16':
+            # The native training store rounds the normalized main signals to FP16.
+            for name in ('image', 'text', 'stats'):
+                values[name] = values[name].astype(np.float16).astype(np.float32)
         return values
 
     def predict(self, pages: list[PageTypeInput]) -> list[PageTypePrediction]:

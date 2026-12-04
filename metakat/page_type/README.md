@@ -362,7 +362,8 @@ paths; re-export the selected checkpoint when the contract changes.
 Export a **trusted local** checkpoint from `classification-with-context`:
 
 ```bash
-python -m page_sequence.export --checkpoint /path/to/best.pt --output /models/context.pt
+python -m page_sequence.export --checkpoint /path/to/best.pt --output /models/context.pt \
+  --text-normalization ocr_lines
 ```
 
 The exporter reads the training pickle once and writes tensors plus primitive
@@ -374,17 +375,22 @@ training-validation overlap rather than copying it into deployment. Optimizer st
 source paths are omitted. Export the selected `best.pt`, rather than assuming
 the last update is best. No trained checkpoint is bundled with the code.
 
-The only accepted format is `metakat_context_v4`, with:
+Current exports use `metakat_context_v5`. Existing `metakat_context_v4` packages
+remain supported with their original text processing and auxiliary heads. Both use:
 
 - a BERT backbone and separate image, text, statistics, pagination, and boundary MLPs;
 - five boundary bits per page: scan start, scan end, document metadata provided,
   document start, document end;
 - per-page type and side heads;
 - the learned adjacent-pair boundary head;
-- independent linear page-start and page-end heads.
+- optional independent linear page-start and page-end heads (present in v4;
+  absent in the r25 v1.8 packages).
 
-Loading validates the architecture, label order, all five heads with strict
-weight loading, pagination policy, feature schema, and encoder dimensions.
+Loading validates the architecture, label order, every declared head with strict
+weight loading, pagination policy, feature schema, and encoder dimensions. V5 also
+records text normalization, character/token caps and normalized feature precision.
+Conflicting text settings fail before loading the feature encoders. Set the export
+normalization to match the embeddings used for training; r25 uses `ocr_lines`.
 Legacy v1/v2/v3 artifacts, missing head weights, and other architectures fail;
 artifact/schema checks precede loading the feature encoders.
 
@@ -408,21 +414,27 @@ The context implementation lives in `engines/core/context/`:
 |---|---|
 | `dino.py` | Image embeddings: final normalized CLS token after a 224 × 224 whole-image resize with OpenCV INTER_AREA and ImageNet scaling. |
 | `mmbert.py` | OCR text embeddings: attention-masked mean pooling, head truncation preserving the final special token, and the training dump's padding-NaN fix. |
-| `alto_stats.py` | ALTO/PAGE XML text and layout extraction, all 3,324 raw statistics, and all 147 grouped normalized features. |
+| `alto_stats.py` | ALTO/PAGE XML text and layout extraction, 3,324 raw statistics, and the checkpoint's grouped normalized view (147 base features; r25 appends 33 to make 180). |
 | `pagination.py` | The same candidate filtering and five-feature pagination encoding used in training. |
 | `context.py` | Feature extraction orchestration, contextual model invocation, whole-scan merging, semantic outputs, and the standalone command. |
 | `dinov2_checkpoint.py` | Strict conversion and loading of the LightlyTrain image checkpoint into the inference backbone. |
 | `models.py`, `merging.py`, `labels.py`, `_page_stats.py`, `_ocr_xml.py` | Local architecture, scanning, class order, and feature-contract implementations. |
 
-OCR lines are reconstructed in top-to-bottom order and joined with newlines.
-`text.max_chars: 4000` mirrors the pilot's database text cap; text is capped
-before embedding. Statistics always use the whole OCR page. A different text
-export must be checked for equivalent reconstruction and capping even when
-its OCR content is otherwise the same.
+Text embeddings use OCR block/line order, joined with newlines. With `ocr_lines`,
+whitespace within each line is collapsed, empty lines are removed, and only then
+is the text capped at 4,000 characters. This removes the empty-line difference
+between equivalent ALTO and PAGE XML exports. A present blank OCR page is encoded
+as an empty string; missing OCR disables the text branch. V4 keeps its previous
+text reconstruction and truncation. Statistics use the entire page, with the
+original vertical ordering for text statistics; text-embedding normalization
+does not change statistics. Source-format geometry and confidence differences
+can still change stats even when recognized text agrees.
 
 Dense vectors and raw statistics round through FP16 as in the training stores.
 Dense vectors are then L2 normalized; statistics use the saved bounded
-normalizer and are divided by `sqrt(147)`. The separate projections combine
+normalizer and are divided by `sqrt(stats_dim)`. V5 additionally reproduces the
+FP16 rounding of normalized image, text and stats features when trained with
+the native training store. The separate projections combine
 these inputs with availability flags. Missing branches are masked after their
 MLPs so biases do not create a false signal.
 

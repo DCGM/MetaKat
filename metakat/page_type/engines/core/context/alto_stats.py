@@ -8,8 +8,8 @@ from ._page_stats import (PageStats, PageStatsNormalization, alto_features, alto
 
 
 class AltoStatsEncoder:
-    def __init__(self, normalization='fixed_v1'):
-        self.stats = PageStats()
+    def __init__(self, normalization='fixed_v1', extra_groups=None):
+        self.stats = PageStats(extra_groups=extra_groups)
         self.normalization = (True if normalization == 'fixed_v1'
                               else PageStatsNormalization.from_dict(normalization))
         self.names = self.stats.grouped_names()
@@ -59,6 +59,8 @@ class AltoStatsEncoder:
             'stats_block_scale': '1/sqrt(dim)', 'coordinate_normalization': 'clip_page_fractions_0_1',
             'modality_order': ['image', 'text', 'stats'], 'dims': dims,
         }
+        if self.stats.extra_groups:
+            expected['stats_extra_groups'] = {g: list(s) for g, s in self.stats.extra_groups.items()}
         # Older training state uses tuples for names; JSON artifacts use lists.
         import json
         if json.loads(json.dumps(state)) != json.loads(json.dumps(expected)):

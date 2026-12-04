@@ -1,4 +1,4 @@
-"""Deployment architecture: BERT, five separate feature MLPs and five task heads."""
+"""Deployment architecture: BERT, five feature MLPs and optional auxiliary heads."""
 import torch
 from torch import nn
 
@@ -77,7 +77,7 @@ class Fusion(nn.Module):
 
 
 class PageTagger(nn.Module):
-    def __init__(self, backbone, dims, fusion='separate_mlp', num_types=len(PAGE_TYPES)):
+    def __init__(self, backbone, dims, fusion='separate_mlp', num_types=len(PAGE_TYPES), auxiliary_edges=True):
         super().__init__()
         self.backbone, self.dims, self.fusion_kind, self.num_types = backbone, dims, fusion, num_types
         h = backbone.hidden_size
@@ -85,8 +85,10 @@ class PageTagger(nn.Module):
         self.type_head = nn.Linear(h, num_types)
         self.placement_head = nn.Linear(h, len(PLACEMENTS))
         self.start_head = nn.Sequential(nn.Linear(4 * h, h), nn.GELU(), nn.Linear(h, 1))
-        self.page_start_head = nn.Linear(h, 1)
-        self.page_end_head = nn.Linear(h, 1)
+        self.auxiliary_edges = auxiliary_edges
+        if auxiliary_edges:
+            self.page_start_head = nn.Linear(h, 1)
+            self.page_end_head = nn.Linear(h, 1)
 
     def forward(self, features, attention_mask):
         if not attention_mask.any(dim=-1).all():
@@ -101,25 +103,29 @@ class PageTagger(nn.Module):
         pair_mask[:, 1:] &= attention_mask[:, :-1]
         output = {'type_logits': self.type_head(h), 'placement_logits': self.placement_head(h),
                   'starts_document_logits': starts, 'pair_mask': pair_mask}
-        output.update(page_start_logits=self.page_start_head(h).squeeze(-1),
-                      page_end_logits=self.page_end_head(h).squeeze(-1))
+        if self.auxiliary_edges:
+            output.update(page_start_logits=self.page_start_head(h).squeeze(-1),
+                          page_end_logits=self.page_end_head(h).squeeze(-1))
         return output
 
     def specification(self):
         spec = {'backbone': self.backbone.specification(), 'dims': self.dims,
                 'fusion': self.fusion_kind, 'num_types': self.num_types}
-        spec['auxiliary_edges'] = True
+        if self.auxiliary_edges:
+            spec['auxiliary_edges'] = True
         return spec
 
 
 def from_specification(spec):
-    if (spec.get('auxiliary_edges') is not True or spec.get('backbone', {}).get('kind') != 'bert'
+    if (type(spec.get('auxiliary_edges', False)) is not bool or spec.get('backbone', {}).get('kind') != 'bert'
             or spec.get('fusion') != 'separate_mlp' or spec.get('dims', {}).get('pagination') != 5
             or spec.get('scan_borders') or spec.get('dims', {}).get('boundaries') != 5
+            or spec.get('disabled_inputs')
+            or spec.get('enabled_modalities', ['image', 'text', 'stats']) != ['image', 'text', 'stats']
             or set(spec.get('dims', {})) != {'image', 'text', 'stats', 'pagination', 'boundaries'}):
-        raise ValueError('Context inference requires five-bit boundary and pagination-aware BERT with separate MLPs and auxiliary start/end heads')
+        raise ValueError('Context inference requires five-bit boundary and pagination-aware BERT with separate MLPs and all modalities')
     b = spec['backbone']
     backbone = BertBackbone.create(pretrained=False, config=b['config'])
     if 'initial_scale' in b:
         backbone.initial_scale = b['initial_scale']
-    return PageTagger(backbone, spec['dims'], spec['fusion'], spec['num_types'])
+    return PageTagger(backbone, spec['dims'], spec['fusion'], spec['num_types'], spec.get('auxiliary_edges', False))

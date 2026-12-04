@@ -170,6 +170,7 @@ def test_dense_normalization_handles_zero_missing_and_extreme_values():
 
 def test_feature_extraction_runs_complete_modality_passes_and_preserves_missing_ocr():
     engine = object.__new__(PageTypeCoreEngineContext)
+    engine.feature_precision = 'float32'
     engine.model = SimpleNamespace(dims={'image': 4, 'text': 3, 'stats': 2, 'pagination': 5, 'boundaries': 5})
     engine.pagination = {'cap': 10000}
     seen = []
