@@ -4,7 +4,7 @@ FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     BASE_DIR=/data HF_HOME=/data/huggingface HOME=/data
 
-# OpenCV's shared libraries; Python wheels supply the CUDA 12.8 runtime.
+# OpenCV's shared libraries; Python wheels supply the locked CUDA runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 COPY metakat/worker/docapi/docker/requirements.lock /tmp/requirements.lock

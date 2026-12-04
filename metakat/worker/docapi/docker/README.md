@@ -49,15 +49,33 @@ Full deployment instructions, GPU setup, migration and rollback:
 Version policy, lock updates and publishing:
 [Worker releases](https://github.com/DCGM/MetaKat/wiki/Worker-releases).
 
-Dependency requirements in `pyproject.toml` specify supported minimum versions,
-so regular package installs can resolve newer releases. `requirements.lock` in
-this directory pins the complete tested Docker runtime. Refresh it deliberately
-and run the container tests before adopting new dependency versions. The local
-submodules may impose additional compatibility constraints. Transformers is bounded
-to `>=4.57.6,<5.1`: 5.1 removes the ModernBERT attention-mask method used by our
-padding fix, and 5.18 also changes DINO attention checkpoint keys. The lock keeps
-the tested production selection at 4.57.6; supporting newer APIs requires code
-changes and model validation, rather than only regenerating the lock.
+Dependency requirements in `pyproject.toml` and the submodules describe allowed
+versions; they do not certify a working environment. `requirements.in` supplies
+the roots for resolution. The committed `requirements.lock` is the manually
+reviewed, tested selection of the newest working releases for Python 3.12 on
+Linux x86-64, including transitive dependencies. Builds and CI install this exact
+selection and never refresh it automatically.
+
+The 2026-12-04 lock uses PyTorch 2.13.0+cu129 / CUDA 12.9, Transformers 5.0.0,
+NumPy 2.5.5, OpenCV 5.1.0.95 and PyMuPDF 2.2. Transformers is bounded to
+`>=4.57.6,<5.1`: 5.1 removes the ModernBERT attention-mask method used by our
+padding fix, and 5.18 also changes DINO attention checkpoint keys. The worker
+deliberately stays on the official CUDA 12.9 wheel channel; 2.13.0 is its newest
+available PyTorch release for this target. The two `--find-links`
+entries in the lock let pip fetch those exact CUDA wheels while other packages
+come from PyPI. The aligner submodule still requires OR-Tools 9.14. Supporting versions outside these bounds
+requires code changes and model validation, rather than only regenerating the lock.
+
+Validation of this selection: 1,323 tests passed in the clean installed image
+without networking, worker startup/shutdown and CUDA/BF16 checks passed, and
+non-VLM monograph (36 pages) and periodical (4 pages) jobs completed on an RTX
+3090. The job checks used encoder batches of one and a limited GPU memory budget.
+
+For an intentional refresh, resolve to a temporary candidate file with `uv pip
+compile --upgrade --torch-backend cu129 --emit-find-links`, review its diff, then
+test that exact selection in a clean image and representative jobs. Adopt it only after validation; retain or bound
+older versions when newer ones fail. See the wiki's release instructions for the
+command and checks.
 
 `pyproject.toml` is the version authority. Release tags are `vMAJOR.MINOR.PATCH`
 and must match it. Full tags are never reused; patches include dependency/image
