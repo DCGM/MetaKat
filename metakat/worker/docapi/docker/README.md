@@ -1,11 +1,12 @@
 # MetaKat worker image
 
-Build from the repository root after initializing submodules:
+This directory packages the DocAPI queue worker. Build from the repository root
+(the build context includes the package and submodules), after initializing submodules:
 
 ```bash
 git submodule update --init --recursive
-VERSION=$(python3 docker/check_version.py)
-docker build --target worker -f docker/Dockerfile -t metakat-worker:local \
+VERSION=$(python3 metakat/worker/docapi/docker/check_version.py)
+docker build --target worker -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:local \
   --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$(git rev-parse HEAD)" \
   --build-arg DOCAPI_COMMIT="$(git rev-parse HEAD:libs/DocAPI)" .
 docker run --rm metakat-worker:local --version
@@ -16,7 +17,7 @@ the latter without external networking and publishes only the former on release
 tags. Both install the same locked runtime and the checked-out submodules.
 
 ```bash
-docker build --target test -f docker/Dockerfile -t metakat-worker:test .
+docker build --target test -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:test .
 docker run --rm --network none metakat-worker:test
 ```
 
