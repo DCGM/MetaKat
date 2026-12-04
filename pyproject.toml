@@ -41,7 +41,9 @@ vis = [
 torch = [
     "torch>=2.8.0",
     "torchvision>=0.23.0",
-    "transformers>=4.57.6",
+    # mmBERT's padding fix uses ModernBertModel._update_attention_mask,
+    # removed in 5.1. DINO's checkpoint key layout also changes in 5.18.
+    "transformers>=4.57.6,<5.1",
 ]
 
 # Everything the processing pipeline needs on top of the base IO layer: the
