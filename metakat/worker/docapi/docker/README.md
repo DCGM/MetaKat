@@ -53,7 +53,11 @@ Dependency requirements in `pyproject.toml` specify supported minimum versions,
 so regular package installs can resolve newer releases. `requirements.lock` in
 this directory pins the complete tested Docker runtime. Refresh it deliberately
 and run the container tests before adopting new dependency versions. The local
-submodules may impose additional compatibility constraints.
+submodules may impose additional compatibility constraints. Transformers is bounded
+to `>=4.57.6,<5.1`: 5.1 removes the ModernBERT attention-mask method used by our
+padding fix, and 5.18 also changes DINO attention checkpoint keys. The lock keeps
+the tested production selection at 4.57.6; supporting newer APIs requires code
+changes and model validation, rather than only regenerating the lock.
 
 `pyproject.toml` is the version authority. Release tags are `vMAJOR.MINOR.PATCH`
 and must match it. Full tags are never reused; patches include dependency/image
