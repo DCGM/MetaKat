@@ -10,6 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
 COPY metakat/worker/docapi/docker/requirements.lock /tmp/requirements.lock
 RUN python -m pip install -r /tmp/requirements.lock
 
+# ModernBERT's TorchInductor/Triton GPU path compiles kernels at runtime.
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG VERSION=0.1.0
 ARG COMMIT_SHA=unknown
 ARG DOCAPI_COMMIT=unknown

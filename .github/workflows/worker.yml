@@ -75,6 +75,7 @@ jobs:
         run: |
           docker run --rm --network none metakat-worker:release --version
           docker run --rm --network none metakat-worker:release python -c 'import torch; assert torch.version.cuda == "12.9", torch.version.cuda'
+          docker run --rm --network none metakat-worker:release python -c 'import torch; x=torch.ones(8); f=torch.compile(lambda t: t.sin()+1); torch.testing.assert_close(f(x), x.sin()+1)'
           docker run --rm --network none metakat-worker:release python -m metakat.worker.docapi.metakat_worker --help
           python metakat/worker/docapi/docker/smoke_worker.py metakat-worker:release
       - name: Publish tagged release to GHCR
