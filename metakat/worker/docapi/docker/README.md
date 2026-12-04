@@ -49,6 +49,12 @@ Full deployment instructions, GPU setup, migration and rollback:
 Version policy, lock updates and publishing:
 [Worker releases](https://github.com/DCGM/MetaKat/wiki/Worker-releases).
 
+Dependency requirements in `pyproject.toml` specify supported minimum versions,
+so regular package installs can resolve newer releases. `requirements.lock` in
+this directory pins the complete tested Docker runtime. Refresh it deliberately
+and run the container tests before adopting new dependency versions. The local
+submodules may impose additional compatibility constraints.
+
 `pyproject.toml` is the version authority. Release tags are `vMAJOR.MINOR.PATCH`
 and must match it. Full tags are never reused; patches include dependency/image
 rebuilds. During 0.x, breaking changes require a minor bump and migration notes;
