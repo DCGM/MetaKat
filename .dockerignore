@@ -9,8 +9,6 @@
 !libs/DocAPI/**
 !libs/text-geometry-aligner/
 !libs/text-geometry-aligner/**
-!docker/
-!docker/**
 **/.git
 **/.git/**
 **/.*key*

@@ -555,7 +555,7 @@ polls again; it does not exit after a job.
 
 The worker can also run in Docker with a selected NVIDIA GPU, persistent job
 and engine storage, and credentials mounted as files. See
-[the container setup](../docker/README.md) and the wiki's
+[the container setup](worker/docapi/docker/README.md) and the wiki's
 [deployment guide](https://github.com/DCGM/MetaKat/wiki/Deploying-the-worker).
 Worker image releases use the package version and are independent of engine
 package versions.

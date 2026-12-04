@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
 # OpenCV's shared libraries; Python wheels supply the CUDA 12.8 runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
-COPY docker/requirements.lock /tmp/requirements.lock
+COPY metakat/worker/docapi/docker/requirements.lock /tmp/requirements.lock
 RUN python -m pip install -r /tmp/requirements.lock
 
 ARG VERSION=0.1.0
@@ -31,7 +31,7 @@ RUN python -m pip install --no-deps --no-build-isolation ./libs/DocAPI ./libs/te
     && python -m pip check \
     && python -m pip install --dry-run --no-index 'metakat[worker]' \
     && rm -rf /src
-COPY docker/entrypoint.py /usr/local/bin/metakat-worker-entrypoint.py
+COPY metakat/worker/docapi/docker/entrypoint.py /usr/local/bin/metakat-worker-entrypoint.py
 RUN useradd --uid 10001 --create-home --home-dir /data worker
 USER 10001:10001
 WORKDIR /data
@@ -45,11 +45,10 @@ USER root
 RUN python -m pip install pytest==9.0.2 pytest-cov==7.0.0 lxml==4.9.4
 COPY metakat /tests/metakat
 COPY conftest.py pyproject.toml /tests/
-COPY docker /tests/docker
 RUN chown -R 10001:10001 /tests
 USER 10001:10001
 WORKDIR /tests
-CMD ["python", "-I", "-m", "pytest", "-q", "metakat", "docker/tests"]
+CMD ["python", "-I", "-m", "pytest", "-q", "metakat"]
 
 # The default build target is always the production image.
 FROM runtime AS worker
