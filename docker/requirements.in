@@ -1,0 +1,3 @@
+.[worker]
+./libs/DocAPI[worker]
+./libs/text-geometry-aligner

@@ -562,7 +562,14 @@ against a DocAPI server. It polls for a job, downloads the engine files the job
 names, runs the pipeline over the job's pages, and uploads the result. It then
 polls again; it does not exit after a job.
 
-Running it needs the `worker` installation tier and a worker key issued by the
+The worker can also run in Docker with a selected NVIDIA GPU, persistent job
+and engine storage, and credentials mounted as files. See
+[the container setup](../docker/README.md) and the wiki's
+[deployment guide](https://github.com/DCGM/MetaKat/wiki/Deploying-the-worker).
+Worker image releases use the package version and are independent of engine
+package versions.
+
+Running it on the host needs the `worker` installation tier and a worker key issued by the
 DocAPI server:
 
 ```bash
