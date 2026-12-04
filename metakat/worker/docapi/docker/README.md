@@ -68,8 +68,11 @@ requires code changes and model validation, rather than only regenerating the lo
 
 Validation of this selection: 1,323 tests passed in the clean installed image
 without networking, worker startup/shutdown and CUDA/BF16 checks passed, and
-non-VLM monograph (36 pages) and periodical (4 pages) jobs completed on an RTX
-3090. The job checks used encoder batches of one and a limited GPU memory budget.
+non-VLM monograph (36 pages) and periodical (4 pages) jobs completed through
+local DocAPI in the Compose container on an RTX 3090. Their JSON, MODS and PDF
+outputs were checked, using the installed package without mounting repository
+source. The image includes the compiler toolchain used by ModernBERT's runtime
+TorchInductor/Triton compilation; CI exercises an offline compiled operation. The job checks used encoder batches of one and a limited GPU memory budget.
 
 For an intentional refresh, resolve to a temporary candidate file with `uv pip
 compile --upgrade --torch-backend cu129 --emit-find-links`, review its diff, then
