@@ -1,0 +1,97 @@
+name: Worker checks and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref_type == 'tag' && 'worker-release' || format('worker-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate version and release ancestry
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            VERSION=$(python docker/check_version.py "$REF_NAME")
+            git fetch origin main
+            git merge-base --is-ancestor HEAD origin/main
+            # Older releases must not move floating image tags backwards.
+            NEWEST=$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)
+            test "$REF_NAME" = "$NEWEST"
+          else
+            VERSION=$(python docker/check_version.py)
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "docapi=$(git rev-parse HEAD:libs/DocAPI)" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Make room for CUDA wheels
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - name: Build test image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DOCAPI_COMMIT: ${{ steps.version.outputs.docapi }}
+          BUILD_DATE: ${{ steps.version.outputs.created }}
+        run: |
+          docker build --target test -f docker/Dockerfile -t metakat-worker:test \
+            --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg DOCAPI_COMMIT="$DOCAPI_COMMIT" --build-arg BUILD_DATE="$BUILD_DATE" .
+      - name: Test installed worker (no external network)
+        run: |
+          docker run --rm --network none metakat-worker:test
+          docker run --rm --network none metakat-worker:test --version
+          docker run --rm --network none metakat-worker:test python -m metakat.worker.docapi.metakat_worker --help
+      - name: Build runtime image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DOCAPI_COMMIT: ${{ steps.version.outputs.docapi }}
+          BUILD_DATE: ${{ steps.version.outputs.created }}
+        run: |
+          docker build --target worker -f docker/Dockerfile -t metakat-worker:release \
+            --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg DOCAPI_COMMIT="$DOCAPI_COMMIT" --build-arg BUILD_DATE="$BUILD_DATE" .
+      - name: Check runtime startup and shutdown
+        run: |
+          docker run --rm --network none metakat-worker:release --version
+          docker run --rm --network none metakat-worker:release python -m metakat.worker.docapi.metakat_worker --help
+          python docker/smoke_worker.py metakat-worker:release
+      - name: Publish tagged release to GHCR
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/metakat-worker"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "$IMAGE:v$VERSION" >/dev/null 2> /tmp/manifest-error; then
+            echo "Release already exists; choose a new version" >&2
+            exit 1
+          elif ! grep -Eq 'manifest unknown|no such manifest' /tmp/manifest-error; then
+            cat /tmp/manifest-error >&2
+            exit 1
+          fi
+          for TAG in "v$VERSION" "v${VERSION%.*}" "v${VERSION%%.*}" latest; do
+            docker tag metakat-worker:release "$IMAGE:$TAG"
+            docker push "$IMAGE:$TAG"
+          done

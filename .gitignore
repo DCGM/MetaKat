@@ -172,3 +172,7 @@ cython_debug/
 
 # vs code 
 .vscode/
+
+# Local container settings and credentials; examples remain tracked.
+docker/worker.env
+docker/secrets/

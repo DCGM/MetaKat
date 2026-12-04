@@ -57,6 +57,9 @@ torch = [
 inference = [
     "metakat[torch]",
     "ultralytics==8.4.70",
+    # Ultralytics' Image.open wrapper imports this when an image cannot be read.
+    # Install it explicitly instead of letting the runtime invoke pip.
+    "pi-heif==1.4.0",
     "numpy==1.26.4",
     "opencv-python==4.8.0.76",
     "ortools==9.14.6206",
@@ -97,6 +100,7 @@ flash = [
 dev = [
     "pytest>=8.3",
     "pytest-cov>=5.0",
+    "lxml==4.9.4",
 ]
 
 all = ["metakat[worker,dev]"]
