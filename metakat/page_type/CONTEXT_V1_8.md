@@ -38,27 +38,7 @@ features, the complete statistics group definitions and feature order. It loads
 strictly without auxiliary head weights. Existing v4 packages retain their old
 147-dimensional view, text behavior and auxiliary heads.
 
-## Package construction
-
-Build after committing and validating the runtime changes:
-
-```bash
-python -m metakat.tools.build_context_engines \
-  --root /mnt/kolosus/data/metakat_worker/src_engines \
-  --checkpoint /path/to/exported/context.pt \
-  --source-checkpoint-sha256 bae9f5a772cbc1c5e45cc8491db626446761b328365815d308e68f118ac2d278 \
-  --engines monograph periodical chapter \
-    monograph.openai.gpt-6-luna.medium periodical.openai.gpt-6-luna.medium \
-    chapter.openai.gpt-6-luna.medium
-```
-
-The builder creates new v1.8.0 directories, ZIPs, engine descriptors and provenance
-receipts. It replaces the context checkpoint and its preprocessing configuration,
-keeps other pipeline stages unchanged, checks resource confinement and dependency
-availability, and verifies every ZIP member's full SHA256 and CRC. It only reads
-the explicitly named source bundles; it does not search the data disk. Existing
-destinations cause an immediate failure. It sends no inference requests and does
-not register engines with DocAPI or restart workers.
+## Deployment
 
 Deploy the updated MetaKat runtime alongside the new ZIPs: old workers cannot
 load v5 artifacts. V1.7 ZIPs continue to work with the updated runtime. Actual
