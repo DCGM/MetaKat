@@ -1,4 +1,4 @@
-"""Current exports and legacy packages must select their own feature semantics."""
+"""Current context exports enforce the training feature contract."""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -25,12 +25,13 @@ def test_normalized_lines_remove_blank_lines_before_character_limit(text, expect
     assert prepare_text(text, 'ocr_lines') == expected
 
 
-def test_legacy_text_is_unchanged_and_unknown_policy_fails():
+def test_text_uses_ocr_lines_and_rejects_other_policies():
     text = '  a\n\n b\n'
-    assert prepare_text(text) == text
+    assert prepare_text(text) == 'a\nb'
     assert prepare_text('abcd\n\n   abcd', 'ocr_lines', 7) == 'abcd\nab'
-    with pytest.raises(ValueError):
-        prepare_text(text, 'unknown')
+    for policy in ('none', 'unknown'):
+        with pytest.raises(ValueError):
+            prepare_text(text, policy)
 
 
 def test_alto_and_page_text_normalize_equally_despite_empty_lines(tmp_path):
@@ -50,7 +51,7 @@ def test_alto_and_page_text_normalize_equally_despite_empty_lines(tmp_path):
       <TextEquiv><Unicode>  Title </Unicode></TextEquiv></TextLine>
       </TextRegion></Page></PcGts>''')
     texts = list(AltoStatsEncoder.iter_texts([alto, page]))
-    assert texts[0] != texts[1]  # Legacy extraction keeps the ALTO empty row.
+    assert texts[0] != texts[1]  # Raw ALTO extraction retains the empty row.
     assert [prepare_text(t, 'ocr_lines') for t in texts] == ['Volume 2\nTitle'] * 2
 
 
@@ -85,13 +86,12 @@ def test_v5_loads_no_heads_180_stats_and_immutable_text_policy(tmp_path):
         engine = PageTypeCoreEngineContext({'name': 'context', 'checkpoint_path': str(path), 'device': 'cpu',
                                             'image_checkpoint_path': 'unused', 'text_model_dir': 'unused'})
     assert engine.stats.dim == 180
-    assert engine.feature_precision == 'float16'
     assert not engine.model.auxiliary_edges
     assert text.call_args.kwargs['normalization'] == 'ocr_lines'
     assert text.call_args.kwargs['max_chars'] == 4000
 
 
-@pytest.mark.parametrize('change', ['missing_text', 'policy', 'override', 'precision', 'groups'])
+@pytest.mark.parametrize('change', ['missing_text', 'policy', 'override', 'precision', 'float32', 'unnormalized', 'groups'])
 def test_v5_contract_mismatch_fails_before_loading_encoders(tmp_path, change):
     path, state = current_artifact(tmp_path)
     cfg = {'name': 'context', 'checkpoint_path': str(path), 'device': 'cpu'}
@@ -103,6 +103,10 @@ def test_v5_contract_mismatch_fails_before_loading_encoders(tmp_path, change):
         cfg['text'] = {'normalization': 'none'}
     elif change == 'precision':
         state.pop('feature_precision')
+    elif change == 'float32':
+        state['feature_precision'] = 'float32'
+    elif change == 'unnormalized':
+        state['text_preprocessing']['normalization'] = 'none'
     else:
         state['features']['stats_extra_groups']['renamed'] = state['features']['stats_extra_groups'].pop('extra0')
     torch.save(state, path)

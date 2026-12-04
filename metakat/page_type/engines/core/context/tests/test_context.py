@@ -82,13 +82,15 @@ def feature_state(stats, dims):
 def artifact(tmp_path):
     stats = AltoStatsEncoder()
     dims = {'image': 4, 'text': 3, 'stats': stats.dim}
-    model = PageTagger(tiny_backbone(), dict(dims, pagination=5, boundaries=5), 'separate_mlp')
-    state = {'format': 'metakat_context_v4', 'specification': model.specification(), 'model': model.state_dict(),
+    model = PageTagger(tiny_backbone(), dict(dims, pagination=5, boundaries=5), 'separate_mlp', auxiliary_edges=True)
+    state = {'format': 'metakat_context_v5', 'specification': model.specification(), 'model': model.state_dict(),
              'features': feature_state(stats, dims), 'page_types': PAGE_TYPES, 'placements': PLACEMENTS,
              'inference': {'window_size': 8, 'overlap': 4, 'overlap_merge': {}}}
     path = tmp_path / 'model.pt'
     from metakat.page_type.engines.core.context.pagination import POLICY
     state['pagination'] = {'policy': POLICY, 'cap': 10000}
+    state['text_preprocessing'] = {'normalization': 'ocr_lines', 'max_chars': 4000, 'max_length': 8192}
+    state['feature_precision'] = 'float16'
     torch.save(state, path)
     return path, state
 
@@ -170,7 +172,6 @@ def test_dense_normalization_handles_zero_missing_and_extreme_values():
 
 def test_feature_extraction_runs_complete_modality_passes_and_preserves_missing_ocr():
     engine = object.__new__(PageTypeCoreEngineContext)
-    engine.feature_precision = 'float32'
     engine.model = SimpleNamespace(dims={'image': 4, 'text': 3, 'stats': 2, 'pagination': 5, 'boundaries': 5})
     engine.pagination = {'cap': 10000}
     seen = []
@@ -249,10 +250,10 @@ def test_invalid_pagination_contract_fails_before_encoder_loading(tmp_path, chan
         dino.assert_not_called()
 
 
-@pytest.mark.parametrize('change', ['v1', 'v2', 'v3', 'heads_flag', 'head_weights', 'backbone', 'fusion', 'no_pagination'])
+@pytest.mark.parametrize('change', ['v1', 'v2', 'v3', 'v4', 'heads_flag', 'head_weights', 'backbone', 'fusion', 'no_pagination'])
 def test_legacy_architectures_rejected_before_feature_encoders(tmp_path, change):
     path, state = artifact(tmp_path)
-    if change in ('v1', 'v2', 'v3'):
+    if change in ('v1', 'v2', 'v3', 'v4'):
         state['format'] = 'metakat_context_' + change
     elif change == 'heads_flag':
         state['specification'].pop('auxiliary_edges')

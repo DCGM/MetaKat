@@ -7,14 +7,12 @@ import torch
 from transformers import AutoModel, AutoTokenizer
 
 
-def prepare_text(text, normalization='none', max_chars=4000):
+def prepare_text(text, normalization='ocr_lines', max_chars=4000):
     """Normalize before truncation, matching embeddings.text.normalization in training."""
-    if normalization == 'ocr_lines':
-        lines = (' '.join(line.split()) for line in text.split('\n'))
-        text = '\n'.join(line for line in lines if line)
-    elif normalization != 'none':
+    if normalization != 'ocr_lines':
         raise ValueError(f'Unsupported text normalization: {normalization}')
-    return text[:max_chars] if text.strip() else ''
+    lines = (' '.join(line.split()) for line in text.split('\n'))
+    return '\n'.join(line for line in lines if line)[:max_chars]
 
 
 def patch_padding_nan(model):
@@ -36,7 +34,7 @@ def default_attention(device):
 
 class MmbertEncoder:
     def __init__(self, model_dir, device='cpu', batch_size=8, max_tokens_per_batch=16384,
-                 max_length=8192, max_chars=4000, attn_implementation=None, normalization='none'):
+                 max_length=8192, max_chars=4000, attn_implementation=None, normalization='ocr_lines'):
         if min(batch_size, max_tokens_per_batch, max_length, max_chars) < 1 or max_length < 2:
             raise ValueError('Invalid text encoding limits')
         if max_tokens_per_batch < max_length:

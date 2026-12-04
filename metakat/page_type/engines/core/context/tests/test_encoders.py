@@ -55,7 +55,7 @@ def test_dino_full_resolution_goes_through_the_original_two_step_thumbnail(tmp_p
 def test_mmbert_head_truncation_masked_mean_and_missing_text(streaming):
     encoder = object.__new__(MmbertEncoder)
     encoder.device = torch.device('cpu')
-    encoder.normalization = 'none'
+    encoder.normalization = 'ocr_lines'
     encoder.batch_size, encoder.max_tokens_per_batch, encoder.max_length, encoder.max_chars = 3, 12, 5, 4
     seen = []
     consumed = []

@@ -68,30 +68,22 @@ class PageTypeCoreEngineContext(PageTypeCoreEngine):
         self.device = torch.device(self.config.get('device', 'cuda' if torch.cuda.is_available() else 'cpu'))
         # Deployment artifacts contain tensors and primitive metadata only, never optimizer/RNG pickle.
         state = torch.load(self.config['checkpoint_path'], map_location='cpu', weights_only=True)
-        if (state.get('format') not in ('metakat_context_v4', 'metakat_context_v5')
+        if (state.get('format') != 'metakat_context_v5'
                 or tuple(state['page_types']) != PAGE_TYPES or tuple(state['placements']) != PLACEMENTS):
             raise ValueError('Unsupported context inference artifact or label order; export the training checkpoint first')
-        if state['format'] == 'metakat_context_v4' and state['specification'].get('auxiliary_edges') is not True:
-            raise ValueError('Legacy v4 artifacts require auxiliary heads')
+        if state.get('feature_precision') != 'float16':
+            raise ValueError('Context inference requires FP16 normalized features')
+        contract = state.get('text_preprocessing')
+        if (not isinstance(contract, dict) or set(contract) != {'normalization', 'max_chars', 'max_length'}
+                or contract['normalization'] != 'ocr_lines'
+                or type(contract['max_chars']) is not int or contract['max_chars'] < 1
+                or type(contract['max_length']) is not int or contract['max_length'] < 2):
+            raise ValueError('Unsupported or missing text preprocessing contract')
         text_config = dict(self.config.get('text', {}))
-        if state['format'] == 'metakat_context_v5':
-            self.feature_precision = state.get('feature_precision')
-            if self.feature_precision not in ('float16', 'float32'):
-                raise ValueError('Unsupported or missing feature precision contract')
-            contract = state.get('text_preprocessing')
-            if (not isinstance(contract, dict) or set(contract) != {'normalization', 'max_chars', 'max_length'}
-                    or contract['normalization'] not in ('none', 'ocr_lines')
-                    or type(contract['max_chars']) is not int or contract['max_chars'] < 1
-                    or type(contract['max_length']) is not int or contract['max_length'] < 2):
-                raise ValueError('Unsupported or missing text preprocessing contract')
-            for key, value in contract.items():
-                if key in text_config and text_config[key] != value:
-                    raise ValueError(f'Text {key} differs from checkpoint preprocessing')
-                text_config[key] = value
-        elif text_config.get('normalization', 'none') != 'none':
-            raise ValueError('Legacy v4 artifacts require unchanged text preprocessing')
-        else:
-            self.feature_precision = 'float32'
+        for key, value in contract.items():
+            if key in text_config and text_config[key] != value:
+                raise ValueError(f'Text {key} differs from checkpoint preprocessing')
+            text_config[key] = value
         self.model = from_specification(state['specification'])
         base_dims = {k: v for k, v in self.model.dims.items() if k not in ('pagination', 'boundaries')}
         self.pagination = state.get('pagination')
@@ -161,10 +153,9 @@ class PageTypeCoreEngineContext(PageTypeCoreEngine):
         values['pagination'] = encode_page_numbers(
             [p.page_number for p in pages], self.pagination['cap'])
         values['presence'] = np.stack((image_present, text_present, stats_present), axis=-1).astype(np.float32)
-        if self.feature_precision == 'float16':
-            # The native training store rounds the normalized main signals to FP16.
-            for name in ('image', 'text', 'stats'):
-                values[name] = values[name].astype(np.float16).astype(np.float32)
+        # The native training store rounds the normalized main signals to FP16.
+        for name in ('image', 'text', 'stats'):
+            values[name] = values[name].astype(np.float16).astype(np.float32)
         return values
 
     def predict(self, pages: list[PageTypeInput]) -> list[PageTypePrediction]:

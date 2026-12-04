@@ -77,7 +77,7 @@ class Fusion(nn.Module):
 
 
 class PageTagger(nn.Module):
-    def __init__(self, backbone, dims, fusion='separate_mlp', num_types=len(PAGE_TYPES), auxiliary_edges=True):
+    def __init__(self, backbone, dims, fusion='separate_mlp', num_types=len(PAGE_TYPES), auxiliary_edges=False):
         super().__init__()
         self.backbone, self.dims, self.fusion_kind, self.num_types = backbone, dims, fusion, num_types
         h = backbone.hidden_size
