@@ -80,6 +80,32 @@ identical normalized text alone does not guarantee identical statistics.
   against the training implementation, and produced finite predictions for
   all three tasks. The image comparison uses identical raw encoder outputs;
   DINO preprocessing has separate regression tests.
+- The original r16 v4 export still passed eight comparisons against its saved
+  reference outputs, including every auxiliary head.
+- A full local monograph pipeline processed 160 pages from images and ALTO
+  without supplied labels, detected page numbers, validated the output JSON
+  and exported 161 MODS records (page and document records).
+- A separate direct comparison to the original public `ocr_lines` training
+  LMDB covered 24 pages: mean cosine 0.999975, minimum 0.999674. This used CPU
+  FP32 against stored BF16/FP16 embeddings after the local GPU became occupied;
+  it is a numerical agreement check, not bitwise native-vector parity.
 
 These are local implementation and inference checks. They do not measure VLM
 extraction quality or constitute an API/production-worker deployment test.
+
+## Prepared packages
+
+All six successors are in `/mnt/kolosus/data/metakat_worker/src_engines/`:
+
+- `monograph.v1.8.0.zip`
+- `periodical.v1.8.0.zip`
+- `chapter.v1.8.0.zip`
+- `monograph.openai.gpt-6-luna.medium.v1.8.0.zip`
+- `periodical.openai.gpt-6-luna.medium.v1.8.0.zip`
+- `chapter.openai.gpt-6-luna.medium.v1.8.0.zip`
+
+Each has a matching `.engine.json` descriptor and `.preparation.json` receipt
+with the archive checksum, all member checksums and runtime commit. The shared
+`context-v1.8.0-release.json` summarizes validation and all six archives.
+The VLM stages retain their existing settings; building and checking the
+packages sent zero paid requests. Existing v1.7.0 files were not overwritten.
