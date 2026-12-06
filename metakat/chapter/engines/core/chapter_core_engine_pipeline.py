@@ -39,6 +39,12 @@ logger = logging.getLogger(__name__)
 # only pays for the dependencies of the stages it actually selects.
 _STAGE_ENGINES = {
     "page_analysis": {
+        "article_page_analysis_engine_vllm": EngineEntry(
+            module="metakat.article.destination",
+            attribute="ArticlePageAnalysisEngineVLLM",
+            requires=("ultralytics", "openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
+            extra="vlm",
+        ),
         "chapter_page_analysis_engine_yolo_alto": EngineEntry(
             module=(
                 "metakat.chapter.engines.core.chapter_page_analysis"
@@ -58,6 +64,12 @@ _STAGE_ENGINES = {
             attribute="ChapterExtractionEngineYOLOALTO",
             requires=("ultralytics", "text_geometry_aligner"),
             extra="inference",
+        ),
+        "article_extraction_engine_luna": EngineEntry(
+            module="metakat.article.toc_luna",
+            attribute="ArticleExtractionEngineLuna",
+            requires=("openai", "jsonschema", "jinja2", "text_geometry_aligner", "ortools"),
+            extra="vlm",
         ),
         "chapter_extraction_engine_vlm": EngineEntry(
             module="metakat.chapter.engines.core.chapter_extraction.engine_vlm",
@@ -123,6 +135,9 @@ class ChapterPipelineCoreEngine(ChapterCoreEngine):
             chapter_alignment_engine
             or self._load_stage("alignment")
         )
+
+    def _destination_analysis(self, analysis, pages, reference_toc):
+        return analysis
 
     def process(
         self,
@@ -208,6 +223,7 @@ class ChapterPipelineCoreEngine(ChapterCoreEngine):
             time.perf_counter() - stage_started,
             len(reference_toc.chapters),
         )
+        analysis = self._destination_analysis(analysis, pages, reference_toc)
         toc_page_keys = {
             page.page_key for page in analysis.toc_pages
         }
@@ -256,8 +272,9 @@ class ChapterPipelineCoreEngine(ChapterCoreEngine):
             len(aligned_toc.chapters),
             _count_resolved_chapters(aligned_toc.chapters),
         )
-        if reference_toc.reports:
-            aligned_toc = replace(aligned_toc, reports=reference_toc.reports)
+        reports = (*reference_toc.reports, *analysis.reports)
+        if reports:
+            aligned_toc = replace(aligned_toc, reports=reports)
         return self._prune_titleless_chapters(aligned_toc)
 
     @staticmethod

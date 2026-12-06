@@ -135,6 +135,8 @@ _ROLES = {role.value: role for role in AgentRole}
 class ChapterExtractionEngineVLM:
     """Read the TOC hierarchy from the TOC pages with a vision-language model."""
 
+    resources = _RESOURCES
+
     def __init__(self, config, *, client: Any = None):
         self.config = require_config_mapping(config, "Chapter extraction config")
         unknown = sorted(set(self.config) - _CONFIG_KEYS)
@@ -158,12 +160,12 @@ class ChapterExtractionEngineVLM:
         self._client = client
         prompt_files = [
             {"role": "developer",
-             "path": str(self.config.get("system_prompt_path") or _RESOURCES / "prompt_system.txt")},
-            {"role": "user", "path": str(self.config.get("user_prompt_path") or _RESOURCES / "prompt_user.txt")},
+             "path": str(self.config.get("system_prompt_path") or self.resources / "prompt_system.txt")},
+            {"role": "user", "path": str(self.config.get("user_prompt_path") or self.resources / "prompt_user.txt")},
         ]
         self.prompts = load_prompts(prompt_files)
-        self.schema = json.loads((_RESOURCES / "schema.json").read_text(encoding="utf-8"))
-        self.prompt_refs = prompt_refs([*prompt_sources(prompt_files), ("schema", _RESOURCES / "schema.json")])
+        self.schema = json.loads((self.resources / "schema.json").read_text(encoding="utf-8"))
+        self.prompt_refs = prompt_refs([*prompt_sources(prompt_files), ("schema", self.resources / "schema.json")])
         self.confidence = self.config.get("confidence", DEFAULT_CONFIDENCE)
         if (
             isinstance(self.confidence, bool)

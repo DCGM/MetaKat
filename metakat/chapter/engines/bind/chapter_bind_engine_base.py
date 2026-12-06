@@ -49,6 +49,12 @@ logger = logging.getLogger(__name__)
 
 
 class ChapterBindEngineBase(ChapterBindEngine):
+    part_class = MetakatChapter
+    part_type = DocumentType.CHAPTER.value
+
+    def _destination_fields(self, resolved: ChapterResult, new_value):
+        return {}, []
+
     def process(
         self,
         batch_dir: str,
@@ -215,11 +221,10 @@ class ChapterBindEngineBase(ChapterBindEngine):
                 )
             )
             logger.info(
-                "Chapter pipeline returned %d chapter(s) for %s %s",
-                sum(
-                    element.type == DocumentType.CHAPTER.value
-                    for element in new_elements
-                ),
+                "%s pipeline returned %d %s(s) for %s %s",
+                self.part_type.capitalize(),
+                len(new_elements),
+                self.part_type,
                 group.container.type,
                 group.container.id,
             )
@@ -234,7 +239,7 @@ class ChapterBindEngineBase(ChapterBindEngine):
                 metakat_io.detection_to_alto = {**(metakat_io.detection_to_alto or {}), **alto_by_id}
             # A call concerned the TOC pages it sent and the document they list.
             reports = [
-                report.to_metakat([page_by_key[key].id for key in report.page_keys], stage="chapter",
+                report.to_metakat([page_by_key[key].id for key in report.page_keys], stage=self.part_type,
                                   engine=metakat_io.engine, also=[group.container.id])
                 for report in core_result.reports
             ]
@@ -514,12 +519,28 @@ class ChapterBindEngineBase(ChapterBindEngine):
             page_runs = bind_page_runs(resolved)
             page_number_start = [start for start, _ in page_runs] or None
             page_number_end = [end for _, end in page_runs if end is not None] or None
-            chapter = MetakatChapter(
+            destination_fields, destination_groups = self._destination_fields(resolved, new_value)
+            destination_titles = destination_fields.pop("title", [])
+            grouped_destination_ids = {member for group in destination_groups for member in group.members}
+            main_destination_values = [
+                value for field in ("subTitle", "partNumber") for value in destination_fields.get(field, ())
+                if value.id not in grouped_destination_ids and not getattr(value, "translated", False)
+            ]
+            groups = self._chapter_groups(
+                titles=(title, main_destination_values, title_toc_page, subtitle_toc_page, part_number_toc_page),
+                parallel_titles=[[value.id for values in version[:2] for value in (values or ())]
+                                 for version in versions],
+                page_index_start=page_index_start,
+                page_index_end=page_index_end,
+                page_runs=page_runs,
+                agents=agent_groups,
+            )
+            chapter = self.part_class(
                 id=uuid4(),
                 parent_id=parent_id,
                 pageIndexStart=page_index_start,
                 pageIndexEnd=page_index_end,
-                title=title,
+                title=[*(title or ()), *destination_titles] or None,
                 pageIndexTocPage=toc_page.pageIndex,
                 entryKindTocPage=resolved.kind_toc_page,
                 titleTocPage=with_versions(title_toc_page, 0),
@@ -527,20 +548,13 @@ class ChapterBindEngineBase(ChapterBindEngine):
                 partNumberTocPage=part_number_toc_page,
                 designationTocPage=bind_evidence(resolved.designation_toc_page),
                 **agents_toc_page,
+                **destination_fields,
                 etalTocPage=bind_evidence(resolved.etal_toc_page),
                 pageReferenceTocPage=page_reference_toc_page,
                 pageNumberStartTocPage=page_number_start,
                 pageNumberEndTocPage=page_number_end,
                 abstractTocPage=with_versions(description_toc_page, 2),
-                groups=self._chapter_groups(
-                    titles=(title, title_toc_page, subtitle_toc_page, part_number_toc_page),
-                    parallel_titles=[[value.id for values in version[:2] for value in (values or ())]
-                                     for version in versions],
-                    page_index_start=page_index_start,
-                    page_index_end=page_index_end,
-                    page_runs=page_runs,
-                    agents=agent_groups,
-                ),
+                groups=[*(groups or ()), *destination_groups] or None,
             )
             logger.debug(
                 "Binding chapter depth=%d, label=%r, toc_page=%r, "

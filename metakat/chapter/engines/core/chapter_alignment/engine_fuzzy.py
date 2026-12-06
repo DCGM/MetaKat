@@ -906,9 +906,7 @@ class ChapterAlignmentEngineFuzzy:
                     if index not in used
                 ),
                 key=lambda index: (
-                    destinations[index].title.bbox.y,
-                    destinations[index].title.bbox.x,
-                    index,
+                    *_destination_reading_order_key(index, destinations),
                 ),
             )
         )
@@ -1044,11 +1042,7 @@ class ChapterAlignmentEngineFuzzy:
             assignment: Sequence[_TitleAssignment],
         ) -> tuple[tuple[float, float, int], ...]:
             return tuple(
-                (
-                    destinations[item["destination_index"]].title.bbox.y,
-                    destinations[item["destination_index"]].title.bbox.x,
-                    item["destination_index"],
-                )
+                _destination_reading_order_key(item["destination_index"], destinations)
                 for item in sorted(
                     assignment,
                     key=lambda item: item["entry_index"],
@@ -1826,9 +1820,7 @@ class ChapterAlignmentEngineFuzzy:
                     lambda candidate: candidate["destination_index"]
                     is not None,
                     lambda candidate: _solver_float(
-                        destinations[
-                            candidate["destination_index"]
-                        ].title.bbox.height,
+                        _bbox_height(destinations[candidate["destination_index"]]),
                         "destination-title bbox height",
                     ),
                 ),
@@ -1867,9 +1859,7 @@ class ChapterAlignmentEngineFuzzy:
                     lambda candidate: candidate["destination_index"]
                     is not None,
                     lambda candidate: _solver_float(
-                        destinations[
-                            candidate["destination_index"]
-                        ].title.bbox.width,
+                        _bbox_width(destinations[candidate["destination_index"]]),
                         "destination-title bbox width",
                     ),
                 ),
@@ -2253,7 +2243,7 @@ class ChapterAlignmentEngineFuzzy:
         matches.sort(
             key=lambda item: (
                 -item[1],
-                -destinations[item[0]].title.bbox.height,
+                -_bbox_height(destinations[item[0]]),
                 -destinations[item[0]].title.confidence,
             )
         )
@@ -2264,8 +2254,16 @@ def _destination_reading_order_key(
     destination_index: int,
     destinations: Sequence[DestinationChapterEvidence],
 ) -> tuple[float, float, int]:
-    title = destinations[destination_index].title
-    return title.bbox.y, title.bbox.x, destination_index
+    bbox = destinations[destination_index].title.bbox
+    return (math.inf, math.inf, destination_index) if bbox is None else (bbox.y, bbox.x, destination_index)
+
+
+def _bbox_height(destination: DestinationChapterEvidence) -> float:
+    return destination.title.bbox.height if destination.title.bbox is not None else 0.0
+
+
+def _bbox_width(destination: DestinationChapterEvidence) -> float:
+    return destination.title.bbox.width if destination.title.bbox is not None else 0.0
 
 
 def _solver_float(value: float, label: str) -> int:

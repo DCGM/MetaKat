@@ -3,10 +3,12 @@ from typing import Any
 
 from metakat.engine_config import require_config_mapping, require_engine_name
 
+from metakat.article.bind import ArticleBindEngine
 from metakat.chapter.engines.bind.chapter_bind_engine import ChapterBindEngine
 from metakat.chapter.engines.bind.chapter_bind_engine_base import ChapterBindEngineBase
 
 chapter_bind_engines = {
+    'article_bind_engine': ArticleBindEngine,
     'chapter_bind_engine_base': ChapterBindEngineBase,
 }
 

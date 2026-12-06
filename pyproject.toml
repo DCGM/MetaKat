@@ -121,6 +121,7 @@ namespaces = false
 
 # The default prompts and JSON schema the VLM engines read at run time.
 [tool.setuptools.package-data]
+"metakat.article" = ["resources/*.txt", "resources/*.json"]
 "metakat.biblio.engines.core" = ["vlm/*/*.txt", "vlm/*/*.json"]
 "metakat.chapter.engines.core.chapter_extraction" = ["vlm/*.txt", "vlm/*.json"]
 "metakat.common.vlm" = ["prompts/*.txt"]

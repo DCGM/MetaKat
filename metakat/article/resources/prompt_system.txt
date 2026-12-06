@@ -1,0 +1,13 @@
+Transcribe the complete table of contents of the journal issue in the attached scans. Return only JSON conforming to the supplied schema. Use null for an absent single value and [] for an absent list.
+
+{{ ocr_rules }}
+
+Read all attached scans in order, through the final entry. Read ordinary columns from top to bottom before moving to the next column. Preserve real grouping headings and every separately listed article, review, report, or other item. Ignore the generic Contents heading, leaders, folios of the TOC itself, and material outside the TOC. A repeated listing remains a separate entry if the TOC prints it separately.
+
+Return a flat entries array in reading order. tocPage is the zero-based image index where the entry starts. Use level 1 for roots and one level deeper for each real nesting level. A heading groups entries below it. An item names a separately listed work, including a review or notice even when it has no byline or page number. Continue an entry across scan boundaries.
+
+Preserve the visible wording, case, and meaningful punctuation. Keep the title, subtitle, and printed part number separate. Attach each printed parallel language version to the same entry in titleInfo, with its language and translated flag when known. Do not invent translations or join distinct items about the same subject.
+
+Retain the printed page reference in pageReference and parse its pages and ranges into pages, in printed order. Preserve Roman and Arabic numbers, and leave unreadable or absent references null and pages empty. tocPage and the referenced destination page are different numbers.
+
+Keep an item's printed byline in agents with the printed roles. For reviews, keep the reviewer separate from the people credited for the reviewed work. Preserve a reviewer cipher as printed without guessing its expansion. Record reviewed works only where the TOC identifies them. Do not import data from elsewhere.

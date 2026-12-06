@@ -231,9 +231,10 @@ class VLMImage:
 class VLMResponseError(RuntimeError):
     """No valid JSON reply within `max_attempts`; `report` holds the attempts made."""
 
-    def __init__(self, message: str, report: Optional[VLMCallReport] = None):
+    def __init__(self, message: str, report: Optional[VLMCallReport] = None, *, terminal: bool = False):
         super().__init__(message)
         self.report = report
+        self.terminal = terminal
 
 
 @dataclass(frozen=True)
@@ -282,10 +283,12 @@ def render_prompts(templates: Sequence[VLMPrompt], variables: Mapping[str, Any])
 
 
 class VLMClient:
-    def __init__(self, config: VLMConfig, client: Any = None, *, local: bool = False):
+    def __init__(self, config: VLMConfig, client: Any = None, *, local: bool = False,
+                 require_complete: bool = False):
         # local: the model is served by MetaKat itself, so its requests cost nothing.
         self.config = config
         self.local = local
+        self.require_complete = require_complete
         if client is None:
             from openai import OpenAI
 
@@ -341,6 +344,19 @@ class VLMClient:
                     logger.error("[%s] %s rejected the request after %d attempt(s): %s",
                                  request_id, self.config.model, len(attempts), report().describe())
                 raise
+            if self.require_complete and self.config.api == "completions":
+                choices = getattr(response, "choices", None) or ()
+                choice = choices[0] if choices else None
+                finish = getattr(choice, "finish_reason", None)
+                refusal = getattr(getattr(choice, "message", None), "refusal", None)
+                if refusal or finish not in (None, "stop"):
+                    reason = "refusal" if refusal else finish
+                    terminal = bool(refusal) or finish in ("length", "content_filter")
+                    attempts.append(attempt(response, "invalid_reply", time.monotonic() - attempt_started,
+                                            error=reason, pricing=self.config.pricing, local=self.local))
+                    call = report()
+                    logger.warning("[%s] %s returned %s: %s", request_id, self.config.model, reason, call.describe())
+                    raise VLMResponseError(f"[{request_id}] incomplete model reply: {reason}", call, terminal=terminal)
             try:
                 # A reply without choices or output (some providers return an
                 # error object this way) counts as an invalid reply.

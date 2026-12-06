@@ -25,6 +25,7 @@ import metakat
 from metakat.process_batch import process_batch
 from metakat.common.engines.ocr import validate_ocr_config
 from metakat.engine_config import load_prepared_engine_config, prepare_engine_config, require_config_mapping
+from metakat.article.toc_luna import paid_toc_run
 from metakat.common.vlm.local_server import local_model_locations
 from metakat.worker.docapi.job_summary import render_log, render_text, summarize_job
 
@@ -210,33 +211,38 @@ class MetakatWorker(DocWorkerWrapper):
                         require_within_base=True,
                     )
 
-                process_batch(
-                    batch_dir=tmp_batch_dir,
-                    engine_config=engine_config,
-                    engine_dir=engine_dir,
-                    engine_name=job.engine_name,
-                    engine_version=job.engine_version,
-                    ocr_engine_config=ocr_engine_config,
-                    ocr_engine_dir=ocr_engine_dir,
-                    metakat_data=metadata["metakat_json"],
-                    proarc_data=metadata["proarc_json"],
-                    ordered_image_filenames=ordered_image_filenames,
-                    allowed_image_extensions=set(self.allowed_image_extensions),
-                    output_metakat_json=os.path.join(result_dir, "metakat.json"),
-                    output_metakat_pdf=(
-                        os.path.join(Path(result_dir).parent, "result.pdf")
-                        if self.store_metakat_pdf
-                        else None
-                    ),
-                    output_mods_dir=os.path.join(result_dir, "mods"),
-                    # For inspection only, so kept beside result.zip like the
-                    # PDF rather than uploaded with the result.
-                    output_mods_overview=(
-                        os.path.join(Path(result_dir).parent, "metakat.mods.txt")
-                        if self.store_mods_overview
-                        else None
-                    ),
-                )
+                # Job attempts have different temporary directories. The OpenRouter
+                # guard belongs to the job ID and survives job-directory cleanup.
+                guard_dir = Path(os.environ.get("METAKAT_OPENROUTER_GUARDS_DIR")
+                                 or Path(result_dir).parent.parent / ".openrouter-guards")
+                with paid_toc_run(guard_dir / f"{job.id}.article-toc.json"):
+                    process_batch(
+                        batch_dir=tmp_batch_dir,
+                        engine_config=engine_config,
+                        engine_dir=engine_dir,
+                        engine_name=job.engine_name,
+                        engine_version=job.engine_version,
+                        ocr_engine_config=ocr_engine_config,
+                        ocr_engine_dir=ocr_engine_dir,
+                        metakat_data=metadata["metakat_json"],
+                        proarc_data=metadata["proarc_json"],
+                        ordered_image_filenames=ordered_image_filenames,
+                        allowed_image_extensions=set(self.allowed_image_extensions),
+                        output_metakat_json=os.path.join(result_dir, "metakat.json"),
+                        output_metakat_pdf=(
+                            os.path.join(Path(result_dir).parent, "result.pdf")
+                            if self.store_metakat_pdf
+                            else None
+                        ),
+                        output_mods_dir=os.path.join(result_dir, "mods"),
+                        # For inspection only, so kept beside result.zip like the
+                        # PDF rather than uploaded with the result.
+                        output_mods_overview=(
+                            os.path.join(Path(result_dir).parent, "metakat.mods.txt")
+                            if self.store_mods_overview
+                            else None
+                        ),
+                    )
 
                 return WorkerResponse.ok()
             

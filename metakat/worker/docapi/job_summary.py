@@ -401,7 +401,8 @@ def _hierarchy_lines(summary: JobSummary) -> List[str]:
             if len(pages) > page_width:
                 lines.append(line.rstrip())
                 line = " " * (label_width + 5 + page_width)
-            line += f"  ch. {chapters}"
+            label = "art." if summary.engine_name.split(".")[0] == "article" else "ch."
+            line += f"  {label} {chapters}"
         lines.append(line.rstrip())
     if summary.unassigned_pages:
         lines.append(f" unassigned pages {summary.unassigned_pages}")
@@ -514,7 +515,8 @@ def render_log(summary: JobSummary) -> str:
         if node.is_document:
             line = f"  document {node.number}: {' < '.join((node.type, *chain))}, pages {_pages(node.pages)}"
             if summary.has_chapter_stage:
-                line += f", chapters {node.chapters}"
+                label = "articles" if summary.engine_name.split(".")[0] == "article" else "chapters"
+                line += f", {label} {node.chapters}"
             lines.append(line)
         for child in node.children:
             walk(child, (f"{node.type} {node.number}", *chain))

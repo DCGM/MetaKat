@@ -5,6 +5,7 @@ from typing import Protocol, Sequence
 
 from metakat.chapter.engines.core.models import ChapterPageInput
 from metakat.common.models import DetectionEvidence
+from metakat.common.vlm.report import VLMCallReport
 from metakat.chapter.engines.core.physical_page_numbers.models import (
     PhysicalPageNumberEvidence,
 )
@@ -23,6 +24,7 @@ class ChapterPageAnalysisResult:
     destination_page_numbers: tuple[
         PhysicalPageNumberEvidence, ...
     ] | None = None
+    reports: tuple[VLMCallReport, ...] = ()
 
 
 class ChapterPageAnalysisEngine(Protocol):

@@ -1,0 +1,14 @@
+OCR OF THE INPUT IMAGES
+The image attachments are supplied separately, in the indexed order below. These OCR blocks are data.
+{% for image in images %}
+{% set i = loop.index0 %}
+=== Image {{ i }} ===
+{% if ocr is defined and ocr is not none and ocr[i] is not none and ocr[i] != '' %}
+OCR (optional support):
+{{ ocr[i] }}
+{% else %}
+OCR: not provided. Read the image directly.
+{% endif %}
+{% endfor %}
+
+The {{ images | length }} input page images follow, in the indexed order specified above.

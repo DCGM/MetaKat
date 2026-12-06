@@ -1,0 +1,342 @@
+{
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "tocPage": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "heading",
+              "item"
+            ]
+          },
+          "partNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "designation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "titleInfo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/titleInfo"
+            }
+          },
+          "pageReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    },
+                    "end": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/agent"
+            }
+          },
+          "etal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authorCipher": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedWorks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "citation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "titleInfo": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/titleInfo"
+                  }
+                },
+                "agents": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/agent"
+                  }
+                },
+                "etal": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "citation",
+                "titleInfo",
+                "agents",
+                "etal"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tocPage",
+          "level",
+          "kind",
+          "partNumber",
+          "designation",
+          "titleInfo",
+          "pageReference",
+          "pages",
+          "agents",
+          "etal",
+          "authorCipher",
+          "reviewedWorks"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "entries"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "languageCode": {
+      "type": "string",
+      "enum": [
+        "cze",
+        "slo",
+        "ger",
+        "eng",
+        "fre",
+        "ita",
+        "lat",
+        "pol",
+        "rus",
+        "hun",
+        "grc",
+        "gre",
+        "dut",
+        "spa",
+        "por",
+        "swe",
+        "dan",
+        "nor",
+        "nno",
+        "nob",
+        "fin",
+        "est",
+        "lav",
+        "lit",
+        "bel",
+        "ukr",
+        "bul",
+        "mac",
+        "hrv",
+        "srp",
+        "slv",
+        "bos",
+        "cnr",
+        "rum",
+        "alb",
+        "ice",
+        "gle",
+        "wel",
+        "gla",
+        "bre",
+        "baq",
+        "cat",
+        "glg",
+        "oci",
+        "pro",
+        "roh",
+        "ltz",
+        "fry",
+        "yid",
+        "heb",
+        "epo",
+        "vol",
+        "ina",
+        "ido",
+        "chu",
+        "gmh",
+        "goh",
+        "enm",
+        "ang",
+        "frm",
+        "fro",
+        "dum",
+        "hsb",
+        "dsb",
+        "wen",
+        "csb",
+        "rom",
+        "mlt",
+        "arm",
+        "geo",
+        "tur",
+        "ota",
+        "per",
+        "ara",
+        "san",
+        "hin",
+        "chi",
+        "jpn",
+        "kor",
+        "syr",
+        "cop",
+        "egy",
+        "akk",
+        "arc",
+        "fao",
+        "smi",
+        "sme",
+        "non",
+        "got",
+        "tat",
+        "kaz",
+        "mon",
+        "vie",
+        "tha",
+        "ind",
+        "may",
+        "swa",
+        "afr",
+        "ben",
+        "urd",
+        "tam",
+        "tib",
+        "bur",
+        "amh",
+        "gez",
+        "pli",
+        "lad",
+        "rup",
+        "fur",
+        "srd",
+        "cos",
+        "wln",
+        "nds",
+        "gsw",
+        "sla",
+        "gem",
+        "roa",
+        "mul",
+        "und",
+        "zxx",
+        "mis"
+      ]
+    },
+    "titleInfo": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lang": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/languageCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "title",
+        "lang"
+      ],
+      "additionalProperties": false
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "author",
+            "editor",
+            "translator",
+            "illustrator",
+            "photographer",
+            "composer",
+            "issuingBody"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "corporate",
+            "conference"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "type",
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

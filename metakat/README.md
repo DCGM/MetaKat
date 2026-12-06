@@ -46,10 +46,9 @@ flowchart TD
 - **[TOC](chapter/README.md) (`chapter` in configuration):** Work within each
   bottom-level document. Process its TOC entries, read the destination pages,
   and align the two to locate its internal parts. For books, destination
-  processing usually reads simple chapter titles. The same concept extends
-  to articles and reviews, whose destination pages are metadata-rich title
-  pages. The current implementation handles book chapters; article/review
-  processing is planned within this same stage.
+  processing reads chapter titles. For periodical issues, the
+  [article engine](article/README.md) reads journal TOCs and uses a local VLM
+  to propose article and review openings.
 
 These stages update a shared `MetakatIO`, preserving page order and recording
 document hierarchy and internal parts together. Enabled stages run in the
