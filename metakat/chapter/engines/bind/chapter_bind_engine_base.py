@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 class ChapterBindEngineBase(ChapterBindEngine):
     part_class = MetakatChapter
     part_type = DocumentType.CHAPTER.value
+    use_page_numbers_without_geometry = False
 
     def _destination_fields(self, resolved: ChapterResult, new_value):
         return {}, []
@@ -270,8 +271,9 @@ class ChapterBindEngineBase(ChapterBindEngine):
         insertion_index = container_index + 1
         elements[insertion_index:insertion_index] = new_elements
 
-    @staticmethod
+    @classmethod
     def _physical_page_number_from_metakat(
+        cls,
         page: MetakatPage,
         page_key: str,
         metakat_io: MetakatIO,
@@ -280,7 +282,7 @@ class ChapterBindEngineBase(ChapterBindEngine):
             return None
         detection_id = page.pageNumber.id
         bbox = (metakat_io.detection_to_bbox or {}).get(detection_id)
-        if bbox is None:
+        if bbox is None and not cls.use_page_numbers_without_geometry:
             logger.warning(
                 "Page %r has page-number evidence %s without geometry; "
                 "omitting it from chapter-core input",
@@ -292,7 +294,7 @@ class ChapterBindEngineBase(ChapterBindEngine):
             page_key=page_key,
             text=page.pageNumber.text,
             confidence=page.pageNumber.confidence,
-            bbox=BoundingBox(*bbox),
+            bbox=None if bbox is None else BoundingBox(*bbox),
         )
 
     @staticmethod

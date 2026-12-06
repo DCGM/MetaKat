@@ -12,7 +12,7 @@ from metakat.chapter.engines.core.chapter_page_analysis.models import ChapterPag
 from metakat.chapter.engines.core.models import ChapterBase, ChapterResult, TocBase, TocResult
 from metakat.common.models import DetectionEvidence
 from metakat.common.vlm.client import VLMConfig, VLMPrompt, VLMResponseError
-from metakat.schemas.base_objects import MetakatArticle, MetakatPage
+from metakat.schemas.base_objects import MetakatArticle, MetakatIO, MetakatPage, Value
 
 
 def test_article_aligns_title_without_box_and_excludes_toc_from_destinations(tmp_path):
@@ -69,6 +69,19 @@ def test_article_binding_keeps_destination_metadata_and_page_provenance():
     assert mapping[article.author[0].id] == pages["opening"].id
     assert mapping[article.titleTocPage[0].id] == pages["toc"].id
     assert not boxes
+
+
+def test_article_alignment_accepts_recovered_printed_number_without_geometry():
+    batch_id = uuid4()
+    pages = MetakatIO(batch_id=batch_id)
+    page = MetakatPage(
+        id=uuid4(), batch_id=batch_id, batch_index=2,
+        pageNumber=Value(id=uuid4(), text="57", confidence=0.9),
+    )
+    number = ArticleBindEngine._physical_page_number_from_metakat(page, "0058", pages)
+    assert number.value == 57
+    assert number.page_key == "0058"
+    assert number.bbox is None
 
 
 @pytest.mark.parametrize(("finish", "attempts"), [("length", 1), ("stop", 2)])

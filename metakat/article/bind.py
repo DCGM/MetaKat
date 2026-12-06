@@ -13,6 +13,8 @@ from metakat.schemas.base_objects import (
 class ArticleBindEngine(ChapterBindEngineBase):
     part_class = MetakatArticle
     part_type = DocumentType.ARTICLE.value
+    # The periodical numbering stage also supplies numbers recovered from a run.
+    use_page_numbers_without_geometry = True
 
     def process(self, batch_dir, metakat_io, proarc_io=None):
         extraction = self.core_engine.chapter_extraction_engine
