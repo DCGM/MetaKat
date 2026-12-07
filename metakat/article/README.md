@@ -2,7 +2,7 @@
 
 The `article` engine runs the periodical page-number, page-type, and bibliographic stages. It then processes the TOC of each issue and writes `article` records to MetaKat JSON and MODS. The issue owns the scans, and article records refer to their resolved scan ranges.
 
-The TOC work uses the existing `chapter` pipeline slot. Its page analysis selects the TOC scans, the extraction stage reads the entries, and the existing fuzzy aligner links them to issue scans using physical numbers and opening-page title proposals. The article binder keeps TOC readings separate from destination readings and records their page provenance.
+The TOC work uses the existing `chapter` pipeline slot. Its page analysis selects the TOC scans, the extraction stage reads the entries, and the existing fuzzy aligner links them to issue scans using physical numbers and opening-page title proposals. The article binder keeps TOC readings separate from destination readings and records their page provenance. For an untitled review, alignment uses the first reviewed work title. The export keeps that title in the reviewed-work metadata.
 
 - `article` reads the TOC with the chapter YOLO/ALTO extractor. On journal layouts it can split a byline into a separate entry or read parallel-language listings separately.
 - `article.luna` reads the entire selected TOC block in one request using `openai/gpt-6-luna` at medium reasoning effort through OpenRouter. Its journal prompt covers bylines, sections, reviews, and parallel titles.

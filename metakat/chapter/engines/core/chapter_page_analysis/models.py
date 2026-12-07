@@ -14,6 +14,9 @@ from metakat.chapter.engines.core.physical_page_numbers.models import (
 class DestinationChapterEvidence:
     title: DetectionEvidence
 
+    def alignment_text(self) -> str:
+        return self.title.text
+
 
 @dataclass(frozen=True)
 class ChapterPageAnalysisResult:

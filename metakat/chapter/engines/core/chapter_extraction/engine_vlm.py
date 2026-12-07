@@ -217,7 +217,8 @@ class ChapterExtractionEngineVLM:
                 lang=lang if isinstance(lang, str) else None,
             )
 
-        result = TocBase(build_hierarchy(entries, evidence, keys, self.confidence), reports=(report,))
+        result = TocBase(build_hierarchy(entries, evidence, keys, self.confidence,
+                                         entry_fields=self._entry_fields), reports=(report,))
         logger.info("Chapter extraction produced %d entry/entries, %d root(s); located %d value(s) in the ALTO",
                     len(entries), len(result.chapters), len(located))
         return result
@@ -233,6 +234,14 @@ class ChapterExtractionEngineVLM:
             return
         with serve(self.local) as api_url:
             yield VLMClient(dataclasses.replace(self.vlm_config, api_url=api_url), self._client, local=True)
+
+    @staticmethod
+    def _entry_texts(entry):
+        return _entry_texts(entry)
+
+    @staticmethod
+    def _entry_fields(index, entry, evidence):
+        return {}
 
     def _locate(self, entries: Sequence[Mapping[str, Any]], alto_pages) -> dict:
         """(entry index, field, ...) -> (page index, aligned region) of every value
@@ -251,7 +260,7 @@ class ChapterExtractionEngineVLM:
         )
         aligner = _text_aligner(reorder_columns=not parallel_titles)
         if alto_pages:
-            document = aligner.align_pages(alto_pages, {"entries": [_entry_texts(entry) for entry in entries]})
+            document = aligner.align_pages(alto_pages, {"entries": [self._entry_texts(entry) for entry in entries]})
             for region in document.pages[0].regions:
                 path = region.json_text_path
                 if path is None or region.alto_geometry is None:
@@ -262,7 +271,7 @@ class ChapterExtractionEngineVLM:
 
 
 def build_hierarchy(entries: Sequence[Mapping[str, Any]], evidence, page_keys: Sequence[str],
-                    confidence: float = DEFAULT_CONFIDENCE) -> tuple:
+                    confidence: float = DEFAULT_CONFIDENCE, *, entry_fields=None) -> tuple:
     """The flat entries as a tree: the parent of an entry is the nearest preceding entry of a smaller level.
     An entry's `kind` is classified with `confidence`."""
     roots: list[dict] = []
@@ -276,6 +285,7 @@ def build_hierarchy(entries: Sequence[Mapping[str, Any]], evidence, page_keys: S
         lang = title_info.get("lang")
         node = {
             "chapter": dict(
+                **(entry_fields(index, entry, evidence) if entry_fields is not None else {}),
                 toc_page_key=page_keys[_page_index(entry, len(page_keys))],
                 title_toc_page=evidence(index, "title", _own_title(entry), lang=lang),
                 subtitle_toc_page=evidence(index, "subTitle", title_info.get("subTitle"), lang=lang),

@@ -363,7 +363,7 @@ class ChapterAlignmentEngineFuzzy:
                 _entry_page_number(entry),
                 anchor["page_key"],
                 anchor["page_position"],
-                None if destination is None else destination.title.text,
+                None if destination is None else destination.alignment_text(),
                 anchor["title_supported"],
                 anchor["title_score"],
                 anchor["page_position"]
@@ -424,6 +424,7 @@ class ChapterAlignmentEngineFuzzy:
             resolved_by_identity[id(entry)] = ChapterResult(
                 toc_page_key=entry.toc_page_key,
                 title_toc_page=entry.title_toc_page,
+                alignment_fallback_toc_page=entry.alignment_fallback_toc_page,
                 subtitle_toc_page=entry.subtitle_toc_page,
                 description_toc_page=entry.description_toc_page,
                 agents_toc_page=entry.agents_toc_page,
@@ -868,11 +869,11 @@ class ChapterAlignmentEngineFuzzy:
     ) -> _AnchorOption:
         confidence = toc_number.confidence + physical_number.confidence
         title_supported = (
-            entry.title_toc_page is not None and destination_index is not None
+            entry.alignment_evidence() is not None and destination_index is not None
         )
         if title_supported:
             confidence += (
-                entry.title_toc_page.confidence
+                entry.alignment_evidence().confidence
                 + destinations[destination_index].title.confidence
             )
         return {
@@ -1011,10 +1012,10 @@ class ChapterAlignmentEngineFuzzy:
             len(assignment),
             sum(item["title_score"] for item in assignment),
             sum(
-                entry_by_index[item["entry_index"]].title_toc_page.confidence
+                entry_by_index[item["entry_index"]].alignment_evidence().confidence
                 + destinations[item["destination_index"]].title.confidence
                 for item in assignment
-                if entry_by_index[item["entry_index"]].title_toc_page is not None
+                if entry_by_index[item["entry_index"]].alignment_evidence() is not None
             ),
         )
 
@@ -1209,7 +1210,7 @@ class ChapterAlignmentEngineFuzzy:
                 _entry_page_number(entries[entry_index]),
                 candidate["page_key"],
                 candidate["page_position"],
-                None if destination is None else destination.title.text,
+                None if destination is None else destination.alignment_text(),
                 candidate["source"],
                 candidate["exact_number"],
                 candidate["ideal_position_supported"],
@@ -1398,10 +1399,10 @@ class ChapterAlignmentEngineFuzzy:
                         if destination_index in used_destinations:
                             diagnostics["already_used"] += 1
                             continue
-                        if entry.title_toc_page is None:
+                        if entry.alignment_evidence() is None:
                             continue
                         title_score = _title_score(
-                            destinations[destination_index].title.text,
+                            destinations[destination_index].alignment_text(),
                             entry,
                         )
                         if (
@@ -1442,7 +1443,7 @@ class ChapterAlignmentEngineFuzzy:
                         )
                 continue
 
-            if entry.title_toc_page is not None:
+            if entry.alignment_evidence() is not None:
                 for destination_index, destination in enumerate(destinations):
                     if destination_index in used_destinations:
                         diagnostics["already_used"] += 1
@@ -1461,7 +1462,7 @@ class ChapterAlignmentEngineFuzzy:
                         diagnostics["outside_anchor_bounds"] += 1
                         continue
                     title_score = _title_score(
-                        destination.title.text,
+                        destination.alignment_text(),
                         entry,
                     )
                     if title_score < self.minimum_title_substring_similarity:
@@ -1844,7 +1845,7 @@ class ChapterAlignmentEngineFuzzy:
                     lambda candidate: candidate["destination_index"]
                     is not None,
                     lambda candidate: _solver_float(
-                        entries[candidate["entry_index"]].title_toc_page.confidence
+                        entries[candidate["entry_index"]].alignment_evidence().confidence
                         + destinations[
                             candidate["destination_index"]
                         ].title.confidence,
@@ -2226,7 +2227,7 @@ class ChapterAlignmentEngineFuzzy:
         *,
         used: set[int] | None = None,
     ) -> list[tuple[int, float]]:
-        if entry.title_toc_page is None:
+        if entry.alignment_evidence() is None:
             return []
         used = used or set()
         matches = []
@@ -2235,7 +2236,7 @@ class ChapterAlignmentEngineFuzzy:
                 continue
             destination = destinations[destination_index]
             score = _title_score(
-                destination.title.text,
+                destination.alignment_text(),
                 entry,
             )
             if score >= self.minimum_title_substring_similarity:
@@ -2278,7 +2279,8 @@ def _solver_float(value: float, label: str) -> int:
 def _entry_title(entry: ChapterBase) -> str | None:
     # The whole printed title: a subtitle read apart from the title follows it.
     if entry.title_toc_page is None:
-        return None
+        fallback = entry.alignment_fallback_toc_page
+        return None if fallback is None else fallback.text
     if entry.subtitle_toc_page is None:
         return entry.title_toc_page.text
     return f"{entry.title_toc_page.text} {entry.subtitle_toc_page.text}"
@@ -2287,7 +2289,7 @@ def _entry_title(entry: ChapterBase) -> str | None:
 def _title_score(candidate: str, entry: ChapterBase) -> float:
     # A destination heading may print the title with its subtitle or the title
     # alone, so an entry with a subtitle is matched by the better of the two.
-    titles = {_entry_title(entry), entry.title_toc_page.text}
+    titles = {_entry_title(entry), entry.alignment_evidence().text}
     return max(title_similarity(candidate, title) for title in titles)
 
 

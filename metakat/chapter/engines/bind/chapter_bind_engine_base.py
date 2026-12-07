@@ -53,6 +53,9 @@ class ChapterBindEngineBase(ChapterBindEngine):
     part_type = DocumentType.CHAPTER.value
     use_page_numbers_without_geometry = False
 
+    def _destination_title(self, resolved: ChapterResult):
+        return resolved.title
+
     def _destination_fields(self, resolved: ChapterResult, new_value):
         return {}, []
 
@@ -499,7 +502,7 @@ class ChapterBindEngineBase(ChapterBindEngine):
             # read on the destination page, a `_toc_page` one in the TOC entry.
             page_index_start = page_index_entries(start_page)
             page_index_end = page_index_entries(end_page)
-            title = bind_evidence(resolved.title)
+            title = bind_evidence(self._destination_title(resolved))
             title_toc_page = bind_title(resolved.title_toc_page, resolved.title_translated_toc_page)
             subtitle_toc_page = bind_title(resolved.subtitle_toc_page, resolved.title_translated_toc_page)
             description_toc_page = bind_evidence(resolved.description_toc_page)

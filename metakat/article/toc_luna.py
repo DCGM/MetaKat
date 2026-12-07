@@ -8,7 +8,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-from metakat.chapter.engines.core.chapter_extraction.engine_vlm import ChapterExtractionEngineVLM
+from metakat.article.models import reviewed_work_title
+from metakat.chapter.engines.core.chapter_extraction.engine_vlm import (
+    ChapterExtractionEngineVLM, _entry_texts, _own_title,
+)
 from metakat.common.vlm.client import VLMClient, VLMResponseError
 
 _guard_path = ContextVar("article_toc_guard", default=None)
@@ -33,6 +36,21 @@ class ArticleExtractionEngineLuna(ChapterExtractionEngineVLM):
         if self.local is not None or self.vlm_config.api != "completions":
             raise ValueError("The article Luna stage requires a remote Chat Completions endpoint")
         self.vlm_config = replace(self.vlm_config, max_attempts=1)
+
+    @staticmethod
+    def _entry_texts(entry):
+        texts = _entry_texts(entry)
+        title, _ = reviewed_work_title(entry)
+        if title and not _own_title(entry):
+            texts["reviewedWorkTitle"] = title
+        return texts
+
+    @staticmethod
+    def _entry_fields(index, entry, evidence):
+        title, lang = reviewed_work_title(entry)
+        if title and not _own_title(entry):
+            return {"alignment_fallback_toc_page": evidence(index, "reviewedWorkTitle", title, lang=lang)}
+        return {}
 
     @contextmanager
     def guard_for_run(self, batch_dir):

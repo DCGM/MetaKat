@@ -27,7 +27,22 @@ class ArticleBindEngine(ChapterBindEngineBase):
         return [group for group in ChapterBindEngineBase._document_groups(metakat_io)
                 if group.container.type == "issue"]
 
+    def _destination_title(self, resolved):
+        title = resolved.title
+        if isinstance(title, ArticleTitleEvidence) and title.title_index is None:
+            return None
+        return title
+
     def _destination_fields(self, resolved, new_value):
+        fields, groups = self._opening_fields(resolved, new_value)
+        fallback = resolved.alignment_fallback_toc_page
+        if fallback is not None:
+            if "reviewedWorkTitle" not in fields:
+                fields["reviewedWorkTitle"] = [new_value(fallback, fallback.text)]
+            fields.setdefault("articleGenre", ClassifiedValue(text=ArticleGenre.REVIEW, confidence=fallback.confidence))
+        return fields, groups
+
+    def _opening_fields(self, resolved, new_value):
         title = resolved.title
         if not isinstance(title, ArticleTitleEvidence):
             return {}, []
@@ -51,7 +66,8 @@ class ArticleBindEngine(ChapterBindEngineBase):
                 groups.append(MetakatGroup(type=kind, members=ids))
 
         item = title.item
-        for index, info in enumerate(objects(item.get("titleInfo"))):
+        title_infos = objects(item.get("titleInfo")) if title.title_index is not None else []
+        for index, info in enumerate(title_infos):
             lang = info.get("lang")
             translated = index != title.title_index
             members = [add("title", info.get("title"), lang, TitleValue, translated=True)] if translated else []

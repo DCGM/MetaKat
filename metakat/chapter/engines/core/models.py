@@ -175,7 +175,11 @@ class ChapterBase:
     page_runs_toc_page: tuple[ChapterPageRun, ...] | None = field(default=None, kw_only=True)
     # Whether the entry is a heading or an item, when the reader tells it.
     kind_toc_page: ClassifiedValue[TocEntryKind] | None = field(default=None, kw_only=True)
+    alignment_fallback_toc_page: DetectionEvidence | None = field(default=None, kw_only=True)
     children: tuple[ChapterBase, ...] = ()
+
+    def alignment_evidence(self) -> DetectionEvidence | None:
+        return self.title_toc_page or self.alignment_fallback_toc_page
 
 
 @dataclass(frozen=True)

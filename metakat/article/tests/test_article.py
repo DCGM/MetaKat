@@ -4,11 +4,13 @@ from uuid import uuid4
 import pytest
 
 from metakat.article.bind import ArticleBindEngine
+from metakat.article.destination import ArticlePageAnalysisEngineVLLM
 from metakat.article.models import ArticleTitleEvidence
 from metakat.article.pipeline import ArticlePipelineCoreEngine
-from metakat.article.toc_luna import GuardedLunaClient
+from metakat.article.toc_luna import ArticleExtractionEngineLuna, GuardedLunaClient
 from metakat.chapter.engines.core.chapter_alignment.engine_fuzzy import ChapterAlignmentEngineFuzzy
 from metakat.chapter.engines.core.chapter_page_analysis.models import ChapterPageAnalysisResult, DestinationChapterEvidence
+from metakat.chapter.engines.core.chapter_extraction.engine_vlm import build_hierarchy
 from metakat.chapter.engines.core.models import ChapterBase, ChapterResult, TocBase, TocResult
 from metakat.common.models import DetectionEvidence
 from metakat.common.vlm.client import VLMConfig, VLMPrompt, VLMResponseError
@@ -69,6 +71,62 @@ def test_article_binding_keeps_destination_metadata_and_page_provenance():
     assert mapping[article.author[0].id] == pages["opening"].id
     assert mapping[article.titleTocPage[0].id] == pages["toc"].id
     assert not boxes
+
+
+@pytest.mark.parametrize("with_opening", [True, False])
+def test_untitled_review_survives_alignment_and_binding(tmp_path, with_opening):
+    for stem in ("toc", "opening"):
+        (tmp_path / f"{stem}.jpg").touch()
+        (tmp_path / f"{stem}.xml").write_text(
+            '<alto><Layout><Page WIDTH="100" HEIGHT="100"><PrintSpace>'
+            '<TextBlock ID="B"><TextLine ID="L">'
+            '<String ID="S" CONTENT="Book" HPOS="10" VPOS="10" WIDTH="30" HEIGHT="10"/>'
+            '</TextLine></TextBlock></PrintSpace></Page></Layout></alto>'
+        )
+    review = {
+        "kind": "item", "titleInfo": [], "genre": "review",
+        "reviewedWorks": [{"titleInfo": [{"title": "Book"}]}],
+        "agents": [{"name": "Reviewer Name", "role": "author"}],
+    }
+
+    def evidence(index, field, text, *args, **kwargs):
+        return DetectionEvidence(text, 0.9, None, "toc") if text else None
+
+    reader = ArticleExtractionEngineLuna
+    assert reader._entry_texts(review)["reviewedWorkTitle"] == "Book"
+    toc = TocBase(build_hierarchy([review], evidence, ["toc"], entry_fields=reader._entry_fields))
+
+    def destinations(pages):
+        proposals = ArticlePageAnalysisEngineVLLM._proposals(pages[0], [{**review, "titleInfo": None}])
+        assert proposals[0].alignment_text() == "Book"
+        return (proposals if with_opening else ()), ()
+
+    engine = ArticlePipelineCoreEngine(
+        {"name": "article_core_engine_pipeline"},
+        chapter_page_analysis_engine=SimpleNamespace(
+            process=lambda pages: ChapterPageAnalysisResult(pages[:1], ()),
+            propose=destinations,
+        ),
+        chapter_extraction_engine=SimpleNamespace(process=lambda _: toc),
+        chapter_alignment_engine=ChapterAlignmentEngineFuzzy({"name": "chapter_alignment_engine_fuzzy"}),
+    )
+    result = engine.process([str(tmp_path / f"{stem}.jpg") for stem in ("toc", "opening")],
+                            [str(tmp_path / f"{stem}.xml") for stem in ("toc", "opening")])
+    resolved, = result.chapters
+    assert resolved.page_start_key == ("opening" if with_opening else None)
+    issue, batch = uuid4(), uuid4()
+    pages = {key: MetakatPage(id=uuid4(), batch_id=batch, batch_index=i, pageIndex=i, parent_id=issue)
+             for i, key in enumerate(("toc", "opening"))}
+    binder = object.__new__(ArticleBindEngine)
+    articles, _, mapping, _ = binder.extract_metakat_elements_from_pipeline(result, pages, container_id=issue)
+    article, = articles
+    assert article.title is None
+    assert article.titleTocPage is None
+    assert article.articleGenre.text == "review"
+    assert article.authorTocPage[0].text == "Reviewer Name"
+    work, = article.reviewedWorkTitle
+    assert work.text == "Book"
+    assert mapping[work.id] == pages["opening" if with_opening else "toc"].id
 
 
 def test_article_alignment_accepts_recovered_printed_number_without_geometry():

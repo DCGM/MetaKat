@@ -6,15 +6,25 @@ from metakat.common.models import DetectionEvidence
 
 @dataclass(frozen=True)
 class ArticleTitleEvidence(DetectionEvidence):
-    """A destination title and the article metadata read on the same scan."""
+    """A destination alignment title and the metadata read on the same scan."""
 
     item: dict[str, Any] = field(default_factory=dict, kw_only=True, compare=False)
-    title_index: int = field(default=0, kw_only=True, compare=False)
+    # None when the alignment title comes from a reviewed work.
+    title_index: int | None = field(default=0, kw_only=True, compare=False)
 
 
 def objects(value):
     """Object-valued members of a model's optional array."""
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def reviewed_work_title(item):
+    for work in objects(item.get("reviewedWorks")):
+        for info in objects(work.get("titleInfo")):
+            title = info.get("title")
+            if isinstance(title, str) and title.strip():
+                return title.strip(), info.get("lang")
+    return None, None
 
 
 def strings(value):

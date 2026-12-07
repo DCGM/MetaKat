@@ -6,7 +6,7 @@ import math
 from dataclasses import replace
 from xml.etree import ElementTree
 
-from metakat.article.models import ArticleTitleEvidence, objects
+from metakat.article.models import ArticleTitleEvidence, objects, reviewed_work_title
 from metakat.chapter.engines.core.chapter_extraction.engine_vlm import _text_aligner
 from metakat.chapter.engines.core.chapter_page_analysis.engine_yolo_alto import ChapterPageAnalysisEngineYOLOALTO
 from metakat.chapter.engines.core.chapter_page_analysis.models import DestinationChapterEvidence
@@ -125,6 +125,11 @@ class ArticlePageAnalysisEngineVLLM(ChapterPageAnalysisEngineYOLOALTO):
                 if isinstance(title, str) and title.strip():
                     titles.append((title.strip(), index, item, info.get("lang")))
                     break
+            else:
+                if item.get("genre") == "review":
+                    title, lang = reviewed_work_title(item)
+                    if title:
+                        titles.append((title, None, item, lang))
         if not titles:
             return ()
         alto = ALTOReader().read(str(page.alto_path))

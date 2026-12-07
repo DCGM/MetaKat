@@ -289,7 +289,7 @@ class ChapterPipelineCoreEngine(ChapterCoreEngine):
             for chapter in chapters:
                 children = prune(chapter.children)
                 if (
-                    chapter.title_toc_page is None
+                    chapter.alignment_evidence() is None
                     and chapter.title is None
                 ):
                     pruned_count += 1
