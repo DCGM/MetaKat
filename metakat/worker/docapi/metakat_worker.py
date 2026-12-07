@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import shutil
 import time
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 import logging.config
@@ -22,7 +23,8 @@ import doc_api
 import metakat
 
 from metakat.process_batch import process_batch
-from metakat.engine_config import prepare_engine_config, require_config_mapping
+from metakat.common.engines.ocr import validate_ocr_config
+from metakat.engine_config import load_prepared_engine_config, prepare_engine_config, require_config_mapping
 from metakat.common.vlm.local_server import local_model_locations
 from metakat.worker.docapi.job_summary import render_log, render_text, summarize_job
 
@@ -32,6 +34,8 @@ logger = logging.getLogger(__name__)
 # The keys of the job's metadata file, each passed to the pipeline (see
 # MetakatWorker._load_metadata_envelope).
 METADATA_KEYS = ("metakat_json", "proarc_json", "engine_config_override")
+SHARED_OCR_ENGINE_NAME = "ocr"
+SHARED_OCR_CONFIG_FILENAME = "config.json"
 
 
 class MetakatWorker(DocWorkerWrapper):
@@ -48,6 +52,63 @@ class MetakatWorker(DocWorkerWrapper):
             self.allowed_image_extensions = frozenset(allowed_image_extensions)
         self.store_metakat_pdf = store_metakat_pdf
         self.store_mods_overview = store_mods_overview
+
+    def start(self) -> None:
+        self._sync_shared_ocr()
+        super().start()
+
+    def _sync_shared_ocr(self) -> Path | None:
+        """Resolve the current private OCR archive and install it if needed."""
+        try:
+            response = self.adapter.get_engines(
+                route=f"/v1/engines?name={SHARED_OCR_ENGINE_NAME}&public=false",
+            )
+            if not response.is_success:
+                logger.warning("Could not look up shared OCR in DocAPI (HTTP %s)", response.status)
+                return None
+            engine = max(
+                (engine for engine in response.data
+                 if engine.name == SHARED_OCR_ENGINE_NAME and not engine.public
+                 and engine.id is not None and engine.files_updated is not None),
+                key=lambda engine: (engine.files_updated, engine.id),
+                default=None,
+            )
+            if engine is None:
+                return None
+
+            cache = Path(self.engines_dir) / "shared-ocr"
+            timestamp = engine.files_updated.strftime("%Y%m%dT%H%M%S.%f%z")
+            engine_dir = cache / f"{engine.id}.{timestamp}"
+            config_path = engine_dir / SHARED_OCR_CONFIG_FILENAME
+            if config_path.is_file():
+                return config_path
+
+            cache.mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=cache) as staging:
+                archive = Path(staging) / "engine.zip"
+                response = self.adapter.get_engine_files_stream(engine.id, archive)
+                if not response.is_success:
+                    logger.warning("Could not download shared OCR from DocAPI (HTTP %s)", response.status)
+                    return None
+
+                unpacked = Path(staging) / "engine"
+                with zipfile.ZipFile(archive) as source:
+                    source.extractall(unpacked)
+                staged_config, staged_dir = load_prepared_engine_config(
+                    unpacked / SHARED_OCR_CONFIG_FILENAME,
+                    require_within_base=True,
+                )
+                validate_ocr_config(staged_config, staged_dir, require_within_base=True)
+                try:
+                    unpacked.rename(engine_dir)
+                except OSError:
+                    if not config_path.is_file():
+                        raise
+            logger.info("Shared OCR %s archive from %s is ready", engine.version, engine.files_updated)
+            return config_path
+        except Exception:
+            logger.warning("Could not prepare shared OCR", exc_info=True)
+            return None
 
     def process_job(self, job: Job, images_dir: str, result_dir: str, alto_dir: Optional[str] = None,
                     page_xml_dir: Optional[str] = None, meta_file: Optional[str] = None,
@@ -141,17 +202,32 @@ class MetakatWorker(DocWorkerWrapper):
                     base_dir=engine_dir,
                     require_within_base=True,
                 )
+                ocr_engine_config_path = self._sync_shared_ocr()
+                ocr_engine_config, ocr_engine_dir = None, None
+                if ocr_engine_config_path is not None:
+                    ocr_engine_config, ocr_engine_dir = load_prepared_engine_config(
+                        ocr_engine_config_path,
+                        require_within_base=True,
+                    )
 
                 process_batch(
                     batch_dir=tmp_batch_dir,
                     engine_config=engine_config,
+                    engine_dir=engine_dir,
+                    engine_name=job.engine_name,
+                    engine_version=job.engine_version,
+                    ocr_engine_config=ocr_engine_config,
+                    ocr_engine_dir=ocr_engine_dir,
                     metakat_data=metadata["metakat_json"],
                     proarc_data=metadata["proarc_json"],
                     ordered_image_filenames=ordered_image_filenames,
-                    engine_name=job.engine_name,
-                    engine_version=job.engine_version,
-                    engine_dir=engine_dir,
+                    allowed_image_extensions=set(self.allowed_image_extensions),
                     output_metakat_json=os.path.join(result_dir, "metakat.json"),
+                    output_metakat_pdf=(
+                        os.path.join(Path(result_dir).parent, "result.pdf")
+                        if self.store_metakat_pdf
+                        else None
+                    ),
                     output_mods_dir=os.path.join(result_dir, "mods"),
                     # For inspection only, so kept beside result.zip like the
                     # PDF rather than uploaded with the result.
@@ -160,12 +236,7 @@ class MetakatWorker(DocWorkerWrapper):
                         if self.store_mods_overview
                         else None
                     ),
-                    output_metakat_pdf=(
-                        os.path.join(Path(result_dir).parent, "result.pdf")
-                        if self.store_metakat_pdf
-                        else None
-                    ),
-                    allowed_image_extensions=set(self.allowed_image_extensions))
+                )
 
                 return WorkerResponse.ok()
             

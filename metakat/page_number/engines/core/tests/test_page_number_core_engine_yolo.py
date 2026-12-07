@@ -1,9 +1,11 @@
 import types
 from unittest import mock
 
+import cv2
+import numpy as np
 import pytest
 
-from metakat.common.models import BoundingBox
+from metakat.common.models import AltoRefs, BoundingBox
 from metakat.page_number.engines.core.ndk_pagination import NdkPageContext
 from metakat.page_number.engines.core.page_number_core_engine_yolo import (
     PageNumberCoreEngineYOLO,
@@ -87,6 +89,53 @@ def test_yolo_core_returns_resolved_page_number_result(
     assert result.page_numbers["page-1"].text == " 42 "
     assert result.page_numbers["page-1"].output_text() == "42"
     assert result.page_numbers["page-1"].bbox == BoundingBox(100, 20, 50, 20)
+
+
+@pytest.mark.parametrize(
+    "transcript, alto_text, expected",
+    [("42", "99", 42), ("42", None, 42), ("", "99", None)],
+)
+def test_crop_ocr_supplies_text_and_alto_supplies_references(
+    tmp_path, alignment_page, transcript, alto_text, expected
+):
+    image = np.zeros((200, 300, 3), dtype=np.uint8)
+    image[20:40, 100:150] = (20, 60, 170)
+    path = tmp_path / "page-1.png"
+    assert cv2.imwrite(str(path), image)
+    page = alignment_page([(alto_text, 0.9, 20)], alto_width=300, alto_height=200)
+    if alto_text is not None:
+        page.regions[0].words = [
+            types.SimpleNamespace(alto_block_id="b", alto_line_id="l", alto_word_id="w")
+        ]
+    config = {
+        "name": "page_number_core_engine_yolo",
+    }
+    module = PageNumberCoreEngineYOLO.__module__
+    with (
+        mock.patch(ALIGNER) as aligner,
+        mock.patch(f"{module}.load_ocr") as recognizer,
+        mock.patch(f"{module}.AltoPageNumberRecovery") as recovery,
+    ):
+        aligner.return_value.process.return_value = types.SimpleNamespace(pages=[page])
+        recognizer.return_value.recognize_lines.return_value = [transcript]
+        engine = PageNumberCoreEngineYOLO(config)
+        result = engine.process([str(path)], ["page-1.xml"])
+
+    recognizer.assert_called_once_with()
+    recovery.assert_not_called()
+    crops = recognizer.return_value.recognize_lines.call_args.args[0]
+    assert len(crops) == 1
+    np.testing.assert_array_equal(crops[0], image[20:40, 100:150])
+    evidence = result.page_numbers["page-1"]
+    if expected is None:
+        assert evidence is None
+    else:
+        assert evidence.value == expected
+        assert evidence.bbox == BoundingBox(100, 20, 50, 20)
+        assert evidence.alto == (
+            AltoRefs(blocks=("b",), lines=("l",), words=("w",))
+            if alto_text is not None else AltoRefs()
+        )
 
 
 def test_engine_recovers_missed_page_and_retains_input_order(tmp_path, alignment_page):

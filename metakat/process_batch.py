@@ -25,8 +25,7 @@ from metakat.page_number.engines.core.definitions import (
 )
 from metakat.page_type.engines.core.definitions import check_page_type_core_engine
 from metakat.engine_config import (
-    load_config_file,
-    prepare_engine_config,
+    load_prepared_engine_config,
     require_config_mapping,
 )
 from metakat.common.vlm.report import describe_cost, localize_prompt_paths, total_cost
@@ -42,6 +41,8 @@ from metakat.schemas.base_objects import (
 )
 from metakat.io_exporters.mods_exporter import export_mods
 from metakat.tools.create_interactive_pdf import DEFAULT_PAGE_HEIGHT, create_interactive_pdf
+
+from metakat.common.engines.ocr import shared_ocr_scope
 
 logger = logging.getLogger(__name__)
 
@@ -84,31 +85,53 @@ def parse_args():
     parser = argparse.ArgumentParser()
 
     parser.add_argument('--batch-dir', type=str, required=True)
-    parser.add_argument('--metakat-json', type=str)
-    parser.add_argument('--engine-name', type=str, help='Engine name to record in the MetaKat JSON')
-    parser.add_argument('--engine-version', type=str, help='Engine version to record with --engine-name')
-    parser.add_argument('--proarc-json', type=str,
-                        help='ProArc JSON; not supported yet, so ignored with a warning')
-    parser.add_argument(
+
+    engine_group = parser.add_argument_group('Main engine')
+    engine_group.add_argument(
         '--engine-config',
-        type=str,
+        type=Path,
         required=True,
         help='Path to the complete YAML or JSON engine configuration',
     )
-    parser.add_argument(
+    engine_group.add_argument(
         '--engine-config-override',
-        type=str,
+        type=Path,
         help='Optional YAML or JSON configuration override',
     )
-    parser.add_argument(
-        '--set',
+    engine_group.add_argument(
+        '--engine-config-set', '--set',
         dest='engine_config_assignments',
         nargs=2,
         action='append',
         metavar=('PATH', 'VALUE'),
-        help='Override a colon-delimited engine config path; repeatable',
+        help='Override a colon-delimited main engine config path; repeatable',
+    )
+    engine_group.add_argument('--engine-name', type=str, help='Engine name to record in the MetaKat JSON')
+    engine_group.add_argument('--engine-version', type=str, help='Engine version to record with --engine-name')
+
+    ocr_group = parser.add_argument_group('Shared OCR engine')
+    ocr_group.add_argument(
+        '--ocr-engine-config',
+        type=Path,
+        help='Path to the optional YAML or JSON shared OCR engine configuration',
+    )
+    ocr_group.add_argument(
+        '--ocr-engine-config-override',
+        type=Path,
+        help='Optional YAML or JSON override for --ocr-engine-config',
+    )
+    ocr_group.add_argument(
+        '--ocr-engine-config-set',
+        dest='ocr_engine_config_assignments',
+        nargs=2,
+        action='append',
+        metavar=('PATH', 'VALUE'),
+        help='Override a colon-delimited OCR engine config path; repeatable',
     )
 
+    parser.add_argument('--metakat-json', type=str)
+    parser.add_argument('--proarc-json', type=str,
+                        help='ProArc JSON; not supported yet, so ignored with a warning')
     parser.add_argument('--allowed-image-extensions', type=str, nargs='*', default=['.jpg', '.jpeg', '.png', '.tif', '.tiff'])
 
     parser.add_argument('--output-metakat-json', type=str, help='Path to output Metakat JSON file')
@@ -124,7 +147,13 @@ def parse_args():
 
     parser.add_argument('--logging-level', default=logging.INFO)
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.ocr_engine_config is None:
+        if args.ocr_engine_config_override is not None:
+            parser.error('--ocr-engine-config-override requires --ocr-engine-config')
+        if args.ocr_engine_config_assignments is not None:
+            parser.error('--ocr-engine-config-set requires --ocr-engine-config')
+    return args
 
 
 def main():
@@ -139,58 +168,61 @@ def main():
     logger.addHandler(handler)
     logger.setLevel(args.logging_level)
 
-    engine_config_path = Path(args.engine_config).resolve()
-    base_config = load_config_file(engine_config_path)
-    override = (
-        load_config_file(args.engine_config_override)
-        if args.engine_config_override is not None
-        else None
-    )
-    engine_config = prepare_engine_config(
-        base_config,
-        override=override,
+    engine_config, engine_dir = load_prepared_engine_config(
+        args.engine_config,
+        override_path=args.engine_config_override,
         assignments=args.engine_config_assignments,
-        base_dir=engine_config_path.parent,
     )
+    ocr_engine_config, ocr_engine_dir = None, None
+    if args.ocr_engine_config is not None:
+        ocr_engine_config, ocr_engine_dir = load_prepared_engine_config(
+            args.ocr_engine_config,
+            override_path=args.ocr_engine_config_override,
+            assignments=args.ocr_engine_config_assignments,
+        )
 
     process_batch(
         batch_dir=args.batch_dir,
         engine_config=engine_config,
-        metakat_data=_load_json_file(args.metakat_json),
-        proarc_data=_load_json_file(args.proarc_json),
-        output_metakat_json=args.output_metakat_json,
-        output_metakat_pdf=args.output_metakat_pdf,
-        output_mods_dir=args.output_mods_dir,
-        output_mods_overview=args.output_mods_overview,
-        allowed_image_extensions=set(args.allowed_image_extensions),
+        engine_dir=engine_dir,
         engine_name=args.engine_name,
         engine_version=args.engine_version,
-        engine_dir=engine_config_path.parent,
+        ocr_engine_config=ocr_engine_config,
+        ocr_engine_dir=ocr_engine_dir,
+        metakat_data=_load_json_file(args.metakat_json),
+        proarc_data=_load_json_file(args.proarc_json),
+        allowed_image_extensions=set(args.allowed_image_extensions),
+        output_metakat_json=args.output_metakat_json,
+        output_metakat_pdf=args.output_metakat_pdf,
         pdf_downscale=args.pdf_downscale,
         pdf_min_text_pixels=args.pdf_min_text_pixels,
         pdf_max_image_dimension=args.pdf_max_image_dimension,
         pdf_page_height=args.pdf_page_height or None,
+        output_mods_dir=args.output_mods_dir,
+        output_mods_overview=args.output_mods_overview,
     )
-    
+
 
 def process_batch(
     batch_dir: str,
     engine_config: Mapping[str, Any],
+    engine_dir: Optional[str | Path] = None,
+    engine_name: Optional[str] = None,
+    engine_version: Optional[str] = None,
+    ocr_engine_config: Mapping[str, Any] | None = None,
+    ocr_engine_dir: str | Path | None = None,
     metakat_data: Optional[Mapping[str, Any]] = None,
     proarc_data: Optional[Mapping[str, Any]] = None,
     ordered_image_filenames: Optional[List] = None,
+    allowed_image_extensions: Optional[Set] = None,
     output_metakat_json: Optional[str] = None,
     output_metakat_pdf: Optional[str] = None,
-    allowed_image_extensions: Optional[Set] = None,
-    engine_name: Optional[str] = None,
-    engine_version: Optional[str] = None,
-    engine_dir: Optional[str | Path] = None,
-    output_mods_dir: Optional[str] = None,
-    output_mods_overview: Optional[str] = None,
     pdf_downscale: bool = False,
     pdf_min_text_pixels: float = 16.,
     pdf_max_image_dimension: int = 2400,
     pdf_page_height: Optional[float] = DEFAULT_PAGE_HEIGHT,
+    output_mods_dir: Optional[str] = None,
+    output_mods_overview: Optional[str] = None,
 ) -> MetakatIO:
     """
     Process a batch directory and return the processed MetakatIO object.
@@ -198,22 +230,23 @@ def process_batch(
     Args:
         batch_dir: Path to the batch directory
         engine_config: Final merged and path-resolved pipeline configuration
+        engine_dir: Base directory of the pipeline configuration. VLM reports
+            show prompt paths relative to this directory when possible.
+        engine_name: Optional engine name recorded in MetakatIO.engine
+        engine_version: Version of the engine, recorded with engine_name
+        ocr_engine_config: Prepared OCR configuration shared by the enabled stages
+        ocr_engine_dir: Directory containing the OCR configuration and its files
         metakat_data: Decoded input MetaKat JSON object
         proarc_data: Decoded input ProARC JSON object; not supported yet, so
             dropped with a warning
         ordered_image_filenames: List of ordered image filenames in batch_dir (defaults to natsorted image files)
+        allowed_image_extensions: Set of allowed image file extensions
         output_metakat_json: Path to output Metakat JSON file
         output_metakat_pdf: Path to output interactive MetaKat PDF file
         pdf_downscale: Reduce embedded images using text geometry (default False)
         pdf_min_text_pixels: Minimum estimated text height in downscaled images
         pdf_max_image_dimension: Soft long-edge target; readability takes precedence
         pdf_page_height: Height of every PDF page in points, so mixed scans look uniform (None: native size)
-        allowed_image_extensions: Set of allowed image file extensions
-        engine_name: Name of the engine being run, recorded in MetakatIO.engine;
-            optional, since a plain pipeline run need not know it
-        engine_version: Version of that engine; ignored without engine_name
-        engine_dir: The engine's directory, its config's paths are relative to;
-            the VLM reports name the prompts within it by their path there
         output_mods_dir: Directory for one MODS 3.8 record per unit and page,
             each named by its uuid
         output_mods_overview: Text file with every MODS record in the order of
@@ -254,23 +287,24 @@ def process_batch(
     if engine_name is not None:
         metakat_io.engine = MetakatEngine(name=engine_name, version=engine_version)
 
-    for category, load_bind_engine, method in _stages():
-        stage = _engine_pair(pipeline_config, category)
-        if stage is None:
-            continue
-        # A stage's engines exist only while it runs: loaded here, released
-        # right after, so the GPU memory they took is free for the next stage
-        # - including for a separate process such as a local vLLM server.
-        bind_engine_obj = load_bind_engine(stage["bind"], stage["core"])
-        try:
-            metakat_io = getattr(bind_engine_obj, method)(
-                batch_dir=batch_dir,
-                metakat_io=metakat_io,
-                proarc_io=proarc_io,
-            )
-        finally:
-            del bind_engine_obj
-            release_gpu_memory()
+    with shared_ocr_scope(ocr_engine_config, ocr_engine_dir):
+        for category, load_bind_engine, method in _stages():
+            stage = _engine_pair(pipeline_config, category)
+            if stage is None:
+                continue
+            # A stage's engines exist only while it runs: loaded here, released
+            # right after, so the GPU memory they took is free for the next stage
+            # - including for a separate process such as a local vLLM server.
+            bind_engine_obj = load_bind_engine(stage["bind"], stage["core"])
+            try:
+                metakat_io = getattr(bind_engine_obj, method)(
+                    batch_dir=batch_dir,
+                    metakat_io=metakat_io,
+                    proarc_io=proarc_io,
+                )
+            finally:
+                del bind_engine_obj
+                release_gpu_memory()
 
     if metakat_io.vlm_processing_reports:
         reports = metakat_io.vlm_processing_reports

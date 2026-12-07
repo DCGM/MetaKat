@@ -71,11 +71,11 @@ def apply_assignments(
     result = copy.deepcopy(dict(config))
     for assignment in assignments or ():
         if len(assignment) != 2:
-            raise ValueError("Each --set requires PATH and VALUE")
+            raise ValueError("Each configuration assignment requires PATH and VALUE")
         raw_path, raw_value = assignment
         keys = raw_path.split(":")
         if any(not key for key in keys):
-            raise ValueError(f"Invalid empty component in --set path: {raw_path!r}")
+            raise ValueError(f"Empty component in configuration assignment path {raw_path!r}")
         cursor: Config = result
         for key in keys[:-1]:
             existing = cursor.get(key)
@@ -91,7 +91,7 @@ def apply_assignments(
                 cursor = child
             else:
                 raise ValueError(
-                    f"Cannot descend through non-mapping --set value at {key!r}"
+                    f"Cannot descend through non-mapping configuration value at {key!r}"
                 )
         value = parse_assignment_value(raw_value)
         leaf = keys[-1]
@@ -176,6 +176,27 @@ def prepare_engine_config(
         base_dir,
         require_within_base=require_within_base,
     )
+
+
+def load_prepared_engine_config(
+    config_path: str | Path,
+    *,
+    override_path: str | Path | None = None,
+    assignments: Sequence[Sequence[str]] | None = None,
+    require_within_base: bool = False,
+) -> tuple[Config, Path]:
+    """Load and prepare engine files, returning the config and its base directory."""
+    config_path = Path(config_path).resolve()
+    base_config = load_config_file(config_path)
+    override = load_config_file(override_path) if override_path is not None else None
+    config = prepare_engine_config(
+        base_config,
+        override=override,
+        assignments=assignments,
+        base_dir=config_path.parent,
+        require_within_base=require_within_base,
+    )
+    return config, config_path.parent
 
 
 def require_config_mapping(value: Any, location: str) -> Config:

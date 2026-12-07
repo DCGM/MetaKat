@@ -1,8 +1,11 @@
 import json
 import logging
 import types
+import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+from uuid import uuid4
 
 import pytest
 
@@ -32,8 +35,11 @@ def worker_key(monkeypatch):
 
 
 @pytest.fixture
-def worker():
+def worker(tmp_path):
     worker = object.__new__(MetakatWorker)
+    worker.engines_dir = str(tmp_path / "engines")
+    worker.adapter = mock.Mock()
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, data=[])
     return worker
 
 
@@ -49,6 +55,47 @@ def workspace(tmp_path):
     (images / "page.jpg").touch()
     (altos / "page.xml").write_text("<alto/>", encoding="utf-8")
     return images, altos, result, engines
+
+
+def test_shared_ocr_downloads_and_refreshes_private_archive(worker, workspace):
+    engine = types.SimpleNamespace(
+        id=uuid4(), name="ocr", version="v1.0.0", public=False,
+        files_updated=datetime(2026, 12, 7, tzinfo=timezone.utc),
+    )
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, data=[engine])
+
+    def download(engine_id, path):
+        assert engine_id == engine.id
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("config.json", json.dumps({
+                "backend": "ctc", "model_config_path": "model/ocr_engine.json",
+            }))
+            archive.writestr("model/ocr_engine.json", json.dumps({"checkpoint": "weights.pt"}))
+            if worker.adapter.get_engine_files_stream.call_count != 2:
+                archive.writestr("model/weights.pt.cpu", engine.files_updated.isoformat())
+        return types.SimpleNamespace(is_success=True)
+
+    worker.adapter.get_engine_files_stream.side_effect = download
+    with mock.patch.object(worker_module.DocWorkerWrapper, "start") as start:
+        worker.start()
+        start.assert_called_once()
+    worker.adapter.get_engines.assert_called_with(route="/v1/engines?name=ocr&public=false")
+    original_timestamp = engine.files_updated.isoformat()
+    original = worker._sync_shared_ocr()
+    assert (original.parent / "model/weights.pt.cpu").read_text() == original_timestamp
+    assert worker.adapter.get_engine_files_stream.call_count == 1
+
+    engine.files_updated += timedelta(microseconds=1)
+    assert worker._sync_shared_ocr() is None
+    assert list(original.parent.parent.iterdir()) == [original.parent]
+    updated = worker._sync_shared_ocr()
+    assert updated != original
+    assert (updated.parent / "model/weights.pt.cpu").read_text() == engine.files_updated.isoformat()
+    assert (original.parent / "model/weights.pt.cpu").read_text() == original_timestamp
+
+    worker.adapter.get_engines.return_value.data = []
+    assert worker._sync_shared_ocr() is None
+    assert worker.adapter.get_engine_files_stream.call_count == 3
 
 
 def test_store_metakat_pdf_defaults_false_and_reads_environment():
@@ -161,13 +208,22 @@ def test_timeouts_limits_and_outage_settings_are_validated(key, value):
             Config()
 
 
+@pytest.mark.parametrize("install_ocr", [False, True])
 def test_process_job_prepares_final_config_and_embedded_metadata(
     tmp_path,
     worker,
     workspace,
+    install_ocr,
 ):
     images, altos, result, engines = workspace
     metadata_path = tmp_path / "metadata.json"
+    ocr_engine_dir = engines / "shared-ocr" if install_ocr else None
+    ocr_engine_config_path = None
+    if ocr_engine_dir is not None:
+        ocr_engine_dir.mkdir()
+        ocr_engine_config_path = ocr_engine_dir / "config.json"
+        ocr_engine_config_path.write_text('{"backend": "ctc", "model_config_path": "model.json"}')
+    worker._sync_shared_ocr = mock.Mock(return_value=ocr_engine_config_path)
     metadata_path.write_text(
         json.dumps(
             {
@@ -219,6 +275,13 @@ def test_process_job_prepares_final_config_and_embedded_metadata(
 
     assert response.status == WorkerResponseStatus.OK
     arguments = process.call_args.kwargs
+    assert arguments["ocr_engine_dir"] == ocr_engine_dir
+    if ocr_engine_dir is None:
+        assert arguments["ocr_engine_config"] is None
+    else:
+        assert arguments["ocr_engine_config"] == {
+            "backend": "ctc", "model_config_path": str(ocr_engine_dir / "model.json"),
+        }
     assert arguments["engine_config"]["chapter"]["core"]["page_analysis"][
         "model_path"
     ] == str(engines / "chapter/analysis.pt")
@@ -499,6 +562,7 @@ def pipeline_worker(tmp_path, monkeypatch):
     """Real wrapper pipeline, local files and a mocked DocAPI transport/inference."""
     worker = MetakatWorker("http://localhost", mock.Mock(), base_dir=str(tmp_path))
     worker.adapter = mock.Mock()
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, data=[])
     worker.adapter.patch_job_finish.return_value = types.SimpleNamespace(is_success=True)
     worker.adapter.patch_job_error.return_value = types.SimpleNamespace(is_success=True)
     worker.adapter.patch_job_fail.return_value = types.SimpleNamespace(is_success=True)

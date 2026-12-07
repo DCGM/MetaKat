@@ -1,13 +1,16 @@
 import logging
+import math
 from dataclasses import replace
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, List
 
+import cv2
 from text_geometry_aligner import ALTOReader, AlignmentPage
 
 from metakat.common.engines.engine_yolo_alto import EngineYOLOALTO
-from metakat.common.models import PageDimensions
+from metakat.common.engines.ocr import load_ocr
+from metakat.common.models import AltoRefs, BoundingBox, PageDimensions
 from metakat.page_number.engines.core.ndk_pagination import NdkPageContext
 from metakat.page_number.engines.core.alto_recovery import AltoPageNumberRecovery
 from metakat.page_number.engines.core.postprocessing import (
@@ -19,7 +22,10 @@ from metakat.page_number.engines.core.postprocessing import (
 from metakat.page_number.engines.core.page_number_core_engine import (
     PageNumberCoreEngine,
 )
-from metakat.page_number.engines.core.models import PageNumberCoreResult
+from metakat.page_number.engines.core.models import (
+    PageNumberCoreResult,
+    PhysicalPageNumberEvidence,
+)
 from metakat.page_number.engines.core.page_number_parsers import (
     DecoratedPageNumberParser,
 )
@@ -63,6 +69,7 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
         }
         self._final_pass = configured.ndk_pagination
         self.page_number_resolver = PhysicalPageNumberResolver.from_config(self.config)
+        self.ocr = load_ocr()
         self.engine_yolo_alto = EngineYOLOALTO(
             config=self.config,
             yolo_batch_size=yolo_batch_size,
@@ -87,71 +94,59 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
             raise ValueError(
                 "Page-number images and ALTO files must have equal lengths"
             )
-        keys = [Path(image).stem for image in images]
-        key_set = set(keys)
+        page_keys = [Path(image).stem for image in images]
+        page_key_set = set(page_keys)
         contexts = page_contexts or {}
-        if set(contexts) - key_set:
+        if set(contexts) - page_key_set:
             raise ValueError("Page-number context contains unknown page keys")
         if any(
             not isinstance(context, NdkPageContext) for context in contexts.values()
         ):
             raise ValueError("Page-number contexts must be NdkPageContext objects")
-        if len(keys) != len(key_set):
+        if len(page_keys) != len(page_key_set):
             raise ValueError("Page-number images must have unique stems")
-        if any(Path(alto).stem != key for key, alto in zip(keys, alto_files)):
+        if any(Path(alto).stem != page_key for page_key, alto in zip(page_keys, alto_files)):
             raise ValueError("Corresponding image and ALTO stems must match")
         if not images:
             return PageNumberCoreResult()
         alignment_pages = self._align(images, alto_files)
-        aligned_by_key = {}
-        page_number_label = self.labels[PageNumberType.PAGE_NUMBER]
+        aligned_by_page_key = {}
         for page in alignment_pages:
-            if page.page_key in aligned_by_key:
+            if page.page_key in aligned_by_page_key:
                 raise ValueError(
                     "Page-number core returned duplicate page key: " f"{page.page_key}"
                 )
-            if page.page_key not in key_set:
+            if page.page_key not in page_key_set:
                 raise ValueError(
                     f"Page-number core returned an unknown page key: {page.page_key}"
                 )
-            aligned_by_key[page.page_key] = page
+            aligned_by_page_key[page.page_key] = page
 
         inputs = []
-        for key, alto_path in zip(keys, alto_files):
-            page = aligned_by_key.get(key)
+        for page_key, image_path, alto_path in zip(page_keys, images, alto_files):
+            page = aligned_by_page_key.get(page_key)
             if page is None:
                 # Some detectors omit empty pages; retain their physical place
-                # in the sequence and still allow OCR recovery.
+                # in the sequence for postprocessing.
                 alto = ALTOReader().read(alto_path)
                 if alto.width is None or alto.height is None:
                     raise ValueError(
-                        f"Page-number processing requires ALTO page dimensions: {key}"
+                        f"Page-number processing requires ALTO page dimensions: {page_key}"
                     )
                 dimensions = PageDimensions(alto.width, alto.height)
                 inputs.append(
                     PageNumberPostprocessInput(
-                        key, dimensions, pagination=contexts.get(key, NdkPageContext())
+                        page_key, dimensions, pagination=contexts.get(page_key, NdkPageContext())
                     )
                 )
                 continue
             if page.alto_width is None or page.alto_height is None:
                 raise ValueError(
-                    f"Page-number processing requires ALTO page dimensions: {key}"
+                    f"Page-number processing requires ALTO page dimensions: {page_key}"
                 )
             dimensions = PageDimensions(page.alto_width, page.alto_height)
 
-            candidates = tuple(
-                evidence
-                for region in page.regions
-                if region.label_for_export == page_number_label
-                and (
-                    evidence := self.page_number_parser.parse_region(
-                        page_key=page.page_key,
-                        region=region,
-                    )
-                )
-                is not None
-            )
+            candidates = self._read_candidates(page, image_path)
             selected = self.page_number_resolver.resolve(
                 candidates,
                 page_width=page.alto_width,
@@ -159,17 +154,20 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
             )
             inputs.append(
                 PageNumberPostprocessInput(
-                    key,
+                    page_key,
                     dimensions,
                     candidates,
                     selected,
-                    pagination=contexts.get(key, NdkPageContext()),
+                    pagination=contexts.get(page_key, NdkPageContext()),
                 )
             )
 
-        result = self.postprocessors[final].process(
-            inputs, recover=AltoPageNumberRecovery(dict(zip(keys, alto_files)))
+        recover = (
+            AltoPageNumberRecovery(dict(zip(page_keys, alto_files)))
+            if self.ocr is None
+            else None
         )
+        result = self.postprocessors[final].process(inputs, recover=recover)
 
         logger.info(
             "Page number core resolved %d page number(s) from %d page(s)",
@@ -177,6 +175,57 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
             len(inputs),
         )
         return result
+
+    def _read_candidates(
+        self, page: AlignmentPage, image_path: str
+    ) -> tuple[PhysicalPageNumberEvidence, ...]:
+        label = self.labels[PageNumberType.PAGE_NUMBER]
+        regions = [region for region in page.regions if region.label_for_export == label]
+        if self.ocr is None:
+            return tuple(
+                evidence
+                for region in regions
+                if (evidence := self.page_number_parser.parse_region(
+                    page_key=page.page_key, region=region
+                )) is not None
+            )
+        regions = [
+            region for region in regions
+            if region.input_geometry is not None
+            and region.input_geometry_confidence is not None
+        ]
+        if not regions:
+            return ()
+
+        image = cv2.imread(image_path)
+        if image is None:
+            raise ValueError(f"Unable to read page image for crop OCR: {image_path}")
+        height, width = image.shape[:2]
+        crops, candidates = [], []
+        for region in regions:
+            bounds = region.input_geometry.bounds
+            left = max(0, math.floor(bounds.x))
+            top = max(0, math.floor(bounds.y))
+            right = min(width, math.ceil(bounds.x + bounds.width))
+            bottom = min(height, math.ceil(bounds.y + bounds.height))
+            if left >= right or top >= bottom:
+                continue
+            crops.append(image[top:bottom, left:right])
+            candidates.append(region)
+
+        evidence = []
+        for region, text in zip(candidates, self.ocr.recognize_lines(crops), strict=True):
+            bounds = region.input_geometry.bounds
+            value = self.page_number_parser.create(
+                page_key=page.page_key,
+                text=text,
+                confidence=region.input_geometry_confidence,
+                bbox=BoundingBox(bounds.x, bounds.y, bounds.width, bounds.height),
+                alto=AltoRefs.from_words(region.words),
+            )
+            if value.normalized is not None:
+                evidence.append(value)
+        return tuple(evidence)
 
     def _align(
         self,

@@ -241,7 +241,8 @@ The registered core implementation is:
 ### Engine: YOLO + ALTO (`page_number_core_engine_yolo`)
 
 The engine detects page-number geometry with YOLO, aligns each detection with
-ALTO words, parses the covered text, and selects initial physical page numbers.
+ALTO words, parses text from a scan crop or ALTO, and selects initial physical
+page numbers.
 It then runs reusable document postprocessing across all ordered input pages.
 
 #### Configuration
@@ -326,11 +327,21 @@ The page-number core then visits every aligned page. Duplicate page keys are
 an error. A region is retained only when its exported label matches the raw
 YOLO label configured for `PageNumber`.
 
-The implementation parses each retained region's aligned OCR text with
-`DecoratedPageNumberParser`. When a page has multiple valid parsed detections,
+When [shared line OCR](../common/README.md#line-ocr) is available, the core
+reads each retained YOLO box directly from the scan. The crop transcription
+supplies the text passed to `DecoratedPageNumberParser`. The aligned ALTO IDs
+are attached as references when available, and a box can yield a number even
+when no ALTO words overlap it. An empty or unparseable crop transcription
+yields no physical candidate. Sequence postprocessing uses the detections
+and skips ALTO-based recovery.
+
+The MetaKat worker fetches the shared OCR engine from DocAPI. For a standalone
+pipeline run, pass the OCR configuration file with `--ocr-engine-config`.
+A run without shared OCR uses ALTO-based text and recovery.
+
+When a page has multiple valid parsed detections,
 `PhysicalPageNumberResolver` resolves them to at most one physical page number
-using `STANDARD` mode. The parser and resolver are documented independently
-below.
+using `STANDARD` mode.
 
 After initial selection, all candidates and page dimensions are passed to
 `PageNumberPostprocessor`. Input image and ALTO lists must have equal lengths,
@@ -486,15 +497,14 @@ location. This avoids mistaking a single position detected only on even scans
 for evidence that odd scans need a different position. Parity is counted inside
 each chunk, excluding known covers and foldout segments.
 
-Every locally supported location produces a search window extending three
-bandwidths in each direction, clipped to the page. All pages with supported
-locations are searched, including pages already carrying a detection. Weak
-additional locations are searched too. The ALTO adapter looks for short
-numeral-only lines or geometrically separated spans in a running header, allows
-split digits and simple decoration, and retains the original ALTO references.
-It reads existing OCR at its original coordinates; it does **not** run image OCR
-or recover numerals absent from ALTO. A different callback can inspect image
-crops using the same windows.
+When ALTO supplies the page-number text, each locally supported location
+produces a recovery window extending three bandwidths in each direction,
+clipped to the page. The ALTO adapter searches those windows for short
+numeral-only lines or geometrically separated spans in a running header,
+including on pages that already have a detection. It allows split digits and
+simple decoration and retains the original ALTO references. With shared OCR
+available, the shared OCR engine reads only the YOLO boxes and the
+postprocessor uses those results for sequence inference.
 
 Recovered candidates never retrain the position estimates or firm shortlist.
 Candidates are ranked by position support, using the initial selection to break

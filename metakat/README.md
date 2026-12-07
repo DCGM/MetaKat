@@ -320,20 +320,29 @@ python -m metakat.process_batch \
   --batch-dir /data/batch \
   --engine-config /engines/pipeline.yaml \
   --engine-config-override /jobs/override.json \
-  --set component:core:option 0.5 \
+  --engine-config-set component:core:option 0.5 \
   --output-metakat-json /data/result/metakat.json
 ```
 
-`--engine-config` is required. `--engine-config-override` is optional and
-`--set PATH VALUE` may be repeated. A `--set` path uses colons between mapping
-keys. Its value is interpreted as JSON when possible (`0.5`, `10`, `true`,
-`null`, lists, and objects); otherwise it remains a string.
+`--engine-config` is required. `--engine-config-override` is optional, and
+`--engine-config-set PATH VALUE` may be repeated. `--set` remains an alias
+for `--engine-config-set`.
 
-Configuration precedence, from lowest to highest, is:
+For stages that use [shared OCR](common/README.md#shared-ocr-configuration),
+pass its configuration file with `--ocr-engine-config /engines/ocr/config.json`.
+Use `--ocr-engine-config-override` to merge a YAML or JSON override and
+`--ocr-engine-config-set PATH VALUE` for individual assignments, such as
+`--ocr-engine-config-set batch_size 4`.
 
-1. the main engine configuration;
-2. the override file;
-3. repeated `--set` assignments in command-line order.
+For both assignment flags, use colons between mapping keys. Values are parsed
+as JSON when possible and kept as strings otherwise.
+
+Both configurations resolve relative paths from their own base configuration
+directory and apply the same precedence, from lowest to highest.
+
+1. The base configuration
+2. The override file
+3. Assignments in command-line order
 
 Mappings are merged recursively. A leaf replaces the corresponding leaf,
 lists are replaced as complete values, and new keys are allowed. Replacing a
@@ -704,7 +713,7 @@ The worker merges `engine_config_override` into `job.engine_definition`, then
 resolves paths against the downloaded engine directory. Any relative path,
 absolute path, or symlink that resolves outside that directory raises
 `ValueError`, causing the job to finish in the error state. The worker does
-not support command-line-style `--set` assignments.
+not support command-line-style configuration assignments.
 
 ## Reading ProArc input
 
