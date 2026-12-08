@@ -1043,3 +1043,8 @@ Initial candidate-selection behavior is centralized in
 [Physical page-number resolver](#physical-page-number-resolver).
 Changes to the edge band, combined score, eligibility, or ties should update
 that resolver, its focused tests, and the ranking table together.
+
+## Detector training
+
+The Ultralytics training configuration and command are available in the
+[page-number detector model card](https://huggingface.co/BUT-FIT/metakat-page-number-yolo/tree/v1.0.2#training).
