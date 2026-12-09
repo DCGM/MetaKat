@@ -20,6 +20,7 @@ from metakat.common.aux.document_groups import (
     LowestDocumentGroup,
     lowest_document_groups,
 )
+from metakat.io.metakat_json import read_metakat_io
 from metakat.schemas.base_objects import (
     DocumentType,
     MetakatChapter,
@@ -1609,9 +1610,7 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s - CREATE METAKAT PDF - %(levelname)s - %(message)s",
     )
-    metakat_io = MetakatIO.model_validate_json(
-        Path(args.metakat_json).read_text(encoding="utf-8")
-    )
+    metakat_io = read_metakat_io(args.metakat_json)
     create_interactive_pdf(
         args.batch_dir,
         metakat_io,

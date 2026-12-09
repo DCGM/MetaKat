@@ -2,7 +2,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from metakat.process_batch import init_io
+from metakat.io.batch import init_io
 from metakat.schemas.base_objects import MetakatPage, MetakatPageDimensions
 
 

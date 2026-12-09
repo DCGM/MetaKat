@@ -27,7 +27,6 @@ in provenance.
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import math
 import xml.etree.ElementTree as ET
@@ -46,6 +45,7 @@ from metakat.schemas.base_objects import (
     MetakatPage,
     Value,
 )
+from metakat.io.metakat_json import read_metakat_io
 from metakat.io.mods.mapping import (
     AFFILIATION_FIELDS,
     AGENT_FIELDS,
@@ -783,7 +783,7 @@ def main() -> None:
     parser.add_argument("--overview", type=Path, help="Also write all records, in JSON order, to this text file")
     parser.add_argument("--no-provenance", action="store_true", help="Write plain MODS without the extension")
     args = parser.parse_args()
-    metakat_io = MetakatIO.model_validate(json.loads(args.metakat_json.read_text(encoding="utf-8")))
+    metakat_io = read_metakat_io(args.metakat_json)
     export_mods(metakat_io, args.output_dir, provenance=not args.no_provenance, overview_path=args.overview)
 
 
