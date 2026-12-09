@@ -12,8 +12,9 @@ The registry lives in `engines/` at the repository root:
 - `<engine>/<version>.yaml` - one engine version: its name, version,
   description, and either the stage file each stage uses, optionally with an
   `override` merged into that stage's config (a pipeline engine), or `ocr`,
-  the shared OCR's config (the OCR engine, `ocr`, which DocAPI serves to the
-  workers apart from the pipeline engines).
+  the shared OCR's config. A shared OCR is registered under the name and tag
+  of its model; DocAPI serves it to the workers as the engine `ocr`, with
+  `<model name>@<tag>` as its version.
 - `<engine>/<version>.lock.json` - what the version resolves to, written once
   when the version is locked. A released version never changes: resolving it
   must give its lock, which the tests check for every version.
@@ -40,6 +41,8 @@ REFERENCE_PREFIX = "model:"
 
 PIPELINE = "pipeline"
 OCR = "ocr"
+# The DocAPI engine the workers take the shared OCR from.
+OCR_ENGINE_NAME = "ocr"
 # The config files a bundle holds at its root, by kind: the pipeline's as
 # process_batch reads it, the shared OCR's as the worker looks for it.
 CONFIG_FILES = {PIPELINE: ("engine_config.json", "engine_config.yaml"), OCR: ("config.json",)}
@@ -86,13 +89,19 @@ class Resolved:
         return CONFIG_FILES[self.kind]
 
     def descriptor(self) -> Dict[str, Any]:
-        """The `<name>.<version>.engine.json` descriptor."""
-        return {"name": self.name, "version": self.version, "description": self.description,
-                "definition": self.definition}
+        """The `<name>.<version>.engine.json` descriptor: the engine as DocAPI registers it."""
+        if self.kind == OCR:
+            name, version = OCR_ENGINE_NAME, f"{self.name}@{self.version}"
+        else:
+            name, version = self.name, self.version
+        return {"name": name, "version": version, "description": self.description, "definition": self.definition}
 
     def lock(self) -> Dict[str, Any]:
         return {
-            **self.descriptor(),
+            "name": self.name,
+            "version": self.version,
+            "description": self.description,
+            "definition": self.definition,
             # Only a kind other than a pipeline is written, so the locks of the
             # pipeline engines stay as they were locked.
             **({} if self.kind == PIPELINE else {"kind": self.kind}),

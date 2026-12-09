@@ -147,6 +147,9 @@ def test_the_ocr_engine_resolves_to_its_config(tmp_path):
     assert resolved.definition == {"backend": "ctc", "model_config_path": "models/demo-yolo/model.pt",
                                    "batch_size": 8}
     assert resolved.lock()["kind"] == OCR
+    # Registered under its model's name and tag; DocAPI serves it to the workers as `ocr`.
+    assert (resolved.lock()["name"], resolved.lock()["version"]) == ("demo", "v1.0.0")
+    assert (resolved.descriptor()["name"], resolved.descriptor()["version"]) == ("ocr", "demo@v1.0.0")
 
 
 def test_a_pipeline_lock_names_no_kind(tmp_path):

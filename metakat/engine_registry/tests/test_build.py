@@ -112,16 +112,19 @@ def test_an_existing_bundle_is_not_overwritten(tmp_path, hub):
 
 def test_the_ocr_bundle_holds_config_json_where_the_worker_looks_for_it(tmp_path, hub):
     registry = _registry(tmp_path)
-    (registry.root / "ocr").mkdir()
-    (registry.root / "ocr" / "v1.0.0.yaml").write_text(yaml.safe_dump({
-        "name": "ocr", "version": "v1.0.0", "description": "Shared OCR.",
+    (registry.root / "demo-ocr").mkdir()
+    (registry.root / "demo-ocr" / "v1.0.0.yaml").write_text(yaml.safe_dump({
+        "name": "demo-ocr", "version": "v1.0.0", "description": "Shared OCR.",
         "ocr": {"backend": "ctc", "model_config_path": "model:demo-yolo@v1.0.0/model.pt"}}), encoding="utf-8")
     registry = Registry(registry.root)
-    lock(registry, "ocr", "v1.0.0")
+    lock(registry, "demo-ocr", "v1.0.0")
+    out = tmp_path / "out"
 
-    bundle = build("ocr", "v1.0.0", tmp_path / "out", registry=registry)
+    bundle = build("demo-ocr", "v1.0.0", out, registry=registry)
 
     assert sorted(path.name for path in bundle.iterdir()) == ["config.json", "models"]
     assert json.loads((bundle / "config.json").read_text()) == {
         "backend": "ctc", "model_config_path": "models/demo-yolo/model.pt"}
     assert (bundle / "models" / "demo-yolo" / "model.pt").read_bytes() == WEIGHTS
+    descriptor = json.loads((out / "demo-ocr.v1.0.0.engine.json").read_text())
+    assert (descriptor["name"], descriptor["version"]) == ("ocr", "demo-ocr@v1.0.0")

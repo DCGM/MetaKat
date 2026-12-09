@@ -80,13 +80,14 @@ in DocAPI, not here.
 The OCR the stages read text lines with is not part of a pipeline engine: DocAPI
 serves it to the workers as its own private engine, `ocr`, and a worker takes
 the most recently uploaded active version
-([shared OCR](../metakat/common/README.md#shared-ocr-configuration)). Its
-versions are registered here as `ocr/<version>.yaml`, with `ocr`, the config
-the worker reads, in place of `stages`:
+([shared OCR](../metakat/common/README.md#shared-ocr-configuration)). It is
+registered here under the name and tag of its model, with `ocr`, the config
+the worker reads, in place of `stages`; its descriptor gives DocAPI the name
+`ocr` and the version `<model name>@<tag>`:
 
 ```yaml
-name: ocr
-version: v2.0.0
+name: pero-ocr-eu-cz-print-newspapers
+version: v1.0.0
 description: ...
 ocr:
   backend: ctc

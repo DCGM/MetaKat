@@ -1,7 +1,7 @@
 {
-  "name": "ocr",
-  "version": "v2.0.0",
-  "description": "The shared OCR the pipeline engines read text lines with: PERO OCR for European print, specialized for Czech\nnewspapers (public, BUT-FIT/pero-ocr-eu-cz-print-newspapers). Publish it in DocAPI as ocr, active, not public,\nnot default; workers take the most recently uploaded active version.\n",
+  "name": "pero-ocr-eu-cz-print-newspapers",
+  "version": "v1.0.0",
+  "description": "The shared OCR the pipeline engines read text lines with: PERO OCR for European print, specialized for Czech\nnewspapers (public, BUT-FIT/pero-ocr-eu-cz-print-newspapers v1.0.0). Publish it in DocAPI as ocr, version\npero-ocr-eu-cz-print-newspapers@v1.0.0, active, not public, not default; workers take the most recently\nuploaded active version.\n",
   "definition": {
     "backend": "ctc",
     "model_config_path": "models/pero-ocr-eu-cz-print-newspapers/ocr_engine.json",
