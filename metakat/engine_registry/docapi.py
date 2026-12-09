@@ -35,7 +35,7 @@ from metakat.engine_registry.registry import OCR, Resolved
 TIMEOUT = (10, 3600)
 
 UPLOADED = "uploaded"     # DocAPI has the version and its files
-# What DocAPI holds of an engine's config, and `update` changes.
+# What DocAPI holds of an engine's config.
 CONFIG_FIELDS = ("description", "definition")
 CREATED = "created"       # DocAPI has the version, without files
 
@@ -76,8 +76,8 @@ class DocAPI:
             return None
         for field in CONFIG_FIELDS:
             if engine.get(field) != descriptor[field]:
-                raise PublishError(f"DocAPI has {name} {version} with another {field}: `update` applies a "
-                                   "changed config; a version with other files must be a new version")
+                raise PublishError(f"DocAPI has {name} {version} with another {field}: a released version "
+                                   "must not change; register a new version instead")
         return UPLOADED if engine.get("files_updated") else CREATED
 
     # ------------------------------------------------------------- writing
@@ -95,11 +95,6 @@ class DocAPI:
         finally:
             body.close()
         _require_ok(response, f"Uploading the files of {name} {version}")
-
-    def update_config(self, name: str, version: str, config: Mapping[str, Any]) -> None:
-        response = self.session.patch(f"{self.url}/v1/admin/engines/{name}/{version}", json=dict(config),
-                                      timeout=TIMEOUT)
-        _require_ok(response, f"Updating the config of {name} {version}")
 
     def activate(self, name: str, version: str) -> None:
         response = self.session.patch(f"{self.url}/v1/admin/engines/{name}/{version}", json={"active": True},
@@ -123,24 +118,6 @@ def publish(docapi: DocAPI, resolved: Resolved, archive: Path, *, activate: bool
         docapi.activate(name, version)
         done += ", activated"
     return done
-
-
-def update(docapi: DocAPI, resolved: Resolved) -> str:
-    """Bring the config DocAPI holds for `resolved` up to date. Returns what was done."""
-    descriptor = resolved.descriptor()
-    name, version = descriptor["name"], descriptor["version"]
-    engine = docapi.find(name, version)
-    if engine is None:
-        return "not in DocAPI, skipped"
-    stale = {field: descriptor[field] for field in CONFIG_FIELDS if engine.get(field) != descriptor[field]}
-    if not stale:
-        return "up to date"
-    if resolved.kind == OCR and "definition" in stale:
-        # The workers read the shared OCR's config from its archive, not from DocAPI.
-        raise PublishError(f"{name} {version}: the shared OCR's config is in its archive; build it and upload "
-                           "the archive again (PUT the files) instead")
-    docapi.update_config(name, version, stale)
-    return f"updated {', '.join(stale)}"
 
 
 def read_api_key(path: Optional[Path] = None) -> str:

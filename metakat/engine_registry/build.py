@@ -36,29 +36,17 @@ class BuildError(RuntimeError):
     pass
 
 
-# What a version's files are: a released version keeps them, whatever else changes.
-FILE_FIELDS = ("name", "version", "kind", "models")
-
-
-def lock(registry: Registry, name: str, version: str, *, update_config: bool = False) -> Path:
+def lock(registry: Registry, name: str, version: str) -> Path:
     """Write the lock of `name version`: what it resolves to now. A version locked
-    once keeps its files: resolving it to other files is an error, never a relock.
-    Its config (description and definition) is relocked only with `update_config`,
-    which `update` does: the config is what DocAPI holds and can be changed there
-    without new files."""
+    once keeps its lock; resolving it differently later is an error, not a relock."""
     resolved = registry.resolve(name, version)
     path = registry.lock_path(name, version)
     existing = registry.read_lock(name, version)
     if existing is not None:
-        new = resolved.lock()
-        if existing == new:
-            return path
-        if any(existing.get(field) != new.get(field) for field in FILE_FIELDS):
-            raise BuildError(f"{name} {version} no longer resolves to the files of its lock {path}: a released "
-                             "version must not change its files; register a new version instead")
-        if not update_config:
-            raise BuildError(f"{name} {version} must not change: its config differs from its lock {path}; "
-                             "`update` relocks a config change and applies it in DocAPI")
+        if existing != resolved.lock():
+            raise BuildError(f"{name} {version} no longer resolves to its lock {path}: a released version "
+                             "must not change; register a new version instead")
+        return path
     path.write_text(json.dumps(resolved.lock(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 

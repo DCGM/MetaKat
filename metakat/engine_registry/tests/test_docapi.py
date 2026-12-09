@@ -1,5 +1,4 @@
-"""Publishing to DocAPI: created inactive, uploaded once, never changed but by `update`."""
-import json
+"""Publishing to DocAPI: created inactive, uploaded once, never changed."""
 import types
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -8,10 +7,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from metakat.engine_registry import docapi as docapi_module
-from metakat.engine_registry.__main__ import process, update_targets
-from metakat.engine_registry.build import BuildError, lock
-from metakat.engine_registry.docapi import DocAPI, PublishError, _MultipartFile, publish, update
+from metakat.engine_registry.__main__ import process
+from metakat.engine_registry.build import lock
+from metakat.engine_registry.docapi import DocAPI, PublishError, _MultipartFile, publish
 from metakat.engine_registry.registry import OCR, Registry, Resolved
 
 DEFINITION = {"page_number": {"core": {"name": "x"}, "bind": {"name": "y"}}}
@@ -150,32 +148,7 @@ def test_uploading_needs_a_url_and_a_key():
         DocAPI("https://docapi.example", "", session=FakeSession())
 
 
-# --- update -----------------------------------------------------------------------
-
-def test_update_patches_only_a_stale_config():
-    session = FakeSession([_engine(description="Old.")])
-
-    assert update(_docapi(session), _resolved()) == "updated description"
-    assert session.calls[-1] == ("PATCH", "https://docapi.example/v1/admin/engines/demo/v1.0.0",
-                                 {"description": "Demo."})
-    assert update(_docapi(session), _resolved()) == "up to date"
-
-
-def test_update_skips_a_version_docapi_does_not_have():
-    session = FakeSession()
-
-    assert update(_docapi(session), _resolved()) == "not in DocAPI, skipped"
-    assert session.methods() == ["GET"]
-
-
-def test_the_shared_ocrs_config_is_in_its_archive_so_update_refuses_it():
-    session = FakeSession([dict(_engine(), name="ocr", version="demo@v1.0.0")])
-
-    with pytest.raises(PublishError, match="archive"):
-        update(_docapi(session), _resolved(kind=OCR, definition={"backend": "ctc"}))
-
-
-# --- locks and the command line ---------------------------------------------------
+# --- the command line ---------------------------------------------------
 
 SHA = "0" * 64
 
@@ -196,39 +169,6 @@ def _registry(tmp_path):
     registry = Registry(root)
     lock(registry, "demo", "v1.0.0")
     return registry
-
-
-def _edit_stage(registry, old, new):
-    stage = registry.root / "stages" / "page_number" / "demo.yaml"
-    stage.write_text(stage.read_text().replace(old, new))
-    return Registry(registry.root)
-
-
-def test_a_config_change_is_relocked_only_by_update(tmp_path):
-    registry = _edit_stage(_registry(tmp_path), "core:", "core:\n  yolo_image_size: 640")
-
-    with pytest.raises(BuildError, match="`update`"):
-        lock(registry, "demo", "v1.0.0")
-    lock(registry, "demo", "v1.0.0", update_config=True)
-    assert registry.read_lock("demo", "v1.0.0")["definition"]["page_number"]["core"]["yolo_image_size"] == 640
-
-
-def test_a_released_version_never_gets_other_files_even_by_update(tmp_path):
-    registry = _registry(tmp_path)
-    models = registry.root / "models.yaml"
-    models.write_text(models.read_text().replace(SHA, "1" * 64))
-
-    with pytest.raises(BuildError, match="files"):
-        lock(Registry(registry.root), "demo", "v1.0.0", update_config=True)
-
-
-def test_update_without_engines_checks_every_version_and_a_name_is_its_latest(tmp_path):
-    registry = _registry(tmp_path)
-    (registry.root / "demo" / "v1.1.0.yaml").write_text(yaml.safe_dump({"name": "demo", "version": "v1.1.0"}))
-    registry = Registry(registry.root)
-
-    assert update_targets(registry, []) == [("demo", "v1.0.0"), ("demo", "v1.1.0")]
-    assert update_targets(registry, ["demo"]) == [("demo", "v1.1.0")]
 
 
 def _args(tmp_path, **flags):
