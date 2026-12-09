@@ -190,3 +190,32 @@ def test_a_locked_version_cannot_change(tmp_path):
 
     with pytest.raises(BuildError, match="must not change"):
         lock(Registry(registry.root), "demo", "v1.0.0")
+
+
+# --- choosing what to build ---------------------------------------------------------
+
+def _versions(tmp_path, *versions):
+    registry = _registry(tmp_path)
+    for version in versions:
+        _write(registry.root / "demo" / f"{version}.yaml", {"name": "demo", "version": version})
+    return Registry(registry.root)
+
+
+def test_the_latest_version_compares_numbers_not_text(tmp_path):
+    registry = _versions(tmp_path, "v1.9.0", "v1.10.0", "v1.2.3")
+
+    assert [v for _, v in registry.versions()] == ["v1.0.0", "v1.2.3", "v1.9.0", "v1.10.0"]
+    assert registry.latest("demo") == "v1.10.0"
+
+
+def test_a_build_target_is_the_latest_version_unless_it_names_one(tmp_path):
+    from metakat.engine_registry.__main__ import build_targets
+    registry = _versions(tmp_path, "v1.10.0")
+
+    assert build_targets(registry, ["demo"], False) == [("demo", "v1.10.0")]
+    assert build_targets(registry, ["demo@v1.0.0", "demo"], False) == [("demo", "v1.0.0"), ("demo", "v1.10.0")]
+    assert build_targets(registry, [], True) == [("demo", "v1.10.0")]
+    with pytest.raises(ValueError, match="not registered"):
+        build_targets(registry, ["demo@v2.0.0"], False)
+    with pytest.raises(ValueError, match="No engine"):
+        build_targets(registry, ["other"], False)

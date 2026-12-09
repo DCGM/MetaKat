@@ -2,7 +2,10 @@
 
     python -m metakat.engine_registry list
     python -m metakat.engine_registry lock <name> <version> | --all
-    python -m metakat.engine_registry build <name> <version> --output-dir DIR [--zip] [--cache-dir DIR] [--link]
+    python -m metakat.engine_registry build <name>[@<version>] ... | --all --output-dir DIR [--zip] [--cache-dir DIR] [--link]
+
+A build target without a version is the engine's latest version; --all is the
+latest version of every engine. A bundle already in DIR is skipped.
 
 See engines/README.md.
 """
@@ -24,9 +27,10 @@ def main(argv=None) -> int:
     lock_parser.add_argument("name", nargs="?")
     lock_parser.add_argument("version", nargs="?")
     lock_parser.add_argument("--all", action="store_true", help="Lock every version not locked yet")
-    build_parser = commands.add_parser("build", help="Build an engine bundle from Hugging Face")
-    build_parser.add_argument("name")
-    build_parser.add_argument("version")
+    build_parser = commands.add_parser("build", help="Build engine bundles from Hugging Face")
+    build_parser.add_argument("targets", nargs="*", metavar="NAME[@VERSION]",
+                              help="An engine, at its latest version unless one is given")
+    build_parser.add_argument("--all", action="store_true", help="The latest version of every engine")
     build_parser.add_argument("--output-dir", type=Path, required=True)
     build_parser.add_argument("--zip", action="store_true", help="Also write <name>.<version>.zip")
     build_parser.add_argument("--cache-dir", type=Path, help="Hugging Face cache directory")
@@ -47,12 +51,34 @@ def main(argv=None) -> int:
             for name, version in targets:
                 print(lock(registry, name, version))
         else:
-            print(build(args.name, args.version, args.output_dir, registry=registry, cache_dir=args.cache_dir,
-                        make_zip=args.zip, link=args.link))
+            if args.all == bool(args.targets):
+                parser.error("build takes either engines (NAME or NAME@VERSION) or --all")
+            targets = build_targets(registry, args.targets, args.all)
+            for name, version in targets:
+                if (args.output_dir / f"{name}.{version}").exists():
+                    print(f"{name} {version}: already built in {args.output_dir}, skipped")
+                    continue
+                print(build(name, version, args.output_dir, registry=registry, cache_dir=args.cache_dir,
+                            make_zip=args.zip, link=args.link))
     except (BuildError, ValueError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
+
+
+def build_targets(registry: Registry, targets, build_all: bool) -> list:
+    """(name, version) of each target: NAME is its latest version, NAME@VERSION that one."""
+    if build_all:
+        targets = sorted({name for name, _ in registry.versions()})
+    resolved = []
+    for target in targets:
+        name, _, version = target.partition("@")
+        version = version or registry.latest(name)
+        if (name, version) not in registry.versions():
+            raise ValueError(f"{name} {version} is not registered")
+        if (name, version) not in resolved:
+            resolved.append((name, version))
+    return resolved
 
 
 if __name__ == "__main__":

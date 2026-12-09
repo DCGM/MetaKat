@@ -120,9 +120,16 @@ The build needs the `registry` extra (`pip install -e ".[registry]"`).
 ```bash
 python -m metakat.engine_registry list
 python -m metakat.engine_registry lock <engine> <version>       # or --all
-python -m metakat.engine_registry build <engine> <version> --output-dir DIR \
+python -m metakat.engine_registry build <engine>[@<version>] ... --output-dir DIR \
     [--zip] [--cache-dir HF_CACHE] [--link]
+python -m metakat.engine_registry build --all --output-dir DIR ...
 ```
+
+An engine named without a version is built at its latest version
+(`monograph`, `chapter.vlm@v1.9.0`); `--all` builds the latest version of every
+engine. A bundle already in `DIR` is skipped, so a run can be repeated after a
+failure. Models shared by several engines are downloaded once with one
+`--cache-dir`.
 
 `build` downloads each model at the commit its tag names, checks every file's
 sha256, and writes to `DIR`:

@@ -123,9 +123,17 @@ class Registry:
 
     # ------------------------------------------------------------ listing
     def versions(self) -> List[tuple]:
-        """Every registered (engine, version), in name and file order."""
-        return sorted((path.parent.name, path.stem) for path in self.root.glob("*/*.yaml")
-                      if path.parent.name != "stages")
+        """Every registered (engine, version), by name, then oldest version first."""
+        return sorted(((path.parent.name, path.stem) for path in self.root.glob("*/*.yaml")
+                       if path.parent.name != "stages"),
+                      key=lambda entry: (entry[0], version_key(entry[1])))
+
+    def latest(self, name: str) -> str:
+        """The newest registered version of engine `name`."""
+        versions = [version for engine, version in self.versions() if engine == name]
+        if not versions:
+            raise ValueError(f"No engine {name!r} is registered")
+        return versions[-1]
 
     def lock_path(self, name: str, version: str) -> Path:
         return self.root / name / f"{version}.lock.json"
@@ -192,6 +200,14 @@ class Registry:
             raise ValueError(f"{location}: {model.id} has no file or directory {path!r}")
         used[model.id] = model
         return f"{model.directory}/{path}" if path else model.directory
+
+
+def version_key(version: str) -> tuple:
+    """`v1.10.0` sorts after `v1.9.0`: the numbers of a version compared as numbers."""
+    parts = version.lstrip("v").split(".")
+    if not all(part.isdigit() for part in parts):
+        raise ValueError(f"Version {version!r} is not v<major>.<minor>.<patch>")
+    return tuple(int(part) for part in parts)
 
 
 # ------------------------------------------------------------------ loading
