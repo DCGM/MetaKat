@@ -1,8 +1,9 @@
 """Build an engine bundle from the registry: download its models, check them, lay them out.
 
 The bundle of `<name> <version>` is the directory `<name>.<version>/` with
-`engine_config.json` and `engine_config.yaml` (the resolved definition) and
-`models/<repo>/...`, each model's files at the paths the definition names.
+the resolved definition (`engine_config.json` and `engine_config.yaml` for a
+pipeline engine, `config.json` for the shared OCR) and `models/<repo>/...`,
+each model's files at the paths the definition names.
 Beside it go `<name>.<version>.engine.json` (the descriptor DocAPI registers),
 `<name>.<version>.build.json` (where every file came from) and, with
 `make_zip`, `<name>.<version>.zip` (the bundle's contents, as workers download
@@ -94,10 +95,12 @@ def build(name: str, version: str, output_dir: Path, *, registry: Optional[Regis
         provenance[model.id] = {"repo": model.repo, "revision": model.revision, "commit": commit, "files": files}
         logger.info("%s: %d file(s) from %s@%s (%s)", name, len(files), model.repo, model.revision, commit[:8])
 
-    (staging / "engine_config.json").write_text(
-        json.dumps(resolved.definition, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (staging / "engine_config.yaml").write_text(
-        yaml.safe_dump(resolved.definition, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    for config_file in resolved.config_files:
+        if config_file.endswith(".yaml"):
+            text = yaml.safe_dump(resolved.definition, sort_keys=False, allow_unicode=True)
+        else:
+            text = json.dumps(resolved.definition, indent=2, ensure_ascii=False) + "\n"
+        (staging / config_file).write_text(text, encoding="utf-8")
     staging.rename(bundle)
 
     (output_dir / f"{name}.{version}.engine.json").write_text(

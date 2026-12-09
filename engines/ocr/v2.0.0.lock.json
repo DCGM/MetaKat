@@ -1,0 +1,24 @@
+{
+  "name": "ocr",
+  "version": "v2.0.0",
+  "description": "The shared OCR the pipeline engines read text lines with: PERO OCR for European print, specialized for Czech\nnewspapers (public, BUT-FIT/pero-ocr-eu-cz-print-newspapers). Publish it in DocAPI as ocr, active, not public,\nnot default; workers take the most recently uploaded active version.\n",
+  "definition": {
+    "backend": "ctc",
+    "model_config_path": "models/pero-ocr-eu-cz-print-newspapers/ocr_engine.json",
+    "batch_size": 8
+  },
+  "kind": "ocr",
+  "models": {
+    "pero-ocr-eu-cz-print-newspapers@v1.0.0": {
+      "repo": "BUT-FIT/pero-ocr-eu-cz-print-newspapers",
+      "revision": "v1.0.0",
+      "files": {
+        "models/pero-ocr-eu-cz-print-newspapers/LICENSE": "0aec72162a2554c47be695c25e89c105bd1fd85ef49a429eb2f04109106a9c74",
+        "models/pero-ocr-eu-cz-print-newspapers/README.md": "16ff35aa6d772843706f24030b5a046229b49abb5237e6157812faa9d78130e1",
+        "models/pero-ocr-eu-cz-print-newspapers/model.pt": "8c6c4716e9511ff138aa4f2e929b94f87f94bd568f66bb100e2d86dc70a0715a",
+        "models/pero-ocr-eu-cz-print-newspapers/model.pt.cpu": "8c6c4716e9511ff138aa4f2e929b94f87f94bd568f66bb100e2d86dc70a0715a",
+        "models/pero-ocr-eu-cz-print-newspapers/ocr_engine.json": "44741818a9cd2cbd5dfdf33faf76bf1a550a9888372c8a40fe037f7ce4370092"
+      }
+    }
+  }
+}

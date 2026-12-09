@@ -10,8 +10,10 @@ The registry lives in `engines/` at the repository root:
   `model:<repo>@<tag>/<file or directory in it>` (or `model:<repo>@<tag>` for
   the whole model), never a path.
 - `<engine>/<version>.yaml` - one engine version: its name, version,
-  description, and the stage file each stage uses, optionally with an
-  `override` merged into that stage's config.
+  description, and either the stage file each stage uses, optionally with an
+  `override` merged into that stage's config (a pipeline engine), or `ocr`,
+  the shared OCR's config (the OCR engine, `ocr`, which DocAPI serves to the
+  workers apart from the pipeline engines).
 - `<engine>/<version>.lock.json` - what the version resolves to, written once
   when the version is locked. A released version never changes: resolving it
   must give its lock, which the tests check for every version.
@@ -35,6 +37,12 @@ from metakat.engine_config import merge_configs
 REGISTRY_DIR = Path(__file__).resolve().parents[2] / "engines"
 MODELS_DIR = "models"
 REFERENCE_PREFIX = "model:"
+
+PIPELINE = "pipeline"
+OCR = "ocr"
+# The config files a bundle holds at its root, by kind: the pipeline's as
+# process_batch reads it, the shared OCR's as the worker looks for it.
+CONFIG_FILES = {PIPELINE: ("engine_config.json", "engine_config.yaml"), OCR: ("config.json",)}
 
 
 @dataclass(frozen=True)
@@ -71,6 +79,11 @@ class Resolved:
     description: str
     definition: Dict[str, Any]
     models: tuple      # Model, ...
+    kind: str = PIPELINE
+
+    @property
+    def config_files(self) -> tuple:
+        return CONFIG_FILES[self.kind]
 
     def descriptor(self) -> Dict[str, Any]:
         """The `<name>.<version>.engine.json` descriptor."""
@@ -80,6 +93,9 @@ class Resolved:
     def lock(self) -> Dict[str, Any]:
         return {
             **self.descriptor(),
+            # Only a kind other than a pipeline is written, so the locks of the
+            # pipeline engines stay as they were locked.
+            **({} if self.kind == PIPELINE else {"kind": self.kind}),
             "models": {
                 model.id: {
                     "repo": model.repo,
@@ -118,11 +134,20 @@ class Registry:
         description = entry.get("description")
         if not isinstance(description, str) or not description.strip():
             raise ValueError(f"{path}: description is required")
+        used: Dict[str, Model] = {}
+        if ("stages" in entry) == (OCR in entry):
+            raise ValueError(f"{path}: an engine has either stages (a pipeline) or ocr (the shared OCR)")
+        if OCR in entry:
+            config = entry[OCR]
+            if not isinstance(config, Mapping) or not config:
+                raise ValueError(f"{path}: ocr must be the shared OCR's config")
+            definition = self._resolve_references(config, used, f"{path}: ocr")
+            return Resolved(name, version, description, definition,
+                            tuple(used[model_id] for model_id in sorted(used)), kind=OCR)
         stages = entry.get("stages")
         if not isinstance(stages, Mapping) or not stages:
             raise ValueError(f"{path}: stages must map each stage to its stage file")
 
-        used: Dict[str, Model] = {}
         definition: Dict[str, Any] = {}
         for stage, use in stages.items():
             if isinstance(use, str):

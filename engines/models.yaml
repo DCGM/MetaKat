@@ -112,3 +112,12 @@ metakat-article-title-page-qwen@v1.0.1:
     processor_config.json: e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f
     tokenizer.json: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4
     tokenizer_config.json: 27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726
+pero-ocr-eu-cz-print-newspapers@v1.0.0:
+  repo: BUT-FIT/pero-ocr-eu-cz-print-newspapers
+  revision: v1.0.0
+  files:
+    LICENSE: 0aec72162a2554c47be695c25e89c105bd1fd85ef49a429eb2f04109106a9c74
+    README.md: 16ff35aa6d772843706f24030b5a046229b49abb5237e6157812faa9d78130e1
+    model.pt: 8c6c4716e9511ff138aa4f2e929b94f87f94bd568f66bb100e2d86dc70a0715a
+    model.pt.cpu: 8c6c4716e9511ff138aa4f2e929b94f87f94bd568f66bb100e2d86dc70a0715a
+    ocr_engine.json: 44741818a9cd2cbd5dfdf33faf76bf1a550a9888372c8a40fe037f7ce4370092

@@ -58,6 +58,9 @@ _TRANSFORMER_MAX_STEPS = 210
 _DEFAULT_MAX_LINE_WIDTH = 3840 - 2 * _PADDING
 
 
+# The recognizers LineOCREngine runs.
+OCR_BACKENDS = ("ctc", "transformer")
+
 class LineOCREngine:
     """Recognize batches of single-line BGR crops with a PERO TorchScript export."""
 
@@ -71,7 +74,7 @@ class LineOCREngine:
     ):
         import torch
 
-        if backend not in ("ctc", "transformer"):
+        if backend not in OCR_BACKENDS:
             raise ValueError(f"Unknown line OCR backend: {backend!r}")
         if type(batch_size) is not int or batch_size < 1:
             raise ValueError("OCR batch_size must be a positive integer")
@@ -235,6 +238,10 @@ class LineOCREngine:
         ]
 
 
+# The settings of the shared OCR's config.json; any other is an error.
+OCR_CONFIG_KEYS = frozenset({"backend", "model_config_path", "device", "batch_size"})
+
+
 def validate_ocr_config(
     config: Mapping[str, Any],
     directory: str | Path,
@@ -249,8 +256,7 @@ def validate_ocr_config(
     """
     directory = Path(directory).resolve()
     config = require_config_mapping(config, f"Shared OCR configuration in {directory}")
-    require_known_keys(config, {"backend", "model_config_path", "device", "batch_size"},
-                       f"Shared OCR configuration in {directory}")
+    require_known_keys(config, OCR_CONFIG_KEYS, f"Shared OCR configuration in {directory}")
     engine_root = directory if require_within_base else None
     model_config_path = config.get("model_config_path")
     if not isinstance(model_config_path, str) or not Path(model_config_path).is_absolute():
@@ -258,7 +264,7 @@ def validate_ocr_config(
     model_config = Path(model_config_path).resolve()
     _require_within_engine(model_config, engine_root)
     backend = config.get("backend")
-    if backend not in ("ctc", "transformer"):
+    if backend not in OCR_BACKENDS:
         raise ValueError("Shared OCR backend must be ctc or transformer")
     configured_device = config.get("device")
     resolved_device = resolve_device(

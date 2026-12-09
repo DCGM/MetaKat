@@ -7,7 +7,9 @@ import pytest
 import yaml
 
 from metakat.engine_registry.build import BuildError, lock
-from metakat.engine_registry.registry import Registry
+from metakat.common.engines.ocr import OCR_BACKENDS, OCR_CONFIG_KEYS
+from metakat.engine_config import require_known_keys
+from metakat.engine_registry.registry import OCR, Registry
 from metakat.process_batch import _preflight_engine_requirements, _stages
 
 
@@ -24,8 +26,15 @@ def test_a_registered_version_resolves_to_its_lock(name, version):
 
 
 @pytest.mark.parametrize("name, version", REGISTRY.versions(), ids=lambda value: str(value))
-def test_a_registered_version_is_a_pipeline_the_runtime_accepts(name, version):
-    definition = REGISTRY.resolve(name, version).definition
+def test_a_registered_version_is_a_config_the_runtime_accepts(name, version):
+    resolved = REGISTRY.resolve(name, version)
+    definition = resolved.definition
+    if resolved.kind == OCR:
+        # The worker validates the shared OCR's config.json the same way when it installs it.
+        require_known_keys(definition, OCR_CONFIG_KEYS, f"{name} {version}")
+        assert definition["backend"] in OCR_BACKENDS
+        assert "device" not in definition, "the device is the worker's to choose"
+        return
     # process_batch skips a stage it does not know without a word, so an
     # engine with a misnamed stage would run without it.
     assert set(definition) <= {category for category, _, _ in _stages()}
@@ -126,6 +135,34 @@ def test_a_bad_reference_is_an_error(tmp_path, reference, message):
 def test_a_bad_model_entry_is_an_error(tmp_path, models, message):
     with pytest.raises(ValueError, match=message):
         _registry(tmp_path, models=models)
+
+
+def test_the_ocr_engine_resolves_to_its_config(tmp_path):
+    engine = {"name": "demo", "version": "v1.0.0", "description": "Demo.",
+              "ocr": {"backend": "ctc", "model_config_path": "model:demo-yolo@v1.0.0/model.pt", "batch_size": 8}}
+
+    resolved = _registry(tmp_path, engine=engine).resolve("demo", "v1.0.0")
+
+    assert resolved.kind == OCR and resolved.config_files == ("config.json",)
+    assert resolved.definition == {"backend": "ctc", "model_config_path": "models/demo-yolo/model.pt",
+                                   "batch_size": 8}
+    assert resolved.lock()["kind"] == OCR
+
+
+def test_a_pipeline_lock_names_no_kind(tmp_path):
+    # The pipeline engines were locked before there were kinds: their locks stay as they are.
+    assert "kind" not in _registry(tmp_path).resolve("demo", "v1.0.0").lock()
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"stages": {"page_number": "page_number/demo-yolo-v1.0.0"}, "ocr": {"backend": "ctc"}},
+], ids=["neither", "both"])
+def test_an_engine_has_either_stages_or_ocr(tmp_path, body):
+    engine = {"name": "demo", "version": "v1.0.0", "description": "Demo.", **body}
+
+    with pytest.raises(ValueError, match="either stages"):
+        _registry(tmp_path, engine=engine).resolve("demo", "v1.0.0")
 
 
 def test_an_engine_file_must_say_the_name_and_version_its_path_says(tmp_path):

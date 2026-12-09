@@ -83,7 +83,9 @@ specify `backend="transformer"` and supply an exported checkpoint.
 
 ### Shared OCR configuration
 
-Publish the shared OCR ZIP in DocAPI as `ocr`, with `active=true`,
+Build the shared OCR ZIP from the [engine registry](../../engines/README.md#the-shared-ocr)
+(`python -m metakat.engine_registry build ocr <version> --output-dir DIR --zip`)
+and publish it in DocAPI as `ocr`, with `active=true`,
 `public=false`, and `default=false`. The worker checks DocAPI at startup and
 before running a job. It uses the most recently uploaded archive among active
 private versions. It caches the extracted files by engine ID and upload

@@ -8,7 +8,7 @@ hand: an engine version is its entry here, and the models it names at their tags
 engines/
   models.yaml                      the models: Hugging Face repo, tag, files, sha256
   stages/<stage>/<name>.yaml       one stage's config, shared by the engines using it
-  <engine>/<version>.yaml          one engine version: its stages
+  <engine>/<version>.yaml          one engine version: its stages, or the shared OCR's config
   <engine>/<version>.lock.json     what that version resolves to, written once
 ```
 
@@ -74,6 +74,30 @@ stages:
 
 Whether a version is active or the default is the deployment's decision, made
 in DocAPI, not here.
+
+## The shared OCR
+
+The OCR the stages read text lines with is not part of a pipeline engine: DocAPI
+serves it to the workers as its own private engine, `ocr`, and a worker takes
+the most recently uploaded active version
+([shared OCR](../metakat/common/README.md#shared-ocr-configuration)). Its
+versions are registered here as `ocr/<version>.yaml`, with `ocr`, the config
+the worker reads, in place of `stages`:
+
+```yaml
+name: ocr
+version: v2.0.0
+description: ...
+ocr:
+  backend: ctc
+  model_config_path: model:pero-ocr-eu-cz-print-newspapers@v1.0.0/ocr_engine.json
+  batch_size: 8
+```
+
+Its bundle holds `config.json`, where the worker looks for it, instead of
+`engine_config.json` and `engine_config.yaml`. A pero-ocr model brings its
+checkpoint twice, for the GPU and as `<name>.cpu` for the CPU; leave `device`
+out, the worker chooses it.
 
 ## Locks: a released version never changes
 
