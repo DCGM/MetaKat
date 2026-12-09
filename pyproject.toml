@@ -102,9 +102,11 @@ flash = [
 ]
 
 # Building engine bundles from the engine registry (engines/, metakat/engine_registry): the
-# models are downloaded from Hugging Face. Not needed to run an engine that is built already.
+# models are downloaded from Hugging Face, the bundles uploaded to DocAPI. Not needed to run
+# an engine that is built already.
 registry = [
     "huggingface_hub>=0.36.0",
+    "requests>=2.32",
 ]
 
 dev = [

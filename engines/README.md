@@ -100,14 +100,20 @@ Its bundle holds `config.json`, where the worker looks for it, instead of
 checkpoint twice, for the GPU and as `<name>.cpu` for the CPU; leave `device`
 out, the worker chooses it.
 
-## Locks: a released version never changes
+## Locks: a released version keeps its files
 
 `<version>.lock.json` is what the version resolves to: the definition with
 every reference replaced by its path in the bundle, and every model file with
-its sha256. It is written once, by `lock`, and the build builds only a version
-that still resolves to its lock. A test checks every version against its lock,
-so editing a stage file or a model a released version uses fails: register a
-new version and a new stage file instead.
+its sha256. It is written by `lock`, and the build builds only a version that
+still resolves to its lock. A test checks every version against its lock.
+
+A released version never gets other files: a changed model or file needs a new
+version, which needs a new build and upload. Its config, the description and
+the definition, may change: a worker runs the definition DocAPI holds, not the
+config in the bundle, so a config change is applied in DocAPI without new
+files. `lock` refuses it; `update` relocks it and patches DocAPI (below). The
+shared OCR is the exception: a worker reads its config from its archive, so a
+changed OCR config is a new build and upload.
 
 Another test checks every version against the runtime the way `process_batch`
 does before it runs: every stage and engine exists, and no config has a
@@ -115,14 +121,16 @@ setting its engine does not support.
 
 ## Commands
 
-The build needs the `registry` extra (`pip install -e ".[registry]"`).
+The build and the upload need the `registry` extra (`pip install -e ".[registry]"`).
 
 ```bash
 python -m metakat.engine_registry list
 python -m metakat.engine_registry lock <engine> <version>       # or --all
 python -m metakat.engine_registry build <engine>[@<version>] ... --output-dir DIR \
-    [--zip] [--cache-dir HF_CACHE] [--link]
+    [--zip] [--cache-dir HF_CACHE] [--link] \
+    [--upload --docapi-url URL [--docapi-api-key-file FILE] [--activate] [--cleanup]]
 python -m metakat.engine_registry build --all --output-dir DIR ...
+python -m metakat.engine_registry update [<engine>[@<version>] ...] --docapi-url URL [--docapi-api-key-file FILE]
 ```
 
 An engine named without a version is built at its latest version
@@ -145,10 +153,53 @@ sha256, and writes to `DIR`:
 `--link` hard-links the files from the Hugging Face cache instead of copying
 them, when both are on one file system.
 
+### Uploading to DocAPI
+
+`--upload` publishes each bundle right after it is built, one engine at a
+time, so a run of many engines needs the space of one:
+
+1. a version DocAPI already has with its files is skipped before anything is
+   downloaded; one it has with another description or definition stops the
+   run (that is `update`'s job);
+2. the bundle is built and zipped;
+3. the version is created in DocAPI from the descriptor, inactive and not
+   default: activating a version deactivates the other versions of its name,
+   which is a deployment's decision (`--activate` does it). Pipeline engines
+   are created public, the shared OCR private;
+4. the ZIP is uploaded, streamed from disk;
+5. with `--cleanup`, the bundle and its ZIP are deleted; the `.engine.json`
+   and `.build.json` records stay.
+
+The DocAPI URL is `--docapi-url` or `DOCAPI_URL`; the management API key is
+read from `--docapi-api-key-file` or `DOCAPI_API_KEY`, never given on the
+command line. With `--link` the bundle holds no copies, so an engine takes the
+space of its ZIP on top of the Hugging Face cache; the cache keeps every model
+once, and is not cleaned.
+
+```bash
+DOCAPI_API_KEY=... python -m metakat.engine_registry build --all --output-dir DIR \
+    --cache-dir HF_CACHE --link --upload --docapi-url https://... --cleanup
+```
+
+### Updating a config in DocAPI
+
+`update` applies config changes to the versions DocAPI has: for each version
+it relocks a changed description or definition (the files must be the
+locked ones) and patches the fields DocAPI holds differently. Without engines
+it checks every registered version; an engine named without a version is its
+latest version. A version DocAPI does not have is skipped.
+
+```bash
+DOCAPI_API_KEY=... python -m metakat.engine_registry update --docapi-url https://...
+DOCAPI_API_KEY=... python -m metakat.engine_registry update chapter.vlm@v1.9.0 --docapi-url https://...
+```
+
+Commit the relocked `.lock.json` files with the change.
+
 ## Adding an engine version
 
 1. Add any new model to `models.yaml` (its files and their sha256 as on Hugging Face at the tag).
 2. Add a stage file for a stage that is new or changed; leave the existing ones as they are.
 3. Add `<engine>/<version>.yaml`.
 4. `python -m metakat.engine_registry lock <engine> <version>`, run the tests, commit both files.
-5. `python -m metakat.engine_registry build <engine> <version> --output-dir ... --zip`.
+5. `python -m metakat.engine_registry build <engine>@<version> --output-dir ... --upload --docapi-url ...`.

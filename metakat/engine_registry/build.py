@@ -36,17 +36,29 @@ class BuildError(RuntimeError):
     pass
 
 
-def lock(registry: Registry, name: str, version: str) -> Path:
+# What a version's files are: a released version keeps them, whatever else changes.
+FILE_FIELDS = ("name", "version", "kind", "models")
+
+
+def lock(registry: Registry, name: str, version: str, *, update_config: bool = False) -> Path:
     """Write the lock of `name version`: what it resolves to now. A version locked
-    once keeps its lock; resolving it differently later is an error, not a relock."""
+    once keeps its files: resolving it to other files is an error, never a relock.
+    Its config (description and definition) is relocked only with `update_config`,
+    which `update` does: the config is what DocAPI holds and can be changed there
+    without new files."""
     resolved = registry.resolve(name, version)
     path = registry.lock_path(name, version)
     existing = registry.read_lock(name, version)
     if existing is not None:
-        if existing != resolved.lock():
-            raise BuildError(f"{name} {version} no longer resolves to its lock {path}: a released version "
-                             "must not change; register a new version instead")
-        return path
+        new = resolved.lock()
+        if existing == new:
+            return path
+        if any(existing.get(field) != new.get(field) for field in FILE_FIELDS):
+            raise BuildError(f"{name} {version} no longer resolves to the files of its lock {path}: a released "
+                             "version must not change its files; register a new version instead")
+        if not update_config:
+            raise BuildError(f"{name} {version} must not change: its config differs from its lock {path}; "
+                             "`update` relocks a config change and applies it in DocAPI")
     path.write_text(json.dumps(resolved.lock(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 
@@ -115,7 +127,7 @@ def build(name: str, version: str, output_dir: Path, *, registry: Optional[Regis
         "models": provenance,
     }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if make_zip:
-        _zip(bundle, output_dir / f"{name}.{version}.zip")
+        zip_bundle(bundle, output_dir / f"{name}.{version}.zip")
     return bundle
 
 
@@ -132,7 +144,7 @@ def _place(source: Path, target: Path, link: bool) -> None:
     shutil.copyfile(source, target)
 
 
-def _zip(bundle: Path, archive: Path) -> None:
+def zip_bundle(bundle: Path, archive: Path) -> None:
     # Stored, not compressed: the models are compressed already, and workers
     # unpack it once per engine version.
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as target:
