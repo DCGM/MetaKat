@@ -25,7 +25,7 @@ import metakat
 from metakat.process_batch import process_batch
 from metakat.common.engines.ocr import validate_ocr_config
 from metakat.engine_config import load_prepared_engine_config, prepare_engine_config, require_config_mapping
-from metakat.article.toc_luna import paid_toc_run
+from metakat.chapter.engines.core.chapter_extraction.openrouter_guard import paid_toc_run
 from metakat.common.vlm.local_server import local_model_locations
 from metakat.worker.docapi.job_summary import render_log, render_text, summarize_job
 

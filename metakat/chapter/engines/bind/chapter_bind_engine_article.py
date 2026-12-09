@@ -1,8 +1,5 @@
 """Bind aligned journal entries as articles under periodical issues."""
-from contextlib import nullcontext
-from pathlib import Path
-
-from metakat.article.models import ArticleTitleEvidence, objects, strings
+from metakat.chapter.engines.core.article_metadata import ArticleTitleEvidence, objects, strings
 from metakat.chapter.engines.bind.chapter_bind_engine_base import ChapterBindEngineBase
 from metakat.common.models import AgentRole, DetectionEvidence
 from metakat.schemas.base_objects import (
@@ -15,12 +12,6 @@ class ArticleBindEngine(ChapterBindEngineBase):
     part_type = DocumentType.ARTICLE.value
     # The periodical numbering stage also supplies numbers recovered from a run.
     use_page_numbers_without_geometry = True
-
-    def process(self, batch_dir, metakat_io, proarc_io=None):
-        extraction = self.core_engine.chapter_extraction_engine
-        guard = getattr(extraction, "guard_for_run", None)
-        with (guard(Path(batch_dir)) if guard is not None else nullcontext()):
-            return super().process(batch_dir, metakat_io, proarc_io)
 
     @staticmethod
     def _document_groups(metakat_io):

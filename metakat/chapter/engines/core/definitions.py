@@ -17,10 +17,6 @@ _LABEL = "Chapter core engine"
 # The pipeline engine itself needs nothing beyond the base dependencies; its
 # requirements come from whichever stage implementations the config selects.
 chapter_core_engines = {
-    'article_core_engine_pipeline': EngineEntry(
-        module='metakat.article.pipeline',
-        attribute='ArticlePipelineCoreEngine',
-    ),
     'chapter_core_engine_pipeline': EngineEntry(
         module='metakat.chapter.engines.core.chapter_core_engine_pipeline',
         attribute='ChapterPipelineCoreEngine',
@@ -47,7 +43,7 @@ def check_chapter_core_engine(config: Mapping[str, Any]) -> None:
     )
 
     name = require_engine_name(config, _LOCATION)
-    if name not in {'chapter_core_engine_pipeline', 'article_core_engine_pipeline'}:
+    if name != 'chapter_core_engine_pipeline':
         return
 
     # Importing the pipeline module is cheap now that stages are deferred, and

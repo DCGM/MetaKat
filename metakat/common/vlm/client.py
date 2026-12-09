@@ -344,19 +344,14 @@ class VLMClient:
                     logger.error("[%s] %s rejected the request after %d attempt(s): %s",
                                  request_id, self.config.model, len(attempts), report().describe())
                 raise
-            if self.require_complete and self.config.api == "completions":
-                choices = getattr(response, "choices", None) or ()
-                choice = choices[0] if choices else None
-                finish = getattr(choice, "finish_reason", None)
-                refusal = getattr(getattr(choice, "message", None), "refusal", None)
-                if refusal or finish not in (None, "stop"):
-                    reason = "refusal" if refusal else finish
-                    terminal = bool(refusal) or finish in ("length", "content_filter")
-                    attempts.append(attempt(response, "invalid_reply", time.monotonic() - attempt_started,
-                                            error=reason, pricing=self.config.pricing, local=self.local))
-                    call = report()
-                    logger.warning("[%s] %s returned %s: %s", request_id, self.config.model, reason, call.describe())
-                    raise VLMResponseError(f"[{request_id}] incomplete model reply: {reason}", call, terminal=terminal)
+            reason = _incomplete_reason(response, self.config.api) if self.require_complete else None
+            if reason:
+                terminal = reason in ("refusal", "length", "max_output_tokens", "content_filter")
+                attempts.append(attempt(response, "invalid_reply", time.monotonic() - attempt_started,
+                                        error=reason, pricing=self.config.pricing, local=self.local))
+                call = report()
+                logger.warning("[%s] %s returned %s: %s", request_id, self.config.model, reason, call.describe())
+                raise VLMResponseError(f"[{request_id}] incomplete model reply: {reason}", call, terminal=terminal)
             try:
                 # A reply without choices or output (some providers return an
                 # error object this way) counts as an invalid reply.
@@ -487,6 +482,25 @@ class VLMClient:
         cached = [self.config.model, [prompt.text for prompt in prompts[:leading]], json_schema]
         extra["prompt_cache_key"] = hashlib.sha256(
             json.dumps(cached, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:32]
+
+
+def _incomplete_reason(response, api: str) -> str | None:
+    if api == "completions":
+        choices = getattr(response, "choices", None) or ()
+        choice = choices[0] if choices else None
+        if getattr(getattr(choice, "message", None), "refusal", None):
+            return "refusal"
+        finish = getattr(choice, "finish_reason", None)
+        return None if finish == "stop" else finish
+
+    if any(getattr(part, "type", None) == "refusal"
+           for item in (getattr(response, "output", None) or ())
+           for part in (getattr(item, "content", None) or ())):
+        return "refusal"
+    status = getattr(response, "status", None)
+    if status not in (None, "completed"):
+        return getattr(getattr(response, "incomplete_details", None), "reason", None) or status
+    return None
 
 
 def parse_reply(text: Optional[str], json_schema: Optional[Mapping[str, Any]] = None) -> Any:

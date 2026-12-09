@@ -3,17 +3,15 @@ from uuid import uuid4
 
 import pytest
 
-from metakat.article.bind import ArticleBindEngine
-from metakat.article.destination import ArticlePageAnalysisEngineVLLM
-from metakat.article.models import ArticleTitleEvidence
-from metakat.article.pipeline import ArticlePipelineCoreEngine
-from metakat.article.toc_luna import ArticleExtractionEngineLuna, GuardedLunaClient
+from metakat.chapter.engines.bind.chapter_bind_engine_article import ArticleBindEngine
+from metakat.chapter.engines.core.chapter_page_analysis.engine_vllm import ChapterPageAnalysisEngineVLLM
+from metakat.chapter.engines.core.article_metadata import ArticleTitleEvidence
+from metakat.chapter.engines.core.chapter_core_engine_pipeline import ChapterPipelineCoreEngine
 from metakat.chapter.engines.core.chapter_alignment.engine_fuzzy import ChapterAlignmentEngineFuzzy
-from metakat.chapter.engines.core.chapter_page_analysis.models import ChapterPageAnalysisResult, DestinationChapterEvidence
-from metakat.chapter.engines.core.chapter_extraction.engine_vlm import build_hierarchy
+from metakat.chapter.engines.core.chapter_page_analysis.models import DestinationChapterEvidence
+from metakat.chapter.engines.core.chapter_extraction.engine_vlm import _entry_texts, build_hierarchy
 from metakat.chapter.engines.core.models import ChapterBase, ChapterResult, TocBase, TocResult
 from metakat.common.models import DetectionEvidence
-from metakat.common.vlm.client import VLMConfig, VLMPrompt, VLMResponseError
 from metakat.schemas.base_objects import MetakatArticle, MetakatIO, MetakatPage, Value
 
 
@@ -31,17 +29,19 @@ def test_article_aligns_title_without_box_and_excludes_toc_from_destinations(tmp
         seen.extend(page.page_key for page in pages)
         return (proposal,), ()
 
-    engine = ArticlePipelineCoreEngine(
-        {"name": "article_core_engine_pipeline"},
-        chapter_page_analysis_engine=SimpleNamespace(
-            process=lambda pages: ChapterPageAnalysisResult(pages[:1], ()),
-            propose=destinations,
-        ),
+    page_analysis = ChapterPageAnalysisEngineVLLM({
+        "name": "chapter_page_analysis_engine_vllm", "local": {"model_dir": "model"},
+    })
+    page_analysis.propose = destinations
+    engine = ChapterPipelineCoreEngine(
+        {"name": "chapter_core_engine_pipeline"},
+        chapter_page_analysis_engine=page_analysis,
         chapter_extraction_engine=SimpleNamespace(process=lambda _: TocBase((ChapterBase("toc", title),))),
         chapter_alignment_engine=ChapterAlignmentEngineFuzzy({"name": "chapter_alignment_engine_fuzzy"}),
     )
     result = engine.process([str(tmp_path / (stem + ".jpg")) for stem in files],
-                            [str(tmp_path / (stem + ".xml")) for stem in files])
+                            [str(tmp_path / (stem + ".xml")) for stem in files],
+                            page_types=[("tableOfContents", 0.9), None, None])
     assert seen == ["opening", "body"]
     assert result.chapters[0].page_start_key == "opening"
     assert result.chapters[0].title is proposal.title
@@ -96,27 +96,28 @@ def test_untitled_review_survives_alignment_and_binding(tmp_path, with_opening):
     def evidence(index, field, text, *args, **kwargs):
         return DetectionEvidence(text, 0.9, None, "toc") if text else None
 
-    reader = ArticleExtractionEngineLuna
     full_title = "Book: A substantially longer subtitle"
-    assert reader._entry_texts(review)["reviewedWorkTitle"] == full_title
-    toc = TocBase(build_hierarchy([review], evidence, ["toc"], entry_fields=reader._entry_fields))
+    assert _entry_texts(review)["reviewedWorkTitle"] == full_title
+    toc = TocBase(build_hierarchy([review], evidence, ["toc"]))
 
     def destinations(pages):
-        proposals = ArticlePageAnalysisEngineVLLM._proposals(pages[0], [{**review, "titleInfo": None}])
+        proposals = ChapterPageAnalysisEngineVLLM._proposals(pages[0], [{**review, "titleInfo": None}])
         assert proposals[0].alignment_text() == full_title
         return (proposals if with_opening else ()), ()
 
-    engine = ArticlePipelineCoreEngine(
-        {"name": "article_core_engine_pipeline"},
-        chapter_page_analysis_engine=SimpleNamespace(
-            process=lambda pages: ChapterPageAnalysisResult(pages[:1], ()),
-            propose=destinations,
-        ),
+    page_analysis = ChapterPageAnalysisEngineVLLM({
+        "name": "chapter_page_analysis_engine_vllm", "local": {"model_dir": "model"},
+    })
+    page_analysis.propose = destinations
+    engine = ChapterPipelineCoreEngine(
+        {"name": "chapter_core_engine_pipeline"},
+        chapter_page_analysis_engine=page_analysis,
         chapter_extraction_engine=SimpleNamespace(process=lambda _: toc),
         chapter_alignment_engine=ChapterAlignmentEngineFuzzy({"name": "chapter_alignment_engine_fuzzy"}),
     )
     result = engine.process([str(tmp_path / f"{stem}.jpg") for stem in ("toc", "opening")],
-                            [str(tmp_path / f"{stem}.xml") for stem in ("toc", "opening")])
+                            [str(tmp_path / f"{stem}.xml") for stem in ("toc", "opening")],
+                            page_types=[("tableOfContents", 0.9), None])
     resolved, = result.chapters
     assert resolved.page_start_key == ("opening" if with_opening else None)
     issue, batch = uuid4(), uuid4()
@@ -145,23 +146,3 @@ def test_article_alignment_accepts_recovered_printed_number_without_geometry():
     assert number.value == 57
     assert number.page_key == "0058"
     assert number.bbox is None
-
-
-@pytest.mark.parametrize(("finish", "attempts"), [("length", 1), ("stop", 2)])
-def test_paid_failure_limit_persists_across_clients(tmp_path, finish, attempts):
-    sent = []
-
-    def create(**request):
-        sent.append(request)
-        message = SimpleNamespace(content="incomplete JSON", refusal=None)
-        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish)])
-
-    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-    config = VLMConfig(api_url="https://openrouter.ai/api/v1", model="luna", api_key="fixture", max_attempts=1)
-    file = tmp_path / "guard.json"
-    for _ in range(attempts):
-        with pytest.raises(VLMResponseError):
-            GuardedLunaClient(config, sdk, file).request([VLMPrompt("user", "OCR")])
-    with pytest.raises(RuntimeError, match="blocked"):
-        GuardedLunaClient(config, sdk, file).request([VLMPrompt("user", "OCR")])
-    assert len(sent) == attempts

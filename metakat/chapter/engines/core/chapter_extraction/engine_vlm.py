@@ -68,6 +68,7 @@ serves only while `process()` runs (`local`, metakat.common.vlm.local_server),
 as for the VLM biblio cores. Configuration, besides `name`:
 
 - `vlm` - how to call the model (metakat.common.vlm.VLMConfig);
+- `prompt_profile` - `book` (default) or `journal`, selecting bundled prompts and schema;
 - `local` - a local model (metakat.common.vlm.local_server.LocalModelConfig);
 - `system_prompt_path`, `user_prompt_path` - the prompts, when not the
   stage's own. The system prompt is what every request shares, so that it
@@ -87,7 +88,10 @@ import logging
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, Optional, Sequence
+from urllib.parse import urlsplit
 
+from metakat.chapter.engines.core.article_metadata import reviewed_work_title
+from metakat.chapter.engines.core.chapter_extraction.openrouter_guard import openrouter_toc_client
 from metakat.chapter.engines.core.chapter_page_number_parsers import (
     ArabicRomanChapterPageNumberParser,
 )
@@ -121,7 +125,7 @@ from metakat.schemas.base_objects import ClassifiedValue, NameType, TocEntryKind
 logger = logging.getLogger(__name__)
 
 _RESOURCES = Path(__file__).parent / "vlm"
-_CONFIG_KEYS = {"name", "vlm", "local", "system_prompt_path", "user_prompt_path", "confidence"}
+_CONFIG_KEYS = {"name", "vlm", "local", "prompt_profile", "system_prompt_path", "user_prompt_path", "confidence"}
 # Set by the local server, not by the configuration of a local model.
 _LOCAL_VLM_KEYS = {"api_url", "model", "api_key", "api_key_env"}
 DEFAULT_CONFIDENCE = 0.95
@@ -158,14 +162,19 @@ class ChapterExtractionEngineVLM:
             vlm.update(api_url="http://127.0.0.1", model=self.local.served_model_name, api_key="local")
         self.vlm_config = VLMConfig.from_config(vlm, "Chapter extraction vlm config")
         self._client = client
+        profile = self.config.get("prompt_profile", "book")
+        if profile not in ("book", "journal"):
+            raise ValueError("Chapter extraction prompt_profile must be book or journal")
+        prefix = "journal_" if profile == "journal" else ""
+        schema_path = self.resources / f"{prefix}schema.json"
         prompt_files = [
             {"role": "developer",
-             "path": str(self.config.get("system_prompt_path") or self.resources / "prompt_system.txt")},
-            {"role": "user", "path": str(self.config.get("user_prompt_path") or self.resources / "prompt_user.txt")},
+             "path": str(self.config.get("system_prompt_path") or self.resources / f"{prefix}prompt_system.txt")},
+            {"role": "user", "path": str(self.config.get("user_prompt_path") or self.resources / f"{prefix}prompt_user.txt")},
         ]
         self.prompts = load_prompts(prompt_files)
-        self.schema = json.loads((self.resources / "schema.json").read_text(encoding="utf-8"))
-        self.prompt_refs = prompt_refs([*prompt_sources(prompt_files), ("schema", self.resources / "schema.json")])
+        self.schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        self.prompt_refs = prompt_refs([*prompt_sources(prompt_files), ("schema", schema_path)])
         self.confidence = self.config.get("confidence", DEFAULT_CONFIDENCE)
         if (
             isinstance(self.confidence, bool)
@@ -190,7 +199,7 @@ class ChapterExtractionEngineVLM:
         })
         images = [VLMImage.from_file(page.image_path, self.vlm_config.image_preprocessing, page.alto_path) for page in pages]
         try:
-            with self._model() as client:
+            with self._model(pages[0].alto_path.parent) as client:
                 answer = client.request(prompts, images, self.schema, request_id=f"{keys[0]}+{len(keys) - 1}")
         except VLMResponseError as error:
             logger.error("Chapter extraction got no valid TOC for pages %s: %s", keys, error)
@@ -217,8 +226,7 @@ class ChapterExtractionEngineVLM:
                 lang=lang if isinstance(lang, str) else None,
             )
 
-        result = TocBase(build_hierarchy(entries, evidence, keys, self.confidence,
-                                         entry_fields=self._entry_fields), reports=(report,))
+        result = TocBase(build_hierarchy(entries, evidence, keys, self.confidence), reports=(report,))
         logger.info("Chapter extraction produced %d entry/entries, %d root(s); located %d value(s) in the ALTO",
                     len(entries), len(result.chapters), len(located))
         return result
@@ -227,21 +235,16 @@ class ChapterExtractionEngineVLM:
         return report.for_engine(self.config.get("name") or "chapter_extraction_engine_vlm", self.prompt_refs, page_keys)
 
     @contextlib.contextmanager
-    def _model(self) -> Iterator[VLMClient]:
+    def _model(self, batch_dir: Path) -> Iterator[VLMClient]:
         """A client for the model; a local one is served only inside the block."""
         if self.local is None:
-            yield VLMClient(self.vlm_config, self._client)
+            if urlsplit(self.vlm_config.api_url).hostname == "openrouter.ai":
+                yield openrouter_toc_client(self.vlm_config, self._client, batch_dir)
+            else:
+                yield VLMClient(self.vlm_config, self._client)
             return
         with serve(self.local) as api_url:
             yield VLMClient(dataclasses.replace(self.vlm_config, api_url=api_url), self._client, local=True)
-
-    @staticmethod
-    def _entry_texts(entry):
-        return _entry_texts(entry)
-
-    @staticmethod
-    def _entry_fields(index, entry, evidence):
-        return {}
 
     def _locate(self, entries: Sequence[Mapping[str, Any]], alto_pages) -> dict:
         """(entry index, field, ...) -> (page index, aligned region) of every value
@@ -260,7 +263,7 @@ class ChapterExtractionEngineVLM:
         )
         aligner = _text_aligner(reorder_columns=not parallel_titles)
         if alto_pages:
-            document = aligner.align_pages(alto_pages, {"entries": [self._entry_texts(entry) for entry in entries]})
+            document = aligner.align_pages(alto_pages, {"entries": [_entry_texts(entry) for entry in entries]})
             for region in document.pages[0].regions:
                 path = region.json_text_path
                 if path is None or region.alto_geometry is None:
@@ -271,7 +274,7 @@ class ChapterExtractionEngineVLM:
 
 
 def build_hierarchy(entries: Sequence[Mapping[str, Any]], evidence, page_keys: Sequence[str],
-                    confidence: float = DEFAULT_CONFIDENCE, *, entry_fields=None) -> tuple:
+                    confidence: float = DEFAULT_CONFIDENCE) -> tuple:
     """The flat entries as a tree: the parent of an entry is the nearest preceding entry of a smaller level.
     An entry's `kind` is classified with `confidence`."""
     roots: list[dict] = []
@@ -283,11 +286,14 @@ def build_hierarchy(entries: Sequence[Mapping[str, Any]], evidence, page_keys: S
         kind = entry.get("kind")
         title_info = _first_title_info(entry)
         lang = title_info.get("lang")
+        title = _own_title(entry)
+        reviewed_title, reviewed_lang = reviewed_work_title(entry) if title is None else (None, None)
         node = {
             "chapter": dict(
-                **(entry_fields(index, entry, evidence) if entry_fields is not None else {}),
+                alignment_fallback_toc_page=evidence(index, "reviewedWorkTitle", reviewed_title, lang=reviewed_lang)
+                if reviewed_title else None,
                 toc_page_key=page_keys[_page_index(entry, len(page_keys))],
-                title_toc_page=evidence(index, "title", _own_title(entry), lang=lang),
+                title_toc_page=evidence(index, "title", title, lang=lang),
                 subtitle_toc_page=evidence(index, "subTitle", title_info.get("subTitle"), lang=lang),
                 description_toc_page=evidence(index, "description", title_info.get("description"), lang=lang),
                 agents_toc_page=_toc_agents(index, entry, evidence),
@@ -452,8 +458,10 @@ def _parallel_titles(index: int, entry: Mapping[str, Any], evidence) -> tuple[Ch
 def _entry_texts(entry: Mapping[str, Any]) -> dict:
     # The values of an entry the stage reads, by field: only they are
     # looked for in the ALTO, so no other text takes their words.
+    title = _own_title(entry)
     texts = {
-        "title": _own_title(entry),
+        "title": title,
+        "reviewedWorkTitle": reviewed_work_title(entry)[0] if title is None else None,
         "subTitle": _first_title_info(entry).get("subTitle"),
         "description": _first_title_info(entry).get("description"),
         **{f"{field}.{number}": item.get(field)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, Sequence
+from typing import Callable, Protocol, Sequence
 
 from metakat.chapter.engines.core.models import ChapterPageInput
 from metakat.common.models import DetectionEvidence
@@ -28,6 +28,11 @@ class ChapterPageAnalysisResult:
         PhysicalPageNumberEvidence, ...
     ] | None = None
     reports: tuple[VLMCallReport, ...] = ()
+    # Expensive destination readers run only after extraction returns entries.
+    propose_destinations: Callable[
+        [Sequence[ChapterPageInput]],
+        tuple[tuple[DestinationChapterEvidence, ...], tuple[VLMCallReport, ...]],
+    ] | None = None
 
 
 class ChapterPageAnalysisEngine(Protocol):

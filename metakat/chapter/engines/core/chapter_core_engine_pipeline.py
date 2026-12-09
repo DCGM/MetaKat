@@ -39,10 +39,10 @@ logger = logging.getLogger(__name__)
 # only pays for the dependencies of the stages it actually selects.
 _STAGE_ENGINES = {
     "page_analysis": {
-        "article_page_analysis_engine_vllm": EngineEntry(
-            module="metakat.article.destination",
-            attribute="ArticlePageAnalysisEngineVLLM",
-            requires=("ultralytics", "openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
+        "chapter_page_analysis_engine_vllm": EngineEntry(
+            module="metakat.chapter.engines.core.chapter_page_analysis.engine_vllm",
+            attribute="ChapterPageAnalysisEngineVLLM",
+            requires=("openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
             extra="vlm",
         ),
         "chapter_page_analysis_engine_yolo_alto": EngineEntry(
@@ -64,12 +64,6 @@ _STAGE_ENGINES = {
             attribute="ChapterExtractionEngineYOLOALTO",
             requires=("ultralytics", "text_geometry_aligner"),
             extra="inference",
-        ),
-        "article_extraction_engine_luna": EngineEntry(
-            module="metakat.article.toc_luna",
-            attribute="ArticleExtractionEngineLuna",
-            requires=("openai", "jsonschema", "jinja2", "text_geometry_aligner", "ortools"),
-            extra="vlm",
         ),
         "chapter_extraction_engine_vlm": EngineEntry(
             module="metakat.chapter.engines.core.chapter_extraction.engine_vlm",
@@ -135,9 +129,6 @@ class ChapterPipelineCoreEngine(ChapterCoreEngine):
             chapter_alignment_engine
             or self._load_stage("alignment")
         )
-
-    def _destination_analysis(self, analysis, pages, reference_toc):
-        return analysis
 
     def process(
         self,
@@ -223,10 +214,15 @@ class ChapterPipelineCoreEngine(ChapterCoreEngine):
             time.perf_counter() - stage_started,
             len(reference_toc.chapters),
         )
-        analysis = self._destination_analysis(analysis, pages, reference_toc)
         toc_page_keys = {
             page.page_key for page in analysis.toc_pages
         }
+        if analysis.propose_destinations is not None and reference_toc.chapters:
+            proposals, reports = analysis.propose_destinations(
+                tuple(page for page in pages if page.page_key not in toc_page_keys),
+            )
+            analysis = replace(analysis, destination_chapters=proposals,
+                               reports=(*analysis.reports, *reports))
         destination_chapters = _filter_destination_chapters(
             analysis.destination_chapters,
             pages,

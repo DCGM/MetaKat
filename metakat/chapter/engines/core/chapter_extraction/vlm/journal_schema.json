@@ -287,6 +287,15 @@
             "null"
           ]
         },
+        "subTitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "translated": {
+          "type": "boolean"
+        },
         "lang": {
           "anyOf": [
             {
@@ -300,6 +309,8 @@
       },
       "required": [
         "title",
+        "subTitle",
+        "translated",
         "lang"
       ],
       "additionalProperties": false
@@ -316,7 +327,10 @@
             "illustrator",
             "photographer",
             "composer",
-            "issuingBody"
+            "reviewer",
+            "issuingBody",
+            "contributor",
+            "other"
           ]
         },
         "type": {

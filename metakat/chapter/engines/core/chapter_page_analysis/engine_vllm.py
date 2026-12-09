@@ -6,10 +6,12 @@ import math
 from dataclasses import replace
 from xml.etree import ElementTree
 
-from metakat.article.models import ArticleTitleEvidence, objects, reviewed_work_title
+from metakat.chapter.engines.core.article_metadata import ArticleTitleEvidence, objects, reviewed_work_title
 from metakat.chapter.engines.core.chapter_extraction.engine_vlm import _text_aligner
-from metakat.chapter.engines.core.chapter_page_analysis.engine_yolo_alto import ChapterPageAnalysisEngineYOLOALTO
-from metakat.chapter.engines.core.chapter_page_analysis.models import DestinationChapterEvidence
+from metakat.chapter.engines.core.chapter_page_analysis.models import (
+    ChapterPageAnalysisResult, DestinationChapterEvidence,
+)
+from metakat.chapter.engines.core.chapter_page_analysis.toc_pages import toc_pages_from_page_types
 from metakat.common.models import AltoRefs, BoundingBox
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
 from metakat.common.vlm.local_server import LocalModelConfig, serve
@@ -74,11 +76,10 @@ def line24_image(page, body_height):
     return VLMImage(f"data:image/jpeg;base64,{data}", VLMImageSize(original=(width, height), sent=size))
 
 
-class ArticlePageAnalysisEngineVLLM(ChapterPageAnalysisEngineYOLOALTO):
-    """Select the issue TOC and propose article openings through local vLLM."""
+class ChapterPageAnalysisEngineVLLM:
+    """Select TOC scans by page type and propose article openings through local vLLM."""
 
     def __init__(self, config, *, client=None):
-        super().__init__(config)
         self.name = config["name"]
         self.local = LocalModelConfig.from_config(config["local"], "Article destination local config")
         self.vlm_config = VLMConfig(
@@ -87,9 +88,10 @@ class ArticlePageAnalysisEngineVLLM(ChapterPageAnalysisEngineYOLOALTO):
         )
         self.client = client
 
-    def _destination_evidence(self, alignment):
-        # The chapter detector is used for TOC selection and printed numbers.
-        return ()
+    def process(self, pages):
+        return ChapterPageAnalysisResult(
+            toc_pages_from_page_types(pages), (), propose_destinations=self.propose,
+        )
 
     def propose(self, pages):
         proposals, reports = [], []

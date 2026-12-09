@@ -47,7 +47,7 @@ flowchart TD
   bottom-level document. Process its TOC entries, read the destination pages,
   and align the two to locate its internal parts. For books, destination
   processing reads chapter titles. For periodical issues, the
-  [article engine](article/README.md) reads journal TOCs and uses a local VLM
+  [article engine](chapter/README.md#article-processing) reads journal TOCs and uses a local VLM
   to propose article and review openings.
 
 These stages update a shared `MetakatIO`, preserving page order and recording
@@ -267,12 +267,15 @@ local vLLM server - finds the GPU free.
      - [`chapter_core_engine_pipeline`](chapter/README.md#replaceable-three-stage-pipeline-processing)
        - [`page_analysis`](chapter/README.md#stage-1-contract-chapter-page-analysis)
          - [`chapter_page_analysis_engine_yolo_alto`](chapter/README.md#engine-yolo--alto-chapter_page_analysis_engine_yolo_alto)
+         - [`chapter_page_analysis_engine_vllm`](chapter/README.md#engine-local-vllm-chapter_page_analysis_engine_vllm)
        - [`extraction`](chapter/README.md#stage-2-contract-chapter-extraction)
          - [`chapter_extraction_engine_yolo_alto`](chapter/README.md#engine-yolo--alto-chapter_extraction_engine_yolo_alto)
+         - [`chapter_extraction_engine_vlm`](chapter/README.md#engine-vision-language-model-chapter_extraction_engine_vlm)
        - [`alignment`](chapter/README.md#stage-3-contract-chapter-alignment)
          - [`chapter_alignment_engine_fuzzy`](chapter/README.md#engine-fuzzy-alignment-chapter_alignment_engine_fuzzy)
    - [`bind`](chapter/README.md#available-bind-implementation)
      - [`chapter_bind_engine_base`](chapter/README.md#engine-base-chapter_bind_engine_base)
+     - [`article_bind_engine`](chapter/README.md#engine-article-article_bind_engine)
 
 ## Supplied annotations
 

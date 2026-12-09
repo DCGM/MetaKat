@@ -17,8 +17,10 @@
   - [Stage 3: Chapter alignment](#stage-3-chapter-alignment)
 - [TOC page-number parsers](#toc-page-number-parsers)
   - [Arabic and Roman TOC page-number parser](#arabic-and-roman-toc-page-number-parser)
-- [Available bind implementation](#available-bind-implementation)
+- [Available bind implementations](#available-bind-implementation)
   - [Base](#engine-base-chapter_bind_engine_base)
+  - [Article](#engine-article-article_bind_engine)
+- [Article processing](#article-processing)
 - [Observability and revision](#observability-and-revision)
 
 ## Purpose
@@ -362,6 +364,7 @@ ChapterPageAnalysisResult(
 | `toc_pages` | Ordered pages identified as the source of the reference TOC, represented by the original `ChapterPageInput` objects. |
 | `destination_chapters` | Candidate title evidence located on pages outside `toc_pages`. `None` means destination-title detection is not implemented; `()` means it is implemented but found nothing. |
 | `destination_page_numbers` | Physical page-number evidence located on pages outside `toc_pages`. `None` means physical-number detection is not implemented; `()` means it is implemented but found nothing. |
+| `propose_destinations` | Optional callable for a destination reader that runs after TOC extraction. It receives the non-TOC pages and returns title proposals and VLM call reports. |
 
 Every `toc_pages` item must have a `page_key` present in the stage input, and
 each page key may occur at most once. The pipeline raises `ValueError` when
@@ -567,8 +570,8 @@ The registered stage-3 implementation is documented under
    the effective destination-title and
    destination-page-number capabilities:
 
-   - Destination titles always come from
-     `ChapterPageAnalysisResult.destination_chapters`.
+   - Destination titles come from `ChapterPageAnalysisResult.destination_chapters`,
+     or from the stage's deferred destination reader when configured.
    - When the core `page_numbers` argument is a sequence, its
      `PhysicalPageNumberEvidence` items are used as the complete external
      destination-page-number source. The sequence is sparse: an absent page
@@ -589,7 +592,8 @@ The registered stage-3 implementation is documented under
    [stage 2](#stage-2-contract-chapter-extraction) or
    [stage 3](#stage-3-contract-chapter-alignment).
 5. It passes `ChapterPageAnalysisResult.toc_pages` to
-   [stage 2](#stage-2-contract-chapter-extraction).
+   [stage 2](#stage-2-contract-chapter-extraction). When stage 2 returns entries,
+   the wrapper calls any deferred destination reader on the remaining pages.
 6. It passes the complete page sequence, the explicit selected TOC-page
    subset, stage 2's `TocBase`, and destination evidence to
    [stage 3](#stage-3-contract-chapter-alignment).
@@ -602,9 +606,9 @@ The registered stage-3 implementation is documented under
    item refers to the same page key. Multiple destination-title evidence
    items for one page remain allowed.
 7. It recursively prunes titleless entries from the stage-3 `TocResult`.
-   An entry is retained when either its TOC-page `title_toc_page` or its
-   destination-page `title` is present. When an entry has neither title, the
-   wrapper removes it and promotes its retained children into the removed
+   An entry is retained when it has a TOC title, a destination title, or
+   reviewed-work title evidence for an untitled review. The wrapper removes
+   entries without this evidence and promotes their retained children into the removed
    entry's parent level. The pruned result is returned to
    `ChapterBindEngineBase`.
 
@@ -687,13 +691,14 @@ requirements of the pipeline.
 | Stage | Config `name` | Implementation |
 |---|---|---|
 | [Chapter page analysis](#stage-1-chapter-page-analysis) | `chapter_page_analysis_engine_yolo_alto` | YOLO geometry aligned with ALTO text |
+| [Chapter page analysis](#engine-local-vllm-chapter_page_analysis_engine_vllm) | `chapter_page_analysis_engine_vllm` | Local Qwen VLM for article and review opening pages |
 | [Chapter extraction](#stage-2-chapter-extraction) | `chapter_extraction_engine_yolo_alto` | YOLO geometry aligned with ALTO text |
-| [Chapter extraction](#engine-vision-language-model-chapter_extraction_engine_vlm) | `chapter_extraction_engine_vlm` | A vision-language model reading all TOC pages in one request; its values located in the ALTO afterwards |
+| [Chapter extraction](#engine-vision-language-model-chapter_extraction_engine_vlm) | `chapter_extraction_engine_vlm` | VLM with book or journal prompts and ALTO grounding |
 | [Chapter alignment](#stage-3-chapter-alignment) | `chapter_alignment_engine_fuzzy` | Optional physical-number anchors and global CP-SAT resolution from number, position, and title evidence |
 
 ### Stage 1: Chapter page analysis
 
-The following engine implements the
+The following engines implement the
 [stage-1 contract](#stage-1-contract-chapter-page-analysis).
 
 #### Engine: YOLO + ALTO (`chapter_page_analysis_engine_yolo_alto`)
@@ -1001,6 +1006,18 @@ to external evidence is defined by
 [Pipeline wrapper orchestration](#pipeline-wrapper-orchestration). This
 engine implements physical-number detection, so it returns an empty tuple
 rather than `None` when no page-number evidence is found.
+
+#### Engine: local vLLM (`chapter_page_analysis_engine_vllm`)
+
+This implementation proposes article and review openings for periodical issues.
+It selects the TOC run from the page-type stage. It uses physical page numbers
+from the periodical page-number stage. Once extraction returns TOC entries,
+it serves Qwen3.5-2B checkpoint 600 through the shared local vLLM launcher
+and sends one request per candidate scan. Each request carries the scan's
+ALTO text and a line24 image in the checkpoint's training format.
+
+The local model is configured under `page_analysis.local`. For an untitled
+review, the reviewed work's title and subtitle form one alignment string.
 
 ### Stage 2: Chapter extraction
 
@@ -1585,8 +1602,10 @@ When materializing the hierarchy, this implementation converts every retained
 
 This engine asks a vision-language model for the whole TOC at once: all
 selected TOC pages, their images attached in page order and the ALTO text of
-each under its image index, go in one request with the book TOC prompt and
-schema in `chapter_extraction/vlm/` (smart_digiline `books_toc.2026-10-20`,
+each under its image index, go in one request. Select the bundled prompts
+and schema with `prompt_profile`. The `journal` profile handles article
+bylines, sections, parallel titles, and reviews. The `book` profile is the
+default and uses the book TOC resources in `chapter_extraction/vlm/` (smart_digiline `books_toc.2026-10-20`,
 `prompt_toc.txt`, its newest revision, v3 "OCR grounding"; the complete run
 there used v2). The prompt is written for N images. MetaKat moved the page
 data - the OCR of each image under its index - to the user prompt, so that
@@ -2240,11 +2259,12 @@ valid range. Roman case is preserved by default and may be changed with
 
 ## Available bind implementation
 
-The registered bind implementation is:
+The registered bind engines are:
 
 | Config `name` | Implementation |
 |---|---|
-| `chapter_bind_engine_base` | Invoke any compatible chapter core engine and bind its `TocResult` into `MetakatIO`. |
+| `chapter_bind_engine_base` | Bind `TocResult` as chapter records. |
+| [`article_bind_engine`](#engine-article-article_bind_engine) | Bind `TocResult` as article records under periodical issues. |
 
 ### Engine: Base (`chapter_bind_engine_base`)
 
@@ -2369,6 +2389,46 @@ immediately after their enclosing issue or leaf volume in
 contiguous pre-order block: a parent chapter is followed by its descendants
 before the next root chapter. Other pre-existing elements retain their
 relative order.
+
+### Engine: Article (`article_bind_engine`)
+
+The article binder runs the same chapter core for issue groups and writes
+`MetakatArticle` records to MetaKat JSON and MODS. It binds the scanned page
+range, opening-page metadata, and the TOC reading with their own provenance.
+
+## Article processing
+
+Both v1.9.0 article configurations extend periodical processing with
+`chapter_core_engine_pipeline`, `chapter_page_analysis_engine_vllm`, and
+`chapter_alignment_engine_fuzzy`. The `article` configuration reads the TOC
+with `chapter_extraction_engine_yolo_alto`. The `article.luna` configuration
+selects `chapter_extraction_engine_vlm` with the `journal` profile and a
+remote Luna endpoint. Both use the same local checkpoint for opening pages.
+
+### Build and run in development
+
+Use the unpacked periodical and chapter v1.9.0 engine packages and the merged 16-bit export of checkpoint 600 from [BUT-FIT/metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen/tree/758846e80fe19cce30c10dfcc4efe515ff03cef9). The builder copies the weights once and writes both CLI configurations and both DocAPI definitions into the output directory.
+
+```bash
+python -m metakat.tools.package_article_engine \
+  --periodical /path/to/periodical.v1.9.0 \
+  --chapter /path/to/chapter.v1.9.0 \
+  --checkpoint /path/to/metakat-article-title-page-qwen \
+  --output /path/to/article.v1.9.0 --zip
+
+VLLM_EXECUTABLE=/path/to/vllm python -m metakat.process_batch \
+  --batch-dir /path/to/issue \
+  --engine-config /path/to/article.v1.9.0/engine_config.json \
+  --engine-name article --engine-version v1.9.0 \
+  --output-metakat-json /path/to/result.json \
+  --output-mods-dir /path/to/mods
+```
+
+For DocAPI, use the same ZIP with either generated engine definition. The definition selects the TOC reader. Both variants require a worker with vLLM installed. When running locally on input without ALTO, pass the shared OCR engine with `--ocr-engine-config`.
+
+For Luna, use `engine_config.luna.json`, engine name `article.luna`, and the worker's `OPENROUTER_API_KEY`. It submits one attempt per TOC. A refusal, token limit, or deterministic request error blocks further paid requests for that model and run. Two other failures also block the run. The state survives retry and is shared by workers using the same guard directory. DocAPI workers can point `METAKAT_OPENROUTER_GUARDS_DIR` at shared storage. By default they use `.openrouter-guards` below the jobs directory. Local CLI runs keep the state in the batch directory. A blocked run requires a diagnosis before its guard is reset.
+
+The local vLLM requirements and settings are described in [the VLM client documentation](../common/vlm/README.md).
 
 ## Observability and revision
 

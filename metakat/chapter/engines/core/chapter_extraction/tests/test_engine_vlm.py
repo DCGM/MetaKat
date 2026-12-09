@@ -179,6 +179,34 @@ def test_the_main_version_is_the_one_not_flagged_translated_wherever_it_is_print
     assert [version.title.text for version in second.parallel_titles_toc_page] == ["Wald und Wasser"]
 
 
+def test_journal_profile_uses_shared_extraction_for_an_untitled_review(toc_pages):
+    base = _REPLY["entries"][2]
+    reply = {"entries": [{
+        **base,
+        "level": 1,
+        "titleInfo": [],
+        "agents": [{"name": "Jan Novák", "type": "personal", "role": "reviewer"}],
+        "authorCipher": None,
+        "reviewedWorks": [{
+            "citation": None, "agents": [], "etal": None,
+            "titleInfo": [{"title": "Pramen", "subTitle": "u cesty", "lang": "cze", "translated": False}],
+        }],
+    }]}
+    endpoint = _Endpoint(reply)
+    engine = ChapterExtractionEngineVLM(_config(prompt_profile="journal"), client=endpoint.client())
+
+    [entry] = engine.process(toc_pages).chapters
+
+    assert entry.title_toc_page is None
+    assert entry.alignment_evidence().text == "Pramen: u cesty"
+    [reviewer] = entry.agents_toc_page
+    assert (reviewer.role, reviewer.name.text) == (AgentRole.REVIEWER, "Jan Novák")
+    [request] = endpoint.requests
+    assert "journal issue" in request["messages"][0]["content"][0]["text"]
+    schema = request["response_format"]["json_schema"]["schema"]
+    assert "reviewedWorks" in schema["properties"]["entries"]["items"]["properties"]
+
+
 def test_an_author_named_inside_the_title_takes_the_title_words(tmp_path):
     Image.new("RGB", (1000, 1500), "white").save(tmp_path / "0007.jpg")
     (tmp_path / "0007.xml").write_text(_ALTO.format(blocks=_line("A", 1, ("Erbenova", 100, 120),
