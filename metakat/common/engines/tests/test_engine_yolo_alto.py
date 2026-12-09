@@ -289,3 +289,25 @@ def test_validates_label_deduplication_groups(tmp_path, invalid_value):
     with mock.patch.object(engine_yolo_alto, "EngineYOLO"):
         with pytest.raises(ValueError):
             engine_yolo_alto.EngineYOLOALTO(_engine_config(engine_dir))
+
+
+def test_config_device_defaults_to_runtime_and_allows_explicit_override(tmp_path):
+    default_dir = _engine_dir(tmp_path / "default", {})
+    with mock.patch.object(engine_yolo_alto, "EngineYOLO") as yolo_cls:
+        engine_yolo_alto.EngineYOLOALTO(_engine_config(default_dir))
+    assert yolo_cls.call_args.kwargs["device"] is None
+
+    override_dir = _engine_dir(tmp_path / "override", {"device": "cuda:1"})
+    with mock.patch.object(engine_yolo_alto, "EngineYOLO") as yolo_cls:
+        engine_yolo_alto.EngineYOLOALTO(_engine_config(override_dir))
+    assert yolo_cls.call_args.kwargs["device"] == "cuda:1"
+
+    legacy_dir = _engine_dir(tmp_path / "legacy", {"yolo_device": 0})
+    with mock.patch.object(engine_yolo_alto, "EngineYOLO") as yolo_cls:
+        engine_yolo_alto.EngineYOLOALTO(_engine_config(legacy_dir))
+    assert yolo_cls.call_args.kwargs["device"] == 0
+
+    conflict_dir = _engine_dir(tmp_path / "conflict", {"device": "cpu", "yolo_device": 0})
+    with mock.patch.object(engine_yolo_alto, "EngineYOLO"):
+        with pytest.raises(ValueError, match="both 'device' and legacy 'yolo_device'"):
+            engine_yolo_alto.EngineYOLOALTO(_engine_config(conflict_dir))

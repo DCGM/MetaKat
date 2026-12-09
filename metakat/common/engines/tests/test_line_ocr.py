@@ -1,4 +1,5 @@
 import json
+from unittest import mock
 
 import pytest
 
@@ -6,6 +7,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("cv2")
 torch = pytest.importorskip("torch")
 
+from metakat.common import device as device_module
 from metakat.common.engines.ocr import LineOCREngine
 
 
@@ -68,7 +70,7 @@ def write_model(tmp_path, model=None, **config):
 
 
 def test_ctc_collapses_repeats_and_preserves_input_order(tmp_path):
-    engine = LineOCREngine(write_model(tmp_path, CTCExport()), backend="ctc", batch_size=2)
+    engine = LineOCREngine(write_model(tmp_path, CTCExport()), backend="ctc", device="cpu", batch_size=2)
     crops = [
         np.full((16, 20, 3), 255, dtype=np.uint8),
         np.zeros((8, 30, 3), dtype=np.uint8),
@@ -81,7 +83,7 @@ def test_ctc_collapses_repeats_and_preserves_input_order(tmp_path):
 
 def test_transformer_stops_each_line_and_skips_ignored_tokens(tmp_path):
     config = write_model(tmp_path, TransformerExport(), exported="true")
-    engine = LineOCREngine(config, backend="transformer", batch_size=8)
+    engine = LineOCREngine(config, backend="transformer", device="cpu", batch_size=8)
     crops = [
         np.zeros((16, 30, 3), dtype=np.uint8),
         np.full((16, 60, 3), 255, dtype=np.uint8),
@@ -91,7 +93,7 @@ def test_transformer_stops_each_line_and_skips_ignored_tokens(tmp_path):
 
 
 def test_rejects_invalid_or_oversized_crops(tmp_path):
-    engine = LineOCREngine(write_model(tmp_path, CTCExport()), backend="ctc")
+    engine = LineOCREngine(write_model(tmp_path, CTCExport()), backend="ctc", device="cpu")
 
     with pytest.raises(ValueError, match="nonempty uint8 BGR"):
         engine.recognize_lines([np.zeros((16, 20), dtype=np.uint8)])
@@ -103,6 +105,29 @@ def test_checks_export_flag_and_device_checkpoint(tmp_path):
     config = write_model(tmp_path, exported="false")
 
     with pytest.raises(ValueError, match="exported PERO TorchScript"):
-        LineOCREngine(config, backend="transformer")
+        LineOCREngine(config, backend="transformer", device="cpu")
     with pytest.raises(FileNotFoundError, match=r"cpu.*model\.pt\.cpu"):
-        LineOCREngine(config, backend="ctc")
+        LineOCREngine(config, backend="ctc", device="cpu")
+    with mock.patch.object(device_module, "_cuda_availability", return_value=(True, 1)):
+        with pytest.raises(FileNotFoundError, match=r"cuda:0.*model\.pt$"):
+            LineOCREngine(config, backend="ctc", device="cuda")
+    with mock.patch.object(device_module, "_cuda_availability", return_value=(False, 0)):
+        with pytest.raises(RuntimeError, match="no CUDA device is available"):
+            LineOCREngine(config, backend="ctc", device="cuda:0")
+
+
+def test_selects_checkpoint_variant_for_resolved_device(tmp_path):
+    config = write_model(tmp_path, CTCExport())
+    (tmp_path / "model.pt").touch()
+
+    with mock.patch.object(device_module, "_cuda_availability", return_value=(False, 0)):
+        cpu_engine = LineOCREngine(config, backend="ctc", device="auto")
+    assert cpu_engine.device == torch.device("cpu")
+
+    fake_model = mock.Mock()
+    fake_model.eval.return_value = fake_model
+    with mock.patch.object(device_module, "_cuda_availability", return_value=(True, 2)), \
+         mock.patch.object(torch.jit, "load", return_value=fake_model) as jit_load:
+        cuda_engine = LineOCREngine(config, backend="ctc", device="cuda:1")
+    assert cuda_engine.device == torch.device("cuda:1")
+    jit_load.assert_called_once_with(str(tmp_path / "model.pt"), map_location=torch.device("cuda:1"))

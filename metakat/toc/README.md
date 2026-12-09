@@ -703,7 +703,7 @@ page, the engine runs YOLO + ALTO alignment via `EngineYOLOALTO` and emits a
 `DestinationEntry(title=...)` for each usable `DestinationTitle` region.
 Optional settings are `yolo_batch_size` (default `32`),
 `yolo_confidence_threshold` (`0.25`), `yolo_image_size` (`640`),
-`yolo_device` (`0`), `minimum_overlap_coverage` (`0.65`), and
+`minimum_overlap_coverage` (`0.65`), and optional `device` (defaults to MetaKat's runtime device; omit for standard portable configs)
 `label_deduplication_groups`.
 
 #### Engine: article-opening VLM (`toc_destination_engine_vlm_article_opening`)
@@ -829,7 +829,7 @@ For every selected TOC page, the engine:
 
 Optional settings are `yolo_batch_size` (default `32`),
 `yolo_confidence_threshold` (`0.25`), `yolo_image_size` (`640`),
-`yolo_device` (`0`), and `minimum_overlap_coverage` (`0.65`).
+`minimum_overlap_coverage` (`0.65`), and optional `device` (defaults to MetaKat's runtime device; omit for standard portable configs).
 
 This engine also supports `label_deduplication_groups`. Each group contains at
 least two raw YOLO model labels and a `minimum_coverage` in `(0, 1]`. For

@@ -402,7 +402,7 @@ shared `EngineYOLOALTO`:
 
 Optional shared settings are `yolo_batch_size` (default `32`),
 `yolo_confidence_threshold` (`0.25`), `yolo_image_size` (`640`),
-`yolo_device` (`0`), `minimum_overlap_coverage` (`0.65`), and
+`minimum_overlap_coverage` (`0.65`), and optional `device` (defaults to MetaKat's runtime device; omit for standard portable configs)
 `label_deduplication_groups`. Configuration values override the corresponding
 constructor defaults.
 

@@ -264,7 +264,6 @@ artifact does not contain the image or text encoder weights.
 ```json
 {
   "name": "page_type_core_engine_context",
-  "device": "cuda",
   "image_checkpoint_path": "page_type/core/dino/exported_last.pt",
   "image": {
     "batch_size": 32,
@@ -294,8 +293,10 @@ artifact does not contain the image or text encoder weights.
 }
 ```
 
-`device` defaults to CUDA when available, otherwise CPU. The example explicitly
-selects CUDA. `image.expected_sha256` is optional and verifies the image
+Execution device defaults to MetaKat's runtime device setting
+(`METAKAT_DEVICE` / `--device`, defaulting to `auto`: CUDA when available,
+otherwise CPU). An optional `device` key may be set in the stage config only
+when a tailored per-model override is needed. `image.expected_sha256` is optional and verifies the image
 checkpoint before loading it. Text batch size and token budget are independent
 of the contextual model's window batch size. There is no shared outer chunk size.
 DINO batches images directly; mmBERT consumes OCR text lazily in bounded batches.

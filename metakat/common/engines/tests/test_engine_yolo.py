@@ -5,6 +5,8 @@ from unittest import mock
 
 import pytest
 
+from metakat.common import device as device_module
+from metakat.common.device import runtime_device_scope
 
 # Priming sys.modules with a stub lets the YOLO engine import without the real
 # ultralytics package; the plain imports below then reuse the primed module.
@@ -163,3 +165,21 @@ def test_process_rejects_duplicate_output_stems(tmp_path):
     ):
         yolo.process(images, tmp_path / "labels")
     model.assert_not_called()
+
+
+def test_engine_yolo_uses_runtime_device_and_preserves_legacy_gpu_index(tmp_path):
+    model_path = tmp_path / "model.pt"
+    model_path.touch()
+
+    with mock.patch.object(engine_yolo, "YOLO", return_value=mock.Mock()):
+        with mock.patch.object(device_module, "_cuda_availability", return_value=(False, 0)):
+            with runtime_device_scope("auto"):
+                assert engine_yolo.EngineYOLO(model_path=model_path).device == "cpu"
+            with pytest.raises(RuntimeError, match="no CUDA device is available"):
+                engine_yolo.EngineYOLO(model_path=model_path, device=0)
+
+        with mock.patch.object(device_module, "_cuda_availability", return_value=(True, 2)):
+            with runtime_device_scope("cuda:1"):
+                assert engine_yolo.EngineYOLO(model_path=model_path).device == "cuda:1"
+                assert engine_yolo.EngineYOLO(model_path=model_path, device=0).device == "cuda:0"
+                assert engine_yolo.EngineYOLO(model_path=model_path, device="cpu").device == "cpu"

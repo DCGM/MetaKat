@@ -42,6 +42,7 @@ from metakat.schemas.base_objects import (
 from metakat.io_exporters.mods_exporter import export_mods
 from metakat.tools.create_interactive_pdf import DEFAULT_PAGE_HEIGHT, create_interactive_pdf
 
+from metakat.common.device import runtime_device_scope
 from metakat.common.engines.ocr import shared_ocr_scope
 
 logger = logging.getLogger(__name__)
@@ -145,6 +146,12 @@ def parse_args():
     parser.add_argument('--output-mods-overview', type=str,
                         help='Text file with every MODS record in MetaKat JSON order, for inspection')
 
+    parser.add_argument(
+        '--device',
+        type=str,
+        default=None,
+        help='Execution device for in-process engines: auto, cpu, cuda, or cuda:<index> (default: METAKAT_DEVICE or auto)',
+    )
     parser.add_argument('--logging-level', default=logging.INFO)
 
     args = parser.parse_args()
@@ -189,6 +196,7 @@ def main():
         engine_version=args.engine_version,
         ocr_engine_config=ocr_engine_config,
         ocr_engine_dir=ocr_engine_dir,
+        device=args.device,
         metakat_data=_load_json_file(args.metakat_json),
         proarc_data=_load_json_file(args.proarc_json),
         allowed_image_extensions=set(args.allowed_image_extensions),
@@ -211,6 +219,7 @@ def process_batch(
     engine_version: Optional[str] = None,
     ocr_engine_config: Mapping[str, Any] | None = None,
     ocr_engine_dir: str | Path | None = None,
+    device: Optional[str] = None,
     metakat_data: Optional[Mapping[str, Any]] = None,
     proarc_data: Optional[Mapping[str, Any]] = None,
     ordered_image_filenames: Optional[List] = None,
@@ -236,6 +245,8 @@ def process_batch(
         engine_version: Version of the engine, recorded with engine_name
         ocr_engine_config: Prepared OCR configuration shared by the enabled stages
         ocr_engine_dir: Directory containing the OCR configuration and its files
+        device: Optional runtime device override (auto, cpu, cuda, or cuda:<index>);
+            defaults to METAKAT_DEVICE or auto
         metakat_data: Decoded input MetaKat JSON object
         proarc_data: Decoded input ProARC JSON object; not supported yet, so
             dropped with a warning
@@ -287,7 +298,7 @@ def process_batch(
     if engine_name is not None:
         metakat_io.engine = MetakatEngine(name=engine_name, version=engine_version)
 
-    with shared_ocr_scope(ocr_engine_config, ocr_engine_dir):
+    with runtime_device_scope(device), shared_ocr_scope(ocr_engine_config, ocr_engine_dir):
         for category, load_bind_engine, method in _stages():
             stage = _engine_pair(pipeline_config, category)
             if stage is None:

@@ -19,6 +19,8 @@ from typing import Mapping, Optional
 
 from doc_worker.config import Config as DocWorkerConfig
 
+from metakat.common.device import DEFAULT_DEVICE_SPEC, normalize_device_spec
+
 
 class MetakatWorkerFormatter(logging.Formatter):
     """Not masked, like the worker's mail, which DocAPI sends as written: both are for
@@ -51,11 +53,15 @@ class Config(DocWorkerConfig):
         # file, beside result.zip in the job's directory, for inspection.
         self.STORE_METAKAT_PDF = self._bool("STORE_METAKAT_PDF", False)
         self.STORE_MODS_OVERVIEW = self._bool("STORE_MODS_OVERVIEW", False)
+        # Execution device for in-process engines (shared OCR, YOLO, page-type):
+        # auto, cpu, cuda, or cuda:<index>.
+        self.METAKAT_DEVICE = self._str("METAKAT_DEVICE", DEFAULT_DEVICE_SPEC)
 
     def check(self):
         super().check()
         if not self.ALLOWED_IMAGE_EXTENSIONS:
             raise ValueError("ALLOWED_IMAGE_EXTENSIONS must name at least one extension")
+        self.METAKAT_DEVICE = normalize_device_spec(self.METAKAT_DEVICE)
 
     def create_dirs(self):
         for directory in (self.JOBS_DIR or os.path.join(self.BASE_DIR, "jobs"),

@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 import torch
 
+from metakat.common.device import runtime_device_scope
 from metakat.page_type.engines.core.context.alto_stats import AltoStatsEncoder, normalize_dense
 from metakat.page_type.engines.core.context.context import PageTypeCoreEngineContext, scan_features
 from metakat.page_type.engines.core.context.labels import PAGE_TYPES, PLACEMENTS
@@ -16,6 +17,12 @@ from metakat.schemas.base_objects import PageType
 ALTO = b'''<alto><Layout><Page WIDTH="100" HEIGHT="200"><PrintSpace><TextBlock>
 <TextLine HPOS="10" VPOS="20" WIDTH="80" HEIGHT="10"><String CONTENT="Obsah" WC="0.95" HPOS="10" WIDTH="40"/>
 </TextLine></TextBlock></PrintSpace></Page></Layout></alto>'''
+
+
+@pytest.fixture(autouse=True)
+def _cpu_runtime_device():
+    with runtime_device_scope('cpu'):
+        yield
 
 
 def tiny_backbone():
@@ -110,6 +117,25 @@ def test_core_loads_artifact_and_emits_all_three_tasks_without_training_dependen
     assert result[0].startsDocument is None
     assert all(p.side is not None and p.startsDocument is not None for p in result[1:])
     assert engine.process([]) == []
+
+
+def test_core_uses_runtime_device_and_allows_explicit_config_override(tmp_path):
+    from metakat.common import device as device_module
+
+    path, _ = artifact(tmp_path)
+    base = {'name': 'page_type_core_engine_context', 'checkpoint_path': str(path),
+            'image_checkpoint_path': 'dino.pt', 'text_model_dir': 'mmbert'}
+    with patch('metakat.page_type.engines.core.context.context.DinoEncoder', return_value=SimpleNamespace(dim=4)) as dino, \
+         patch('metakat.page_type.engines.core.context.context.MmbertEncoder', return_value=SimpleNamespace(dim=3)), \
+         runtime_device_scope('cpu'):
+        engine = PageTypeCoreEngineContext(base)
+    assert engine.device == torch.device('cpu')
+    dino.assert_called_once_with('dino.pt', torch.device('cpu'))
+
+    with patch.object(device_module, '_cuda_availability', return_value=(False, 0)), \
+         runtime_device_scope('cpu'):
+        with pytest.raises(RuntimeError, match='no CUDA device is available'):
+            PageTypeCoreEngineContext({**base, 'device': 'cuda'})
 
 
 def test_feature_schema_mismatch_fails_before_feature_models_load(tmp_path):

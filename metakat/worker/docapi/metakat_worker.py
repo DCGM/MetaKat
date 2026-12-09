@@ -23,6 +23,7 @@ import doc_api
 import metakat
 
 from metakat.process_batch import process_batch
+from metakat.common.device import DEFAULT_DEVICE_SPEC, normalize_device_spec
 from metakat.common.engines.ocr import validate_ocr_config
 from metakat.engine_config import load_prepared_engine_config, prepare_engine_config, require_config_mapping
 from metakat.toc.engines.core.toc_extraction.openrouter_guard import paid_toc_run
@@ -45,14 +46,17 @@ class MetakatWorker(DocWorkerWrapper):
     allowed_image_extensions = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff"})
     store_metakat_pdf = False
     store_mods_overview = False
+    metakat_device = DEFAULT_DEVICE_SPEC
 
     def __init__(self, *args, allowed_image_extensions=None, store_metakat_pdf: bool = False,
-                 store_mods_overview: bool = False, **kwargs):
+                 store_mods_overview: bool = False, metakat_device: str = DEFAULT_DEVICE_SPEC,
+                 **kwargs):
         super().__init__(*args, **kwargs)
         if allowed_image_extensions is not None:
             self.allowed_image_extensions = frozenset(allowed_image_extensions)
         self.store_metakat_pdf = store_metakat_pdf
         self.store_mods_overview = store_mods_overview
+        self.metakat_device = normalize_device_spec(metakat_device)
 
     def start(self) -> None:
         self._sync_shared_ocr()
@@ -99,7 +103,12 @@ class MetakatWorker(DocWorkerWrapper):
                     unpacked / SHARED_OCR_CONFIG_FILENAME,
                     require_within_base=True,
                 )
-                validate_ocr_config(staged_config, staged_dir, require_within_base=True)
+                validate_ocr_config(
+                    staged_config,
+                    staged_dir,
+                    device=self.metakat_device,
+                    require_within_base=True,
+                )
                 try:
                     unpacked.rename(engine_dir)
                 except OSError:
@@ -224,6 +233,7 @@ class MetakatWorker(DocWorkerWrapper):
                         engine_version=job.engine_version,
                         ocr_engine_config=ocr_engine_config,
                         ocr_engine_dir=ocr_engine_dir,
+                        device=self.metakat_device,
                         metakat_data=metadata["metakat_json"],
                         proarc_data=metadata["proarc_json"],
                         ordered_image_filenames=ordered_image_filenames,
@@ -442,6 +452,11 @@ def main():
         metavar="EXT[,EXT...]",
         help="Comma-separated image extensions a job may contain"
     )
+    parser.add_argument(
+        "--device",
+        help="Execution device for in-process engines: auto, cpu, cuda, or cuda:<index> "
+             "(default: METAKAT_DEVICE, or auto)"
+    )
 
     
     # Logging configuration
@@ -478,6 +493,7 @@ def main():
         ("store_metakat_pdf", "STORE_METAKAT_PDF"),
         ("store_mods_overview", "STORE_MODS_OVERVIEW"),
         ("allowed_image_extensions", "ALLOWED_IMAGE_EXTENSIONS"),
+        ("device", "METAKAT_DEVICE"),
         ("log_level", "LOGGING_CONSOLE_LEVEL"),
         ("log_file_level", "LOGGING_FILE_LEVEL"),
         ("logging_dir", "LOGGING_DIR"),
@@ -526,6 +542,7 @@ def main():
     logger.info(f"Job history: {config.JOB_HISTORY_PATH or 'off'}")
     logger.info(f"Store MetaKat PDF: {config.STORE_METAKAT_PDF}")
     logger.info(f"Store MODS overview: {config.STORE_MODS_OVERVIEW}")
+    logger.info(f"Device: {config.METAKAT_DEVICE}")
     if config.MAIL_SERVER:
         logger.info(f"Mail: {config.MAIL_SENDER_MAIL} via {config.MAIL_SERVER}:{config.MAIL_PORT} "
                     f"({config.MAIL_SECURITY}), receivers: {', '.join(config.MAIL_RECEIVER_MAILS)}")

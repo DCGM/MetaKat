@@ -43,6 +43,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from metakat.common.device import resolve_device
 from metakat.engine_config import require_config_mapping
 
 if TYPE_CHECKING:
@@ -65,7 +66,7 @@ class LineOCREngine:
         model_config_path: str | Path,
         *,
         backend: Literal["ctc", "transformer"],
-        device: str | torch.device = "cpu",
+        device: str | torch.device | None = None,
         batch_size: int = 8,
     ):
         import torch
@@ -75,9 +76,8 @@ class LineOCREngine:
         if type(batch_size) is not int or batch_size < 1:
             raise ValueError("OCR batch_size must be a positive integer")
         self.backend = backend
-        self.device = torch.device(device)
-        if self.device.type not in ("cpu", "cuda"):
-            raise ValueError("PERO OCR checkpoints support cpu and cuda devices")
+        resolved_device = resolve_device(device)
+        self.device = torch.device(resolved_device)
         self.batch_size = batch_size
 
         config_path = Path(model_config_path)
@@ -236,9 +236,17 @@ class LineOCREngine:
 
 
 def validate_ocr_config(
-    config: Mapping[str, Any], directory: str | Path, *, require_within_base: bool = False,
+    config: Mapping[str, Any],
+    directory: str | Path,
+    *,
+    device: str | Any | None = None,
+    require_within_base: bool = False,
 ) -> dict[str, Any]:
-    """Validate the prepared configuration and return arguments for LineOCREngine."""
+    """Validate the prepared configuration and return arguments for LineOCREngine.
+
+    Runtime device selection belongs to the MetaKat process rather than the
+    shared OCR archive.
+    """
     directory = Path(directory).resolve()
     config = require_config_mapping(config, f"Shared OCR configuration in {directory}")
     engine_root = directory if require_within_base else None
@@ -250,17 +258,16 @@ def validate_ocr_config(
     backend = config.get("backend")
     if backend not in ("ctc", "transformer"):
         raise ValueError("Shared OCR backend must be ctc or transformer")
-    device = config.get("device", "cpu")
-    if not isinstance(device, str) or not (
-        device in ("cpu", "cuda") or device.startswith("cuda:") and device[5:].isdigit()
-    ):
-        raise ValueError("Shared OCR device must be cpu, cuda or cuda:<index>")
+    configured_device = config.get("device")
+    resolved_device = resolve_device(
+        configured_device if configured_device is not None else device
+    )
     batch_size = _positive_int(config.get("batch_size", 8), "batch_size")
-    _checkpoint_path(model_config, _read_model_config(model_config), device, engine_root)
+    _checkpoint_path(model_config, _read_model_config(model_config), resolved_device, engine_root)
     return {
         "model_config_path": model_config,
         "backend": backend,
-        "device": device,
+        "device": resolved_device,
         "batch_size": batch_size,
     }
 
@@ -269,12 +276,17 @@ _shared_ocr_config: ContextVar[dict[str, Any] | None] = ContextVar("shared_ocr_c
 
 
 @contextmanager
-def shared_ocr_scope(config: Mapping[str, Any] | None, directory: str | Path | None):
+def shared_ocr_scope(
+    config: Mapping[str, Any] | None,
+    directory: str | Path | None,
+    *,
+    device: str | Any | None = None,
+):
     options = None
     if config is not None:
         if directory is None:
             raise ValueError("The OCR engine directory is required with an OCR configuration")
-        options = validate_ocr_config(config, directory)
+        options = validate_ocr_config(config, directory, device=device)
     token = _shared_ocr_config.set(options)
     try:
         yield

@@ -12,6 +12,51 @@ These models are independent from similarly shaped objects in lower-level
 libraries. Engines explicitly copy library geometry into MetaKat models when
 data crosses that boundary.
 
+## Runtime device selection
+
+`metakat.common.device` centralizes execution-device selection for all
+in-process MetaKat engines so engine archives stay portable across CPU-only and
+multi-GPU hosts.
+
+| Engine group | Runtime control | Optional per-engine config key |
+| --- | --- | --- |
+| **Shared OCR** (`LineOCREngine`) | `METAKAT_DEVICE` / `--device` (default `auto`) | `device` (omit in portable archives) |
+| **YOLO** (page-number, biblio, TOC) | `METAKAT_DEVICE` / `--device` (default `auto`) | `device` (legacy `yolo_device` also accepted; omit in portable archives) |
+| **Page-type** (`context`, `vit`) | `METAKAT_DEVICE` / `--device` (default `auto`) | `device` (omit in portable archives) |
+| **Local vLLM** (including fine-tuned VLMs) | `VLLM_CUDA_VISIBLE_DEVICES` (or inherited `CUDA_VISIBLE_DEVICES`) | *(none — configured only via host environment)* |
+
+Supported values for `METAKAT_DEVICE`, `--device`, and optional `device`
+overrides are:
+
+- `auto` (default): uses the first visible CUDA GPU (`cuda:0`) when CUDA is
+  available to the process, and falls back to `cpu` otherwise.
+- `cpu`: forces CPU execution.
+- `cuda`: requires at least one visible CUDA GPU and selects `cuda:0`.
+- `cuda:<index>`: requires a visible CUDA GPU at zero-based `<index>`
+  (indexed within the devices exposed by `CUDA_VISIBLE_DEVICES` or container
+  `GPU_ID`).
+
+An explicit `cuda` or `cuda:<index>` request fails with a clear `RuntimeError`
+when CUDA is unavailable or `<index>` is out of range for the process.
+
+Precedence for in-process engines (highest to lowest):
+
+1. Explicit per-engine override (Python caller argument, or an optional
+   `device` key in an engine config for a tailored per-model setup; legacy
+   `yolo_device` is also accepted by YOLO configs). Standard engine archives
+   omit `device` so the MetaKat process controls all in-process models
+   uniformly.
+2. Active `runtime_device_scope(...)`, set by `process_batch --device ...` (or
+   `process_batch(..., device=...)`) and `metakat_worker --device ...`.
+3. `METAKAT_DEVICE` environment variable.
+4. Default `auto`.
+
+Local vLLM engines (including fine-tuned VLM models configured via
+`vlm.vllm_server`) run in a separate `vllm serve` subprocess and never specify a
+device in their engine configs. Their GPU assignment is controlled exclusively
+by `VLLM_CUDA_VISIBLE_DEVICES` (or inherited `CUDA_VISIBLE_DEVICES` when unset;
+see [common/vlm/README.md](vlm/README.md#local-models)).
+
 ## Line OCR
 
 `metakat.common.engines.ocr.LineOCREngine` reads pre-cropped lines using
@@ -24,7 +69,7 @@ and CUDA uses the checkpoint named in the JSON.
 ```python
 from metakat.common.engines.ocr import LineOCREngine
 
-ocr = LineOCREngine("models/ocr_engine.json", backend="ctc", device="cpu")
+ocr = LineOCREngine("models/ocr_engine.json", backend="ctc", device="auto")
 texts = ocr.recognize_lines(crops)
 ```
 
@@ -50,12 +95,21 @@ The ZIP root contains a `config.json` such as:
 {
   "backend": "transformer",
   "model_config_path": "model/ocr_engine.json",
-  "device": "cuda:0",
   "batch_size": 8
 }
 ```
 
-Include the PERO model JSON and its checkpoint at the indicated paths.
+Include the PERO model JSON and the checkpoint files for the target devices at
+the indicated paths (the configured checkpoint name for CUDA, and `<name>.cpu`
+for CPU). Shipping both variants allows one archive to run on both CUDA and
+CPU-only hosts.
+
+By default, `config.json` omits `device` so the runtime device is chosen by the
+MetaKat process (`METAKAT_DEVICE` or `--device`). An optional `device` key
+(`auto`, `cpu`, `cuda`, or `cuda:<index>`) may be supplied only for tailored
+per-engine overrides (for example via `--ocr-engine-config-set device cpu`). If
+the checkpoint variant for the resolved device is missing, loading fails with an
+error naming both the selected device and the expected file path.
 
 MetaKat stages can call
 `metakat.common.engines.ocr.load_ocr()` to load a recognizer

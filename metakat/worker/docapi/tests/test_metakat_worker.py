@@ -72,6 +72,7 @@ def test_shared_ocr_downloads_and_refreshes_private_archive(worker, workspace):
             }))
             archive.writestr("model/ocr_engine.json", json.dumps({"checkpoint": "weights.pt"}))
             if worker.adapter.get_engine_files_stream.call_count != 2:
+                archive.writestr("model/weights.pt", engine.files_updated.isoformat())
                 archive.writestr("model/weights.pt.cpu", engine.files_updated.isoformat())
         return types.SimpleNamespace(is_success=True)
 
@@ -107,11 +108,19 @@ def test_store_metakat_pdf_defaults_false_and_reads_environment():
 
 def test_metakat_settings_reach_the_worker(tmp_path):
     environment = {**KEY, "BASE_DIR": str(tmp_path), "ALLOWED_IMAGE_EXTENSIONS": ".png, .tif",
-                   "STORE_METAKAT_PDF": "true", "STORE_MODS_OVERVIEW": "true"}
+                   "STORE_METAKAT_PDF": "true", "STORE_MODS_OVERVIEW": "true",
+                   "METAKAT_DEVICE": "cuda:1"}
     with mock.patch.dict("os.environ", environment, clear=True):
         worker = MetakatWorker.from_config(Config())
     assert worker.allowed_image_extensions == {".png", ".tif"}
     assert worker.store_metakat_pdf and worker.store_mods_overview
+    assert worker.metakat_device == "cuda:1"
+
+
+def test_invalid_metakat_device_is_rejected_by_config():
+    with mock.patch.dict("os.environ", {**KEY, "METAKAT_DEVICE": "gpu"}, clear=True):
+        with pytest.raises(ValueError, match="Invalid device"):
+            Config()
 
 
 def test_mailing_is_off_without_a_server(tmp_path):

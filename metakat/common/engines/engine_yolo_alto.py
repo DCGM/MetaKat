@@ -28,7 +28,7 @@ class EngineYOLOALTO:
                  yolo_confidence_threshold=0.25,
                  yolo_image_size=640,
                  minimum_overlap_coverage=0.65,
-                 yolo_device=0,
+                 yolo_device=None,
                  label_deduplication_groups=None):
         self.config = require_config_mapping(config, "YOLO + ALTO config")
 
@@ -42,7 +42,13 @@ class EngineYOLOALTO:
         if 'yolo_image_size' in self.config:
             self.yolo_image_size = self.config['yolo_image_size']
         self.yolo_device = yolo_device
-        if 'yolo_device' in self.config:
+        has_device = 'device' in self.config and self.config['device'] is not None
+        has_legacy_device = 'yolo_device' in self.config and self.config['yolo_device'] is not None
+        if has_device and has_legacy_device:
+            raise ValueError("YOLO + ALTO config must not set both 'device' and legacy 'yolo_device'")
+        if has_device:
+            self.yolo_device = self.config['device']
+        elif has_legacy_device:
             self.yolo_device = self.config['yolo_device']
         self.minimum_overlap_coverage = self.config.get(
             'minimum_overlap_coverage',

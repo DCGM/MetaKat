@@ -5,10 +5,12 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import ultralytics
 from ultralytics import YOLO
+
+from metakat.common.device import resolve_device
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +69,7 @@ class EngineYOLO:
         batch_size: int = 32,
         confidence_threshold: float = 0.25,
         image_size: int = 640,
-        device: Union[int, str] = 0,
+        device: Optional[Union[int, str]] = None,
     ):
         model_path = Path(model_path)
         if not model_path.is_file():
@@ -83,7 +85,7 @@ class EngineYOLO:
         self.batch_size = batch_size
         self.confidence_threshold = confidence_threshold
         self.image_size = image_size
-        self.device = device
+        self.device = resolve_device(device, allow_index=True)
         self.model = YOLO(str(model_path))
 
         logger.info(
@@ -351,7 +353,11 @@ def parse_args():
         type=float,
         default=0.25,
     )
-    parser.add_argument("--device", default="0")
+    parser.add_argument(
+        "--device",
+        default=None,
+        help="Execution device: auto, cpu, cuda, cuda:<index>, or GPU index (default: METAKAT_DEVICE or auto)",
+    )
     parser.add_argument(
         "--logging-level",
         type=_parse_logging_level,

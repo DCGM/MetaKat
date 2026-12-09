@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from metakat.common.device import resolve_device
 from metakat.engine_config import load_config_file, resolve_config_paths
 from metakat.page_type.engines.core.page_type_core_engine import (
     PageTypeCoreEngine, PageTypeInput, PageTypePrediction,
@@ -65,7 +66,7 @@ def scan_features(model, features, config, device='cpu'):
 class PageTypeCoreEngineContext(PageTypeCoreEngine):
     def __init__(self, config):
         super().__init__(config)
-        self.device = torch.device(self.config.get('device', 'cuda' if torch.cuda.is_available() else 'cpu'))
+        self.device = torch.device(resolve_device(self.config.get('device')))
         # Deployment artifacts contain tensors and primitive metadata only, never optimizer/RNG pickle.
         state = torch.load(self.config['checkpoint_path'], map_location='cpu', weights_only=True)
         if (state.get('format') != 'metakat_context_v5'

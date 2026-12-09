@@ -338,6 +338,10 @@ Use `--ocr-engine-config-override` to merge a YAML or JSON override and
 `--ocr-engine-config-set PATH VALUE` for individual assignments, such as
 `--ocr-engine-config-set batch_size 4`.
 
+Use `--device` (or the `METAKAT_DEVICE` environment variable) to choose the
+execution device for in-process engines (`auto`, `cpu`, `cuda`, or
+`cuda:<index>`; see [runtime device selection](common/README.md#runtime-device-selection)).
+
 For both assignment flags, use colons between mapping keys. Values are parsed
 as JSON when possible and kept as strings otherwise.
 
@@ -637,6 +641,7 @@ only half set up, stops the worker with an error.
 | `CLEANUP_JOB_DIR` | `--cleanup-job-dir` | `false` | delete the job directory once uploaded |
 | `CLEANUP_OLD_ENGINES` | `--cleanup-old-engines` | `false` | delete superseded engine versions |
 | `ALLOWED_IMAGE_EXTENSIONS` | `--allowed-image-extensions` | `.jpg,.jpeg,.png,.tif,.tiff` | comma-separated |
+| `METAKAT_DEVICE` | `--device` | `auto` | execution device (`auto`, `cpu`, `cuda`, `cuda:<index>`) |
 | `LOGGING_CONSOLE_LEVEL` | `--log-level` | `INFO` | console verbosity |
 | `LOGGING_FILE_LEVEL` | `--log-file-level` | `INFO` | `worker.log` verbosity |
 

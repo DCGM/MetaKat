@@ -9,6 +9,7 @@ import torch
 import torch.nn.functional as F
 from transformers import ViTImageProcessor, ViTForImageClassification
 
+from metakat.common.device import resolve_device
 from metakat.page_type.engines.core.page_type_core_engine import (
     PageTypeCoreEngine, PageTypeInput, PageTypePrediction,
 )
@@ -21,7 +22,7 @@ logger = logging.getLogger(__name__)
 class PageTypeCoreEngineViT(PageTypeCoreEngine):
     def __init__(self, config: Mapping[str, Any]):
         super().__init__(config)
-        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        self.device = torch.device(resolve_device(self.config.get("device")))
         model_dir = self.config.get("model_dir")
         if not isinstance(model_dir, str) or not model_dir:
             raise ValueError("Page-type ViT config requires a non-empty model_dir")

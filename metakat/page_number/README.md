@@ -318,7 +318,7 @@ For every input page, the shared `EngineYOLOALTO`:
 
 Optional shared settings are `yolo_batch_size` (default `32`),
 `yolo_confidence_threshold` (`0.25`), `yolo_image_size` (`640`),
-`yolo_device` (`0`), and `minimum_overlap_coverage` (`0.65`). The YOLO batch
+`minimum_overlap_coverage` (`0.65`), and optional `device` (defaults to MetaKat's runtime device; omit for standard portable configs). The YOLO batch
 size and image size must be positive, and its confidence threshold must be in
 `[0, 1]`. Configuration values override the corresponding constructor
 defaults.
