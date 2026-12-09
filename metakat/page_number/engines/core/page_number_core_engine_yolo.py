@@ -12,7 +12,11 @@ from metakat.common.engines.engine_yolo_alto import EngineYOLOALTO
 from metakat.common.engines.ocr import load_ocr
 from metakat.common.models import AltoRefs, BoundingBox, PageDimensions
 from metakat.page_number.engines.core.ndk_pagination import NdkPageContext
-from metakat.page_number.engines.core.alto_recovery import AltoPageNumberRecovery
+from metakat.page_number.engines.core.alto_recovery import (
+    AltoPageNumberRecovery,
+    mean_word_confidence,
+    read_alto_word_confidences,
+)
 from metakat.page_number.engines.core.postprocessing import (
     PageNumberPostprocessor,
     PageNumberPostprocessConfig,
@@ -146,7 +150,7 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
                 )
             dimensions = PageDimensions(page.alto_width, page.alto_height)
 
-            candidates = self._read_candidates(page, image_path)
+            candidates = self._read_candidates(page, image_path, alto_path)
             selected = self.page_number_resolver.resolve(
                 candidates,
                 page_width=page.alto_width,
@@ -176,19 +180,32 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
         )
         return result
 
+    MIN_ALTO_WORD_CONFIDENCE = 0.3
+
     def _read_candidates(
-        self, page: AlignmentPage, image_path: str
+        self, page: AlignmentPage, image_path: str, alto_path: str | None = None
     ) -> tuple[PhysicalPageNumberEvidence, ...]:
         label = self.labels[PageNumberType.PAGE_NUMBER]
         regions = [region for region in page.regions if region.label_for_export == label]
         if self.ocr is None:
-            return tuple(
-                evidence
-                for region in regions
-                if (evidence := self.page_number_parser.parse_region(
+            wc_map = read_alto_word_confidences(alto_path) if alto_path else {}
+            results = []
+            for region in regions:
+                word_conf = mean_word_confidence(region.words or (), wc_map)
+                if word_conf is not None and word_conf < self.MIN_ALTO_WORD_CONFIDENCE:
+                    logger.debug(
+                        "Skipping low-WC page-number candidate on %s: text=%r wc=%.2f",
+                        page.page_key,
+                        region.alto_text,
+                        word_conf,
+                    )
+                    continue
+                evidence = self.page_number_parser.parse_region(
                     page_key=page.page_key, region=region
-                )) is not None
-            )
+                )
+                if evidence is not None:
+                    results.append(evidence)
+            return tuple(results)
         regions = [
             region for region in regions
             if region.input_geometry is not None

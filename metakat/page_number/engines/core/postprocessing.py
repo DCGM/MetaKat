@@ -492,6 +492,7 @@ class PageNumberPostprocessor:
             raise ValueError("Page-number postprocessing requires unique page keys")
         distribution = _PositionDistribution(pages, self.config)
         pools = []
+        detected_sets = []
         selected = []
         for i, page in enumerate(pages):
             candidates = [e for e in page.candidates if _valid(e, page)]
@@ -501,6 +502,8 @@ class PageNumberPostprocessor:
                 and page.selected not in candidates
             ):
                 candidates.append(page.selected)
+            detected = frozenset(candidates)
+            detected_sets.append(detected)
             if not self.config.enabled:
                 pools.append(candidates)
                 selected.append(page.selected)
@@ -515,7 +518,11 @@ class PageNumberPostprocessor:
                     if _valid(e, page) and e not in candidates
                 )
             pools.append(candidates)
-            selected.append(self._choose(candidates, page.selected, distribution, i))
+            selected.append(
+                self._choose(
+                    candidates, page.selected, distribution, i, preferred=detected
+                )
+            )
 
         # Use an immutable snapshot. A correction never becomes an anchor for
         # another correction, preventing cascades through weak pages.
@@ -526,6 +533,7 @@ class PageNumberPostprocessor:
             if not self.config.enabled:
                 results[page.page_key] = evidence
                 continue
+            detected = detected_sets[i]
             expected = self._expected(i, anchors, distribution)
             if expected is not None:
                 system, value = expected
@@ -535,7 +543,9 @@ class PageNumberPostprocessor:
                     if e.numeral_system == system and e.value == value
                     if (support := distribution.support(e, i)) is None or support >= 0.6
                 ]
-                supported = self._choose(matching, None, distribution, i)
+                supported = self._choose(
+                    matching, None, distribution, i, preferred=detected
+                )
                 if supported is not None:
                     evidence = supported
             if evidence is None:
@@ -548,13 +558,25 @@ class PageNumberPostprocessor:
                 i, evidence, anchors, distribution
             )
             confidence = 0.5 if position is None else 0.25 + 0.73 * position
-            action = "detected" if evidence in page.candidates else "recovered"
+            action = "detected" if evidence in detected else "recovered"
             agreement = (
                 expected == (evidence.numeral_system, evidence.value)
                 if expected is not None
                 else None
             )
-            if expected is not None and not agreement:
+            if action == "recovered" and (
+                agreement is False
+                or (
+                    expected is None
+                    and sequence_support is not None
+                    and sequence_support < 0.25
+                )
+            ):
+                # Never fabricate a page number from ALTO recovery when the
+                # detector saw nothing and neighboring pages contradict it.
+                evidence = None
+                action = "dropped"
+            elif expected is not None and not agreement:
                 if (
                     position is not None
                     and position >= 0.6
@@ -578,7 +600,7 @@ class PageNumberPostprocessor:
                 # cannot be a progressing folio. Retain it for review without
                 # assigning the certainty of an attested number sequence.
                 confidence = min(0.35, confidence)
-            if position is not None and position < self.config.drop_threshold:
+            if evidence is not None and position is not None and position < self.config.drop_threshold:
                 evidence = None
                 action = "dropped"
             results[page.page_key] = (
@@ -611,13 +633,19 @@ class PageNumberPostprocessor:
         initial: PhysicalPageNumberEvidence | None,
         distribution: _PositionDistribution,
         index: int,
+        *,
+        preferred: frozenset[PhysicalPageNumberEvidence] = frozenset(),
     ) -> PhysicalPageNumberEvidence | None:
         if not candidates:
             return None
 
-        def rank(e: PhysicalPageNumberEvidence) -> tuple[float, bool]:
+        def rank(e: PhysicalPageNumberEvidence) -> tuple[bool, float, bool]:
             support = distribution.support(e, index)
-            return (support if support is not None else 0.5, e == initial)
+            score = support if support is not None else 0.5
+            # Prefer a valid detector candidate over an ALTO-recovered candidate
+            # so recovery does not overwrite clean YOLO bounding boxes.
+            is_valid_detected = e in preferred and score >= self.config.drop_threshold
+            return (is_valid_detected, score, e == initial)
 
         return max(candidates, key=rank)
 

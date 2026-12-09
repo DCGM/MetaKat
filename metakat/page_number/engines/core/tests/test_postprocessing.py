@@ -85,6 +85,32 @@ def test_outlier_dropped_and_typical_alternative_replaces_it():
     assert result.page_numbers["p5"].confidence >= 0.98
 
 
+def test_recovery_does_not_overwrite_valid_detector_bbox():
+    pages = [page(i, i + 10) for i in range(9)]
+    # Slightly closer to the median corner, but came from ALTO recovery (not detector).
+    alto_box = BoundingBox(481, 950, 10, 20)
+    recovered = DecoratedPageNumberParser.create(
+        page_key="p4", text="14", confidence=0.0, bbox=alto_box
+    )
+    result = run(
+        pages, recover=lambda p, windows: [recovered] if p.page_key == "p4" else []
+    )
+    assert result.decisions["p4"].action == "detected"
+    assert result.page_numbers["p4"].bbox == pages[4].selected.bbox
+
+
+def test_uncorroborated_recovery_contradicting_sequence_is_dropped():
+    pages = [page(i, None if i < 2 else i + 10) for i in range(10)]
+    bogus = DecoratedPageNumberParser.create(
+        page_key="p0", text="5", confidence=0.0, bbox=BoundingBox(480, 950, 20, 20)
+    )
+    result = run(
+        pages, recover=lambda p, windows: [bogus] if p.page_key == "p0" else []
+    )
+    assert result.page_numbers["p0"] is None
+    assert result.decisions["p0"].action == "dropped"
+
+
 def test_obvious_sequence_error_corrected_without_altering_source_text():
     pages = [page(i, i + 10) for i in range(9)]
     pages[4] = page(4, 99)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Mapping
+from xml.etree import ElementTree as ET
 
 from metakat.common.models import AltoRefs, BoundingBox
 from metakat.page_number.engines.core.models import PhysicalPageNumberEvidence
@@ -13,17 +14,76 @@ from metakat.page_number.engines.core.page_number_parsers import (
 )
 from metakat.page_number.engines.core.postprocessing import PageNumberPostprocessInput
 
+# PERO OCR reads paper texture, cloth covers, and bleed-through as low-confidence
+# single-character lines (WC mostly < 0.3). Rejecting spans below this threshold
+# prevents ALTO recovery from turning background noise into page numbers.
+DEFAULT_MIN_WORD_CONFIDENCE = 0.5
+
+
+def read_alto_word_confidences(alto_path: str) -> dict[tuple[str | None, str | None, str], list[float]]:
+    """Map `(line_id, word_id, text)` to ALTO `WC` values present in `alto_path`."""
+    try:
+        root = ET.parse(alto_path).getroot()
+    except (OSError, ET.ParseError):
+        return {}
+    confidences: dict[tuple[str | None, str | None, str], list[float]] = defaultdict(list)
+    for line in root.iter():
+        if not line.tag.endswith("TextLine"):
+            continue
+        line_id = line.get("ID")
+        for element in line:
+            if not element.tag.endswith("String"):
+                continue
+            raw_wc = element.get("WC")
+            if raw_wc is None:
+                continue
+            try:
+                wc = float(raw_wc)
+            except ValueError:
+                continue
+            text = element.get("CONTENT") or ""
+            word_id = element.get("ID")
+            confidences[(line_id, word_id, text)].append(wc)
+            if word_id is not None:
+                confidences[(line_id, None, text)].append(wc)
+    return confidences
+
+
+def mean_word_confidence(
+    words,
+    wc_map: Mapping[tuple[str | None, str | None, str], list[float]],
+) -> float | None:
+    """Mean ALTO `WC` across `words`, or `None` when the ALTO provides no `WC`."""
+    if not wc_map or not words:
+        return None
+    values: list[float] = []
+    for word in words:
+        matches = wc_map.get((word.alto_line_id, word.alto_word_id, word.text))
+        if not matches and word.alto_word_id is not None:
+            matches = wc_map.get((word.alto_line_id, None, word.text))
+        if matches:
+            values.append(matches[0])
+    return (sum(values) / len(values)) if values else None
+
 
 class AltoPageNumberRecovery:
-    def __init__(self, paths: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        paths: Mapping[str, str],
+        *,
+        min_word_confidence: float = DEFAULT_MIN_WORD_CONFIDENCE,
+    ) -> None:
         self.paths = paths
+        self.min_word_confidence = min_word_confidence
 
     def __call__(
         self, page: PageNumberPostprocessInput, windows: tuple[BoundingBox, ...]
     ) -> list[PhysicalPageNumberEvidence]:
         from text_geometry_aligner import ALTOReader
 
-        alto = ALTOReader().read(self.paths[page.page_key])
+        alto_path = self.paths[page.page_key]
+        alto = ALTOReader().read(alto_path)
+        wc_map = read_alto_word_confidences(alto_path)
         lines = defaultdict(list)
         for word in alto.words:
             key = (
@@ -66,6 +126,9 @@ class AltoPageNumberRecovery:
             if not any(
                 box.x <= x <= box.x_max and box.y <= y <= box.y_max for box in windows
             ):
+                continue
+            word_conf = mean_word_confidence(words, wc_map)
+            if word_conf is not None and word_conf < self.min_word_confidence:
                 continue
             evidence = DecoratedPageNumberParser.create(
                 page_key=page.page_key,
