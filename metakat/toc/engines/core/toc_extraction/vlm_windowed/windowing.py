@@ -6,7 +6,6 @@ markers, rolling context, and prompt contract used during training.
 from __future__ import annotations
 
 import json
-import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -14,10 +13,19 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Mapping, Sequence
 
-PATCH = 32
+from metakat.common.vlm.image_preprocessing import (
+    DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS,
+    DEFAULT_LINE_HEIGHT_MIN_WIDTH,
+    DEFAULT_LINE_HEIGHT_PX,
+    DEFAULT_VISUAL_PATCH_SIZE,
+    image_tokens,
+    line_height_target_size,
+)
+
+PATCH = DEFAULT_VISUAL_PATCH_SIZE
 DEFAULT_MAX_LINES = 32
-DEFAULT_MIN_WIDTH = 512
-DEFAULT_MAX_IMAGE_TOKENS = 2500
+DEFAULT_MIN_WIDTH = DEFAULT_LINE_HEIGHT_MIN_WIDTH
+DEFAULT_MAX_IMAGE_TOKENS = DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS
 
 GUTTER_WIDTH = 12
 SEAM_TILE_SIZE = 12
@@ -257,10 +265,6 @@ def window_plan(
     return windows
 
 
-def image_tokens(width: float, height: float) -> int:
-    return max(1, round(width / PATCH)) * max(1, round(height / PATCH))
-
-
 def line24_target_size(
     size: tuple[float, float],
     body: float | None,
@@ -269,14 +273,15 @@ def line24_target_size(
     max_image_tokens: int = DEFAULT_MAX_IMAGE_TOKENS,
 ) -> tuple[int, int]:
     """Compute the line24 target (width, height) matching Qwen3.5 TOC training."""
-    w, h = size
-    scale = min(1.0, 24.0 / body) if body and body > 0 else 1.0
-    if w * scale < min_width and w > 0:
-        scale = min_width / w
-    tokens = image_tokens(w * scale, h * scale)
-    if tokens > max_image_tokens:
-        scale *= math.sqrt(max_image_tokens / tokens)
-    return max(1, round(w * scale)), max(1, round(h * scale))
+    return line_height_target_size(
+        size,
+        body,
+        target_line_px=DEFAULT_LINE_HEIGHT_PX,
+        min_width=min_width,
+        max_image_tokens=max_image_tokens,
+        patch_size=PATCH,
+        allow_upscale_min_width=True,
+    )
 
 
 def compact(data: Any) -> str:

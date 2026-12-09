@@ -2,7 +2,6 @@
 import base64
 import io
 import logging
-import math
 from dataclasses import replace
 from xml.etree import ElementTree
 
@@ -17,6 +16,11 @@ from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import _text_ali
 from metakat.toc.engines.core.toc_destination.models import TocDestinationResult
 from metakat.common.models import AgentRole, AltoRefs, BoundingBox, DetectionEvidence
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
+from metakat.common.vlm.image_preprocessing import (
+    DEFAULT_LINE_HEIGHT_PX,
+    line_height_target_size,
+    weighted_median_line_height,
+)
 from metakat.common.vlm.local_server import LocalModelConfig, serve
 from metakat.common.vlm.report import VLMImageSize
 from metakat.schemas.base_objects import ArticleGenre, ClassifiedValue, NameType
@@ -54,12 +58,7 @@ def read_ocr(alto_path):
         height = float(line.get("HEIGHT") or 0)
         if chars >= 3 and height > 0:
             heights.append((height, chars))
-    half = sum(chars for _, chars in heights) / 2
-    for height, chars in sorted(heights):
-        half -= chars
-        if half <= 0:
-            return "\n".join(lines), height
-    return "\n".join(lines), None
+    return "\n".join(lines), weighted_median_line_height(heights)
 
 
 def line24_image(page, body_height):
@@ -69,11 +68,12 @@ def line24_image(page, body_height):
         width, height = image.size
         if body_height and page.alto_dimensions is not None:
             body_height *= height / page.alto_dimensions.height
-        scale = min(1.0, max(512 / width, 24 / body_height)) if body_height else 1.0
-        tokens = max(1, round(width * scale / 32)) * max(1, round(height * scale / 32))
-        if tokens > 2500:
-            scale *= math.sqrt(2500 / tokens)
-        size = max(1, round(width * scale)), max(1, round(height * scale))
+        size = line_height_target_size(
+            (width, height),
+            body_height,
+            target_line_px=DEFAULT_LINE_HEIGHT_PX,
+            allow_upscale_min_width=False,
+        )
         buffer = io.BytesIO()
         image.convert("RGB").resize(size, Image.Resampling.LANCZOS).save(buffer, format="JPEG", quality=95)
     data = base64.b64encode(buffer.getvalue()).decode("ascii")

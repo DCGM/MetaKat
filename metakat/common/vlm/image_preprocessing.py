@@ -1,26 +1,46 @@
 """How large an image is sent to a vision-language model.
 
-Every VLM engine sends its page images through `scaled_size()`, set by the
-`image_preprocessing` section of its `vlm` config:
+This module holds both VLM image-sizing modes used across MetaKat:
 
-- `max_pixels` - width x height at most; always applies. Leaving it out keeps
-  the default, and it cannot be switched off: sending more takes stating a
-  larger number. The default keeps huge archive scans from reaching the model
-  as they are, while a newspaper page keeps its smallest text readable;
-- `max_w`, `max_h` - width and height at most, optional;
-- `text_height` - the height in pixels the smallest text on the page is
-  scaled down to, optional; measured in the page's ALTO (`smallest_text_height`);
-- `min_pixels` - how far `text_height` may scale a page down, optional; a guard
-  for text the OCR missed. It never scales anything up.
+1. **General / prompt-based VLM engines** (`ImagePreprocessing` +
+   `smallest_text_height`, invoked via `VLMImage.from_file`):
+   Used by general prompt-driven engines (commercial APIs or general local
+   models via `*_vlm_prompts`) configured through the `vlm.image_preprocessing`
+   section:
+   - `max_pixels` - width x height at most; always applies. Leaving it out
+     keeps the default, and it cannot be switched off: sending more takes
+     stating a larger number. The default keeps huge archive scans from
+     reaching the model as they are, while a newspaper page keeps its smallest
+     text readable;
+   - `max_w`, `max_h` - width and height at most, optional;
+   - `text_height` - the height in pixels the *smallest* text line on the page
+     is scaled down to, optional; measured in the page's ALTO
+     (`smallest_text_height`, filtered by OCR confidence so paper noise is
+     ignored);
+   - `min_pixels` - how far `text_height` may scale a page down, optional; a
+     guard for text the OCR missed. It never scales anything up.
+   The maxes win over `min_pixels`: they are what the endpoint accepts. The
+   aspect ratio is kept and no image is scaled up.
 
-The maxes win over `min_pixels`: they are what the endpoint accepts. The
-aspect ratio is kept and no image is scaled up.
+2. **Fine-tuned local VLM engines** (`body_text_height`,
+   `weighted_median_line_height`, `line_height_target_size`,
+   `resize_to_line_height`, `image_tokens`):
+   Used by task-specific fine-tuned Qwen3.5 VLM engines (e.g.
+   `toc_extraction_engine_vlm_windowed`, `toc_destination_engine_vlm_article_opening`,
+   and future fine-tuned biblio VLM engines) that must match their training
+   preprocessing (`line24`, etc.):
+   - scales by the *character-weighted median body* text line height
+     (`body_text_height`, no OCR confidence filter) so body text lands at
+     `target_line_px` (default `24.0` px);
+   - guards narrow inputs with `min_width` (default `512` px);
+   - caps total image size by visual-token budget (`max_image_tokens=2500`
+     at `patch_size=32` px for Qwen3.5).
 """
 from __future__ import annotations
 
 import math
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from statistics import median
 from typing import Any, Optional
@@ -39,6 +59,12 @@ DEFAULT_MAX_PIXELS = 12_000_000
 # both is real text, and what they reject below it is nearly all noise.
 MIN_TEXT_CONFIDENCE = 0.5
 MIN_TEXT_CHARACTERS = 3
+
+# Defaults for fine-tuned local Qwen3.5 VLM engines (e.g. line24 + OCR).
+DEFAULT_LINE_HEIGHT_PX = 24.0
+DEFAULT_LINE_HEIGHT_MIN_WIDTH = 512
+DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS = 2500
+DEFAULT_VISUAL_PATCH_SIZE = 32
 
 
 @dataclass(frozen=True)
@@ -140,3 +166,143 @@ def smallest_text_height(alto: str | os.PathLike[str], image_size: tuple[int, in
         if height and (smallest is None or height < smallest):
             smallest = height
     return None if smallest is None else smallest * to_pixels
+
+
+# ---------------------------------------------------------------------------
+# Fine-tuned local VLM line-height resizing (e.g. Qwen3.5 line24 + OCR)
+# ---------------------------------------------------------------------------
+
+
+def image_tokens(
+    width: float,
+    height: float,
+    *,
+    patch_size: int = DEFAULT_VISUAL_PATCH_SIZE,
+) -> int:
+    """Estimated visual token count for a patch-based VLM (default: 32 px Qwen patches)."""
+    if patch_size <= 0:
+        raise ValueError("patch_size must be positive")
+    return max(1, round(width / patch_size)) * max(1, round(height / patch_size))
+
+
+def weighted_median_line_height(
+    heights_and_weights: Sequence[tuple[float, float]],
+) -> Optional[float]:
+    """Return the weighted median of positive `(height, weight)` pairs, or None if empty."""
+    valid = [(height, weight) for height, weight in heights_and_weights if height > 0 and weight > 0]
+    if not valid:
+        return None
+    half = sum(weight for _, weight in valid) / 2.0
+    for height, weight in sorted(valid):
+        half -= weight
+        if half <= 0:
+            return height
+    return valid[-1][0]
+
+
+def body_text_height(
+    alto: str | os.PathLike[str],
+    image_size: tuple[int, int],
+) -> Optional[float]:
+    """Character-weighted median TextLine height in image pixels for fine-tuned VLM resizing.
+
+    Unlike `smallest_text_height` (used by general prompt-based VLMs), this
+    measures the *body* text height without an OCR confidence filter to match
+    the training preprocessing of fine-tuned local Qwen3.5 models.
+    """
+    root = ElementTree.parse(alto).getroot()
+    page = next((element for element in root.iter() if _local(element.tag) == "Page"), None)
+    page_height = None if page is None else _number(page, "HEIGHT")
+    if page_height:
+        to_pixels = image_size[1] / page_height
+    else:
+        unit = next((element.text for element in root.iter() if _local(element.tag) == "MeasurementUnit"), None)
+        if unit not in (None, "pixel"):
+            return None
+        to_pixels = 1.0
+
+    heights: list[tuple[float, float]] = []
+    for line in root.iter():
+        if _local(line.tag) != "TextLine":
+            continue
+        words = [word.get("CONTENT") for word in line if _local(word.tag) == "String" and word.get("CONTENT")]
+        if not words:
+            continue
+        chars = sum(map(len, words))
+        height = _number(line, "HEIGHT")
+        if chars >= MIN_TEXT_CHARACTERS and height and height > 0:
+            heights.append((height, float(chars)))
+    body = weighted_median_line_height(heights)
+    return None if body is None else body * to_pixels
+
+
+def line_height_target_size(
+    size: tuple[float, float],
+    body_height: Optional[float],
+    *,
+    target_line_px: float = DEFAULT_LINE_HEIGHT_PX,
+    min_width: int = DEFAULT_LINE_HEIGHT_MIN_WIDTH,
+    max_image_tokens: int = DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS,
+    patch_size: int = DEFAULT_VISUAL_PATCH_SIZE,
+    allow_upscale_min_width: bool = False,
+) -> tuple[int, int]:
+    """Compute target `(width, height)` for fine-tuned local VLM line-height resizing.
+
+    Scales an image (or cropped window) so body text of height `body_height` px
+    lands at `target_line_px` (default 24 px), without shrinking width below
+    `min_width`, and caps total size by `max_image_tokens` visual patches.
+
+    When `allow_upscale_min_width` is False (whole-page scans, e.g. article
+    opening detection), scale is clamped to `<= 1.0` so images are never
+    upscaled. When True (cropped windows, e.g. windowed TOC extraction), narrow
+    crops under `min_width` are upscaled to `min_width` before applying the
+    visual-token cap.
+    """
+    if target_line_px <= 0:
+        raise ValueError("target_line_px must be positive")
+    if min_width < 0:
+        raise ValueError("min_width must be non-negative")
+    if max_image_tokens <= 0:
+        raise ValueError("max_image_tokens must be positive")
+
+    width, height = size
+    if body_height and body_height > 0:
+        scale = min(1.0, target_line_px / body_height)
+    else:
+        scale = 1.0
+
+    if width > 0 and min_width > 0 and width * scale < min_width:
+        min_width_scale = min_width / width
+        scale = min_width_scale if allow_upscale_min_width else min(1.0, min_width_scale)
+
+    tokens = image_tokens(width * scale, height * scale, patch_size=patch_size)
+    if tokens > max_image_tokens:
+        scale *= math.sqrt(max_image_tokens / tokens)
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
+def resize_to_line_height(
+    image: Any,
+    body_height: Optional[float],
+    *,
+    target_line_px: float = DEFAULT_LINE_HEIGHT_PX,
+    min_width: int = DEFAULT_LINE_HEIGHT_MIN_WIDTH,
+    max_image_tokens: int = DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS,
+    patch_size: int = DEFAULT_VISUAL_PATCH_SIZE,
+    allow_upscale_min_width: bool = False,
+) -> Any:
+    """Resize a PIL Image using `line_height_target_size` and LANCZOS resampling."""
+    from PIL import Image
+
+    target = line_height_target_size(
+        image.size,
+        body_height,
+        target_line_px=target_line_px,
+        min_width=min_width,
+        max_image_tokens=max_image_tokens,
+        patch_size=patch_size,
+        allow_upscale_min_width=allow_upscale_min_width,
+    )
+    if target == image.size:
+        return image
+    return image.resize(target, Image.Resampling.LANCZOS)

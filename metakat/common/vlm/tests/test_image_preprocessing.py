@@ -1,6 +1,15 @@
 import pytest
 
-from metakat.common.vlm.image_preprocessing import DEFAULT_MAX_PIXELS, ImagePreprocessing, smallest_text_height
+from metakat.common.vlm.image_preprocessing import (
+    DEFAULT_MAX_PIXELS,
+    ImagePreprocessing,
+    body_text_height,
+    image_tokens,
+    line_height_target_size,
+    resize_to_line_height,
+    smallest_text_height,
+    weighted_median_line_height,
+)
 
 
 def _alto(tmp_path, lines, page='WIDTH="1000" HEIGHT="2000"', unit="pixel"):
@@ -86,3 +95,40 @@ def test_a_line_without_word_boxes_or_confidences_is_measured_by_its_own_box(tmp
 def test_a_page_without_text_or_convertible_units_has_no_text_height(tmp_path):
     assert smallest_text_height(_alto(tmp_path, [_line(("wvw", 5, 0.1))]), (1000, 2000)) is None
     assert smallest_text_height(_alto(tmp_path, [_line(("Kytice", 40, 0.9))], page="", unit="mm10"), (1000, 2000)) is None
+
+
+def test_weighted_median_and_body_text_height_in_image_pixels(tmp_path):
+    assert weighted_median_line_height([]) is None
+    assert weighted_median_line_height([(80.0, 5.0), (30.0, 50.0), (15.0, 5.0)]) == 30.0
+
+    alto = _alto(tmp_path, [
+        _line(("KAPITOLA", None, None), height=80),
+        _line(("Dlouhy", None, None), ("odstavec", None, None), ("hlavniho", None, None), ("textu", None, None), height=30),
+        _line(("x", None, None), height=10),  # < 3 chars, ignored
+    ])
+    # Page is 1000 x 2000 in ALTO and 2000 x 4000 in image -> scale 2x.
+    assert body_text_height(alto, (2000, 4000)) == 60.0
+
+
+def test_line_height_target_size_matches_fine_tuned_vlm_modes():
+    # Scales body text down to target_line_px (default 24 px).
+    assert line_height_target_size((2000, 3000), 48.0) == (1000, 1500)
+    # Custom target_line_px (e.g. 32 px).
+    assert line_height_target_size((2000, 3000), 64.0, target_line_px=32.0) == (1000, 1500)
+    # Whole-page mode (default): never upscales narrow scans past 1.0.
+    assert line_height_target_size((400, 600), 48.0, allow_upscale_min_width=False) == (400, 600)
+    # Windowed-crop mode: upscales narrow crops to min_width=512.
+    assert line_height_target_size((400, 600), 48.0, allow_upscale_min_width=True) == (512, 768)
+    # Visual token cap (<= 2500 patches at 32 px).
+    w, h = line_height_target_size((3000, 5000), 24.0)
+    assert image_tokens(w, h) <= 2500
+
+
+def test_resize_to_line_height_resizes_pil_image():
+    from PIL import Image
+
+    img = Image.new("RGB", (2000, 3000))
+    resized = resize_to_line_height(img, 48.0, target_line_px=24.0)
+    assert resized.size == (1000, 1500)
+    same = resize_to_line_height(img, 12.0, target_line_px=24.0, max_image_tokens=10000)
+    assert same is img
