@@ -58,6 +58,7 @@ from typing import Any, Optional
 from xml.etree import ElementTree
 
 from metakat.common.vlm.image_preprocessing import ImagePreprocessing, smallest_text_height
+from metakat.common.vlm.local_server import LocalModelConfig
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize, VLMPricing, attempt
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ _APIS = ("completions", "responses")
 _RESPONSE_FORMATS = ("schema", "json", "raw")
 _ROLES = ("system", "developer", "user")
 _PROMPT_CACHE_MODES = ("explicit", "off")
+_LOCAL_VLM_KEYS = {"api_url", "model", "api_key", "api_key_env"}
 # Texts every prompt template may insert by name: the rules for reading the
 # OCR given with the page images are the same for every engine.
 SHARED_PROMPTS = {"ocr_rules": Path(__file__).parent / "prompts" / "ocr_rules.txt"}
@@ -109,6 +111,12 @@ class VLMConfig:
     pricing: Optional[VLMPricing] = None
     # Prompt caching: explicit, off, or unset for the endpoint's default.
     prompt_cache: Optional[str] = None
+    # Local vLLM server started by MetaKat for this engine (mutually exclusive
+    # with api_url / model / api_key / api_key_env in config).
+    vllm_server: Optional[LocalModelConfig] = None
+    # Additional request body fields passed through to the endpoint (e.g. vLLM
+    # sampling or structured-output parameters).
+    extra_body: Optional[Mapping[str, Any]] = None
 
     def __post_init__(self) -> None:
         for name in ("api_url", "model"):
@@ -133,6 +141,10 @@ class VLMConfig:
                 f"VLM prompt_cache must be one of {', '.join(_PROMPT_CACHE_MODES)}: {self.prompt_cache!r}")
         if self.pricing is not None and not isinstance(self.pricing, VLMPricing):
             raise ValueError("VLM pricing must be a VLMPricing")
+        if self.vllm_server is not None and not isinstance(self.vllm_server, LocalModelConfig):
+            raise ValueError("VLM vllm_server must be a LocalModelConfig")
+        if self.extra_body is not None and not isinstance(self.extra_body, Mapping):
+            raise ValueError("VLM extra_body must be an object")
         if self.api_key is None and self.api_key_env is None:
             raise ValueError("VLM config needs api_key or api_key_env")
 
@@ -145,11 +157,28 @@ class VLMConfig:
         if unknown:
             raise ValueError(f"{location} has unknown keys: {', '.join(unknown)}")
         config = dict(config)
+        if config.get("vllm_server") is not None:
+            given = sorted(set(config) & _LOCAL_VLM_KEYS)
+            if given:
+                raise ValueError(
+                    f"{location} with vllm_server must not set {', '.join(given)}; the local server does"
+                )
+            server = (
+                config["vllm_server"]
+                if isinstance(config["vllm_server"], LocalModelConfig)
+                else LocalModelConfig.from_config(config["vllm_server"], f"{location} vllm_server")
+            )
+            config["vllm_server"] = server
+            config.update(api_url="http://127.0.0.1", model=server.served_model_name, api_key="local")
         if "image_preprocessing" in config:
             config["image_preprocessing"] = ImagePreprocessing.from_config(
                 config["image_preprocessing"], f"{location} image_preprocessing")
         if config.get("pricing") is not None:
             config["pricing"] = VLMPricing.from_config(config["pricing"], f"{location} pricing")
+        if config.get("extra_body") is not None:
+            if not isinstance(config["extra_body"], Mapping):
+                raise ValueError(f"{location} extra_body must be an object")
+            config["extra_body"] = dict(config["extra_body"])
         return cls(**config)
 
     def resolve_api_key(self) -> str:
@@ -231,10 +260,18 @@ class VLMImage:
 class VLMResponseError(RuntimeError):
     """No valid JSON reply within `max_attempts`; `report` holds the attempts made."""
 
-    def __init__(self, message: str, report: Optional[VLMCallReport] = None, *, terminal: bool = False):
+    def __init__(
+        self,
+        message: str,
+        report: Optional[VLMCallReport] = None,
+        *,
+        terminal: bool = False,
+        reason: Optional[str] = None,
+    ):
         super().__init__(message)
         self.report = report
         self.terminal = terminal
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -351,7 +388,12 @@ class VLMClient:
                                         error=reason, pricing=self.config.pricing, local=self.local))
                 call = report()
                 logger.warning("[%s] %s returned %s: %s", request_id, self.config.model, reason, call.describe())
-                raise VLMResponseError(f"[{request_id}] incomplete model reply: {reason}", call, terminal=terminal)
+                raise VLMResponseError(
+                    f"[{request_id}] incomplete model reply: {reason}",
+                    call,
+                    terminal=terminal,
+                    reason=reason,
+                )
             try:
                 # A reply without choices or output (some providers return an
                 # error object this way) counts as an invalid reply.
@@ -406,10 +448,12 @@ class VLMClient:
             request["max_completion_tokens"] = self.config.max_tokens
         if self.config.temperature is not None:
             request["temperature"] = self.config.temperature
+        if self.config.extra_body:
+            request["extra_body"] = dict(self.config.extra_body)
         if self.config.reasoning_effort is not None:
             request["reasoning_effort"] = self.config.reasoning_effort
             # OpenRouter reads the effort from its own reasoning object.
-            request["extra_body"] = {"reasoning": {"effort": self.config.reasoning_effort}}
+            request.setdefault("extra_body", {})["reasoning"] = {"effort": self.config.reasoning_effort}
         if self.config.verbosity is not None:
             request["verbosity"] = self.config.verbosity
         if self.config.service_tier is not None:
@@ -449,6 +493,8 @@ class VLMClient:
             request["max_output_tokens"] = self.config.max_tokens
         if self.config.temperature is not None:
             request["temperature"] = self.config.temperature
+        if self.config.extra_body:
+            request["extra_body"] = dict(self.config.extra_body)
         if self.config.reasoning_effort is not None:
             request["reasoning"] = {"effort": self.config.reasoning_effort}
         if self.config.service_tier is not None:

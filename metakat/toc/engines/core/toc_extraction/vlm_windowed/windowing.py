@@ -233,6 +233,28 @@ def region_rows(
     return edges, texts
 
 
+def _make_window(
+    region_id: int,
+    x0: float,
+    x1: float,
+    edges: Sequence[float],
+    texts: Sequence[str],
+    start: int,
+    end: int,
+) -> dict[str, Any]:
+    first, last = max(0, start - 2), min(len(texts), end + 2)
+    return {
+        "region": region_id,
+        "crop": [x0, edges[first], x1, edges[last]],
+        "core": [x0, edges[start], x1, edges[end]],
+        "before": list(texts[first:start]),
+        "lines": list(texts[start:end]),
+        "after": list(texts[end:last]),
+        "row_start": start,
+        "row_end": end,
+    }
+
+
 def window_plan(
     regions: Sequence[tuple[tuple[float, float, float, float], Sequence[Line]]],
     *,
@@ -250,19 +272,36 @@ def window_plan(
                 end -= 1
             while end - start > 1 and sum(len(s) for s in texts[start:end]) > 2200:
                 end -= 1
-            first, last = max(0, start - 2), min(len(texts), end + 2)
-            windows.append(
-                {
-                    "region": region_id,
-                    "crop": [x0, edges[first], x1, edges[last]],
-                    "core": [x0, edges[start], x1, edges[end]],
-                    "before": texts[first:start],
-                    "lines": texts[start:end],
-                    "after": texts[end:last],
-                }
-            )
+            windows.append(_make_window(region_id, x0, x1, edges, texts, start, end))
             start = end
     return windows
+
+
+def split_window(
+    window: Mapping[str, Any],
+    regions: Sequence[tuple[tuple[float, float, float, float], Sequence[Line]]],
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Split a window vertically at the midpoint of its target rows, or return None if unsplittable."""
+    region_id = window.get("region")
+    start = window.get("row_start")
+    end = window.get("row_end")
+    if (
+        not isinstance(region_id, int)
+        or not isinstance(start, int)
+        or not isinstance(end, int)
+        or not 0 <= region_id < len(regions)
+        or end - start < 2
+    ):
+        return None
+    x0, _, x1, _ = regions[region_id][0]
+    edges, texts = region_rows(regions[region_id])
+    if not (0 <= start < end <= len(texts)):
+        return None
+    mid = (start + end) // 2
+    return (
+        _make_window(region_id, x0, x1, edges, texts, start, mid),
+        _make_window(region_id, x0, x1, edges, texts, mid, end),
+    )
 
 
 def line24_target_size(

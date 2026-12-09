@@ -512,20 +512,22 @@ A local model, with its files and prompt in the engine directory:
 ```json
 {
   "name": "biblio_core_engine_vlm_prompts_monograph",
-  "local": {
-    "model_dir": "biblio/vlm/model",
-    "served_model_name": "qwen-biblio",
-    "vllm_args": ["--max-model-len", "16384", "--limit-mm-per-prompt", "{\"image\": 4, \"video\": 0}"]
-  },
   "system_prompt_path": "biblio/vlm/prompt_system.txt",
-  "vlm": {"response_format": "schema", "max_attempts": 3}
+  "vlm": {
+    "vllm_server": {
+      "model_dir": "biblio/vlm/model",
+      "served_model_name": "qwen-biblio",
+      "vllm_args": ["--max-model-len", "16384", "--limit-mm-per-prompt", "{\"image\": 4, \"video\": 0}"]
+    },
+    "response_format": "schema",
+    "max_attempts": 3
+  }
 }
 ```
 
 | Key | Meaning |
 |---|---|
-| `vlm` | How to call the model and ask it for JSON; every option is in the [client README](../common/vlm/README.md#configuration). For a local model without `api_url`, `model` and the key, which the local server sets. |
-| `local` | A local model: `model_dir` (its files, resolved against the engine directory), `served_model_name` (default: the directory's name) and `vllm_args`, the arguments of `vllm serve` that belong to the model. Host, port, GPU share and served name are set by the server and may not be given. |
+| `vlm` | How to call the model and ask it for JSON; every option is in the [client README](../common/vlm/README.md#configuration). For a local model, nest `vllm_server` (`model_dir`, `served_model_name`, `vllm_args`) inside `vlm` instead of `api_url`, `model` and the key, which the local server sets. |
 | `system_prompt_path`, `user_prompt_path` | The prompts, when not the engine's own in `engines/core/vlm_prompts/<kind>/`; resolved against the engine directory. |
 | `schema_path` | The output schema, only for an engine without its own (see [Another output schema](#another-output-schema)). |
 | `confidence` | The confidence every value gets, from 0 to 1; default `0.95`. The model gives none per value. |

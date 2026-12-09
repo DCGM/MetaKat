@@ -363,9 +363,12 @@ def test_a_local_model_is_served_only_while_the_pages_are_read(page, fake_vllm, 
     prompt.write_text("Our own prompt. OCR: {{ ocr }}", encoding="utf-8")
     engine = BiblioCoreEngineVLMPromptsMonograph({
         "name": "biblio_core_engine_vlm_prompts_monograph",
-        "local": {"model_dir": str(tmp_path / "qwen-biblio"), "vllm_args": ["--max-model-len", "8192"]},
         "system_prompt_path": str(prompt),
-        "vlm": {"response_format": "schema", "max_attempts": 1},
+        "vlm": {
+            "vllm_server": {"model_dir": str(tmp_path / "qwen-biblio"), "vllm_args": ["--max-model-len", "8192"]},
+            "response_format": "schema",
+            "max_attempts": 1,
+        },
     })
     # Nothing runs before process().
     assert not fake_vllm.exists()
@@ -378,12 +381,12 @@ def test_a_local_model_is_served_only_while_the_pages_are_read(page, fake_vllm, 
 
 
 @pytest.mark.parametrize("vlm, message", [
-    ({"api_url": "https://example.org/v1"}, "must not set api_url"),
-    ({"model": "x", "api_key": "k"}, "must not set api_key, model"),
+    ({"vllm_server": {"model_dir": "m"}, "api_url": "https://example.org/v1"}, "must not set api_url"),
+    ({"vllm_server": {"model_dir": "m"}, "model": "x", "api_key": "k"}, "must not set api_key, model"),
 ])
 def test_a_local_model_takes_no_endpoint(vlm, message):
     with pytest.raises(ValueError, match=message):
-        BiblioCoreEngineVLMPromptsMonograph({"name": "biblio_core_engine_vlm_prompts_monograph", "local": {"model_dir": "m"}, "vlm": vlm})
+        BiblioCoreEngineVLMPromptsMonograph({"name": "biblio_core_engine_vlm_prompts_monograph", "vlm": vlm})
 
 
 def test_the_default_engine_maps_only_its_own_schema(tmp_path):

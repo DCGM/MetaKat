@@ -2,6 +2,7 @@
 import base64
 import io
 import logging
+from collections.abc import Mapping
 from dataclasses import replace
 from xml.etree import ElementTree
 
@@ -21,11 +22,14 @@ from metakat.common.vlm.image_preprocessing import (
     line_height_target_size,
     weighted_median_line_height,
 )
-from metakat.common.vlm.local_server import LocalModelConfig, serve
+from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMImageSize
+from metakat.engine_config import require_config_mapping
 from metakat.schemas.base_objects import ArticleGenre, ClassifiedValue, NameType
 
 logger = logging.getLogger(__name__)
+
+_CONFIG_KEYS = {"name", "vlm"}
 
 _RESPONSE_SCHEMA = {
     "type": "object",
@@ -84,12 +88,25 @@ class TocDestinationEngineVLMArticleOpening:
     """Propose article openings from non-TOC pages through local vLLM."""
 
     def __init__(self, config, *, client=None):
-        self.name = config["name"]
-        self.local = LocalModelConfig.from_config(config["local"], "Article destination local config")
-        self.vlm_config = VLMConfig(
-            api_url="http://127.0.0.1", model=self.local.served_model_name, api_key="local",
-            response_format="raw", max_tokens=2048, max_attempts=1, temperature=0,
-        )
+        self.config = require_config_mapping(config, "Article destination config")
+        unknown = sorted(set(self.config) - _CONFIG_KEYS)
+        if unknown:
+            raise ValueError(f"Article destination config has unknown keys: {', '.join(unknown)}")
+
+        self.name = self.config.get("name") or "toc_destination_engine_vlm_article_opening"
+
+        vlm_overrides = self.config.get("vlm")
+        if not isinstance(vlm_overrides, Mapping) or vlm_overrides.get("vllm_server") is None:
+            raise ValueError("Article destination local vLLM config requires vlm.vllm_server")
+        vlm = {
+            "response_format": "json",
+            "max_tokens": None,
+            "max_attempts": 1,
+            "temperature": 0,
+            **vlm_overrides,
+        }
+        self.vlm_config = VLMConfig.from_config(vlm, "Article destination vlm config")
+        self.local = self.vlm_config.vllm_server
         self.client = client
 
     def process(self, pages) -> TocDestinationResult:
@@ -97,7 +114,12 @@ class TocDestinationEngineVLMArticleOpening:
         if not pages:
             return TocDestinationResult(entries=())
         with serve(self.local) as api_url:
-            client = VLMClient(replace(self.vlm_config, api_url=api_url), self.client, local=True)
+            client = VLMClient(
+                replace(self.vlm_config, api_url=api_url),
+                self.client,
+                local=True,
+                require_complete=True,
+            )
             for page in pages:
                 ocr, body = read_ocr(page.alto_path)
                 image = line24_image(page, body)

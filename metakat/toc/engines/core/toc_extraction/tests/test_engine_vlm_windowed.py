@@ -25,6 +25,7 @@ from metakat.toc.engines.core.toc_extraction.vlm_windowed.windowing import (
     reading_regions,
     render_window,
     restore_source_pages,
+    split_window,
     stitch_window,
     window_plan,
 )
@@ -46,21 +47,31 @@ def _line(block, line, y, *words, height=30):
 
 class _Endpoint:
     def __init__(self, *replies):
-        self.replies = [reply if isinstance(reply, str) else json.dumps(reply) for reply in replies]
+        self.replies = list(replies)
         self.requests = []
 
     def create(self, **request):
         self.requests.append(request)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.replies.pop(0)))])
+        reply = self.replies.pop(0)
+        if isinstance(reply, tuple):
+            content, finish_reason = reply
+        else:
+            content, finish_reason = reply, "stop"
+        if not isinstance(content, str):
+            content = json.dumps(content)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason=finish_reason)]
+        )
 
     def client(self):
         return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=self.create)))
 
 
 def _config(**overrides):
+    vlm = {"vllm_server": {"model_dir": "toc/qwen-toc"}, **overrides.pop("vlm", {})}
     return {
         "name": "toc_extraction_engine_vlm_windowed",
-        "local": {"model_dir": "toc/qwen-toc"},
+        "vlm": vlm,
         **overrides,
     }
 
@@ -217,6 +228,8 @@ def test_multipage_windowed_extraction_stitches_carries_context_and_grounds_alto
 
     assert served.call_count == 1
     assert len(endpoint.requests) == 3
+    assert endpoint.requests[0]["response_format"] == {"type": "json_object"}
+    assert "max_completion_tokens" not in endpoint.requests[0]
 
     # Window 0: single page, empty previous context.
     req0 = _request_text(endpoint.requests[0])
@@ -296,7 +309,7 @@ def test_empty_toc_pages_returns_empty_without_starting_vllm():
 
 
 def test_config_validation_and_pipeline_preflight():
-    with pytest.raises(ValueError, match="requires a 'local' object"):
+    with pytest.raises(ValueError, match="requires vlm.vllm_server"):
         TocExtractionEngineVLMWindowed({"name": "toc_extraction_engine_vlm_windowed"})
     with pytest.raises(ValueError, match="unknown keys"):
         TocExtractionEngineVLMWindowed(_config(prompt_profile="book"))
@@ -313,3 +326,88 @@ def test_config_validation_and_pipeline_preflight():
         "extraction": {"name": "toc_extraction_engine_vlm_windowed"},
         "alignment": {"name": "toc_alignment_engine_fuzzy"},
     })
+
+
+def test_split_window_halves_rows_and_preserves_context(multipage_toc):
+    w, h, lines = read_alto(multipage_toc[0].alto_path)
+    _, regions = reading_regions(w, h, lines)
+    full = window_plan(regions, max_lines=32)[0]
+    assert len(full["lines"]) == 4
+
+    top, bottom = split_window(full, regions)
+    assert top["lines"] == full["lines"][:2]
+    assert top["before"] == []
+    assert top["after"] == full["lines"][2:4]
+    assert bottom["lines"] == full["lines"][2:]
+    assert bottom["before"] == full["lines"][:2]
+    assert bottom["after"] == []
+
+    top_a, top_b = split_window(top, regions)
+    assert len(top_a["lines"]) == 1
+    assert len(top_b["lines"]) == 1
+    assert split_window(top_a, regions) is None
+
+
+def test_truncated_window_splits_and_carries_context_and_stitch(multipage_toc):
+    endpoint = _Endpoint(
+        # Scan 0007 w0 (4 lines) truncates -> splits into w0a (2 lines) + w0b (2 lines).
+        ('{"entries": [{"tocPage": 0, "level": 1', "length"),
+        # Scan 0007 w0a (first 2 lines)
+        {"entries": [
+            {"tocPage": 0, "level": 1, "kind": "heading", "partNumber": "I", "designation": "I.",
+             "titleInfo": [{"title": "Úvod", "lang": "cze"}], "pageReference": "5", "pages": ["5"]},
+        ]},
+        # Scan 0007 w0b (last 2 lines)
+        {"entries": [
+            {"tocPage": 0, "level": 2, "kind": "item", "partNumber": "II", "designation": "II.",
+             "titleInfo": [{"title": "Les a voda", "lang": "cze"}], "pageReference": "12", "pages": ["12"]},
+        ]},
+        # Scan 0008 w0 (2 lines, stitched with 0007) truncates -> splits into w0a (stitched) + w0b (unstitched).
+        ('{"entries": [{"tocPage": 1', "length"),
+        # Scan 0008 w0a (stitched, 1 line)
+        {"entries": [
+            {"tocPage": 1, "level": 2, "kind": "item",
+             "titleInfo": [{"title": "Pramen u cesty", "lang": "cze"}], "pageReference": "34", "pages": ["34"]},
+        ]},
+        # Scan 0008 w0b (unstitched, 1 line)
+        {"entries": [
+            {"tocPage": 0, "level": 2, "kind": "item", "genre": "review", "titleInfo": [],
+             "reviewedWorks": [{"titleInfo": [{"title": "R.U.R.", "lang": "cze"}]}],
+             "pageReference": "40", "pages": ["40"]},
+        ]},
+    )
+
+    engine = TocExtractionEngineVLMWindowed(_config(), client=endpoint.client())
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process(multipage_toc)
+
+    assert len(endpoint.requests) == 6
+    # w0b on scan 0007 receives the heading emitted by w0a.
+    assert '"title":"Úvod"' in _request_text(endpoint.requests[2])
+    # w0a on scan 0008 keeps the previous-page stitch; w0b is single-page unstitched.
+    assert "Use tocPage 0 above the stripe or 1 below it." in _request_text(endpoint.requests[4])
+    assert "Use tocPage 0 for this view." in _request_text(endpoint.requests[5])
+
+    assert [report.status for report in result.reports] == ["failed", "ok", "ok", "failed", "ok", "ok"]
+    assert result.reports[3].page_keys == ("0007", "0008")
+    assert result.reports[4].page_keys == ("0007", "0008")
+    assert result.reports[5].page_keys == ("0008",)
+
+    assert len(result.entries) == 1
+    root = result.entries[0]
+    assert root.title_toc_page.text == "Úvod"
+    assert [child.toc_page_key for child in root.children] == ["0007", "0008", "0008"]
+
+
+def test_truncated_single_line_window_is_skipped(multipage_toc):
+    endpoint = _Endpoint(
+        ('{"entries": [', "length"),
+        {"entries": []},
+    )
+    engine = TocExtractionEngineVLMWindowed(_config(max_lines=1), client=endpoint.client())
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process([multipage_toc[1]])
+
+    assert len(endpoint.requests) == 2
+    assert [report.status for report in result.reports] == ["failed", "ok"]
+    assert result.entries == ()

@@ -13,12 +13,13 @@ import base64
 import dataclasses
 import io
 import logging
+from collections import deque
 from collections.abc import Mapping, Sequence
 from statistics import median
 from typing import Any
 
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
-from metakat.common.vlm.local_server import LocalModelConfig, serve
+from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize
 from metakat.engine_config import require_config_mapping
 from metakat.toc.engines.core.models import TocBase, TocPageInput
@@ -38,15 +39,15 @@ from metakat.toc.engines.core.toc_extraction.vlm_windowed.windowing import (
     reading_regions,
     render_window,
     restore_source_pages,
+    split_window,
     stitch_window,
     window_plan,
 )
 
 logger = logging.getLogger(__name__)
 
-_CONFIG_KEYS = {"name", "local", "vlm", "confidence", "max_lines"}
-_LOCAL_VLM_KEYS = {"api_url", "model", "api_key", "api_key_env"}
-_DEFAULT_MAX_TOKENS = 3072
+_CONFIG_KEYS = {"name", "vlm", "confidence", "max_lines"}
+_TRUNCATION_REASONS = ("length", "max_output_tokens")
 
 _RESPONSE_SCHEMA = {
     "type": "object",
@@ -104,30 +105,21 @@ class TocExtractionEngineVLMWindowed:
         unknown = sorted(set(self.config) - _CONFIG_KEYS)
         if unknown:
             raise ValueError(f"TOC extraction config has unknown keys: {', '.join(unknown)}")
-        if "local" not in self.config:
-            raise ValueError("TOC extraction local vLLM config requires a 'local' object")
 
         self.name = self.config.get("name") or "toc_extraction_engine_vlm_windowed"
-        self.local = LocalModelConfig.from_config(self.config["local"], "TOC extraction local config")
 
-        vlm_overrides = dict(self.config.get("vlm") or {})
-        given = sorted(set(vlm_overrides) & _LOCAL_VLM_KEYS)
-        if given:
-            raise ValueError(
-                f"TOC extraction vlm config of a local model must not set {', '.join(given)}; "
-                "the local server does"
-            )
+        vlm_overrides = self.config.get("vlm")
+        if not isinstance(vlm_overrides, Mapping) or vlm_overrides.get("vllm_server") is None:
+            raise ValueError("TOC extraction local vLLM config requires vlm.vllm_server")
         vlm = {
-            "response_format": "raw",
-            "max_tokens": _DEFAULT_MAX_TOKENS,
+            "response_format": "json",
+            "max_tokens": None,
             "max_attempts": 1,
             "temperature": 0,
             **vlm_overrides,
-            "api_url": "http://127.0.0.1",
-            "model": self.local.served_model_name,
-            "api_key": "local",
         }
         self.vlm_config = VLMConfig.from_config(vlm, "TOC extraction vlm config")
+        self.local = self.vlm_config.vllm_server
         self._client = client
 
         self.confidence = self.config.get("confidence", DEFAULT_CONFIDENCE)
@@ -167,7 +159,12 @@ class TocExtractionEngineVLMWindowed:
 
         try:
             with serve(self.local) as api_url:
-                client = VLMClient(dataclasses.replace(self.vlm_config, api_url=api_url), self._client, local=True)
+                client = VLMClient(
+                    dataclasses.replace(self.vlm_config, api_url=api_url),
+                    self._client,
+                    local=True,
+                    require_complete=True,
+                )
                 for scan_index, page in enumerate(pages):
                     width, height, lines = read_alto(page.alto_path)
                     _, regions = reading_regions(width, height, lines)
@@ -186,15 +183,25 @@ class TocExtractionEngineVLMWindowed:
                         image = opened.convert("RGB")
 
                     try:
-                        for win_index, window in enumerate(windows):
-                            x0, y0, x1, y1 = window["crop"]
+                        pending: deque[tuple[dict[str, Any], str, bool]] = deque(
+                            (
+                                window,
+                                f"w{win_index}",
+                                win_index == 0 and bool(previous_regions) and previous_image is not None,
+                            )
+                            for win_index, window in enumerate(windows)
+                        )
+                        while pending:
+                            base_window, label, stitch_with_previous = pending.popleft()
+                            x0, y0, x1, y1 = base_window["crop"]
                             size = line24_target_size(
                                 (max(1, round(x1 - x0)), max(1, round(y1 - y0))),
                                 body,
                             )
                             earlier = None
                             page_indices = [scan_index]
-                            if win_index == 0 and previous_regions and previous_image is not None:
+                            window = dict(base_window)
+                            if stitch_with_previous and previous_regions and previous_image is not None:
                                 window = stitch_window(
                                     window,
                                     size,
@@ -210,7 +217,7 @@ class TocExtractionEngineVLMWindowed:
                             window["content_height"] = rendered.height - len(page_seams(window)) * SEAM_TILE_SIZE
                             vlm_image = _encode_window_image(rendered, image.size)
                             user_prompt = prompt(window, headings, recent)
-                            request_id = f"{page.page_key}:w{win_index}"
+                            request_id = f"{page.page_key}:{label}"
                             report_keys = [keys[idx] for idx in page_indices]
 
                             try:
@@ -221,9 +228,24 @@ class TocExtractionEngineVLMWindowed:
                                     request_id=request_id,
                                 )
                             except VLMResponseError as error:
-                                logger.warning("Skipping malformed TOC window %s: %s", request_id, error)
                                 if error.report is not None:
                                     reports.append(error.report.for_engine(self.name, (), report_keys))
+                                if error.reason in _TRUNCATION_REASONS:
+                                    halves = split_window(base_window, regions)
+                                    if halves is not None:
+                                        top_half, bottom_half = halves
+                                        logger.warning(
+                                            "TOC window %s truncated (%s); splitting %d lines into %d + %d",
+                                            request_id,
+                                            error.reason,
+                                            len(base_window["lines"]),
+                                            len(top_half["lines"]),
+                                            len(bottom_half["lines"]),
+                                        )
+                                        pending.appendleft((bottom_half, f"{label}b", False))
+                                        pending.appendleft((top_half, f"{label}a", stitch_with_previous))
+                                        continue
+                                logger.warning("Skipping malformed TOC window %s: %s", request_id, error)
                                 continue
 
                             reports.append(reply.report.for_engine(self.name, (), report_keys))

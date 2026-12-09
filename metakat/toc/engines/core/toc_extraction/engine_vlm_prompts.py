@@ -64,13 +64,14 @@ Of an entry the stage reads:
   entries of a higher level after it.
 
 The model is either behind an API (`vlm.api_url`) or a local one that vLLM
-serves only while `process()` runs (`local`, metakat.common.vlm.local_server),
+serves only while `process()` runs (`vlm.vllm_server`, metakat.common.vlm.local_server),
 as for the VLM biblio cores. Configuration, besides `name`:
 
-- `vlm` - how to call the model (metakat.common.vlm.VLMConfig);
+- `vlm` - how to call the model (metakat.common.vlm.VLMConfig); for a local
+  model, nest `vllm_server` (LocalModelConfig) inside `vlm` instead of
+  `api_url`, `model` and the key;
 - `prompt_profile` - `book` (default) or `article`, selecting bundled prompts and
   schema from `vlm_prompts/<profile>/`;
-- `local` - a local model (metakat.common.vlm.local_server.LocalModelConfig);
 - `system_prompt_path`, `user_prompt_path` - the prompts, when not the
   stage's own. The system prompt is what every request shares, so that it
   can be cached (`vlm.prompt_cache`); the user prompt holds the page data.
@@ -126,9 +127,7 @@ from metakat.schemas.base_objects import ClassifiedValue, NameType, TocEntryKind
 logger = logging.getLogger(__name__)
 
 _RESOURCES = Path(__file__).parent / "vlm_prompts"
-_CONFIG_KEYS = {"name", "vlm", "local", "prompt_profile", "system_prompt_path", "user_prompt_path", "confidence"}
-# Set by the local server, not by the configuration of a local model.
-_LOCAL_VLM_KEYS = {"api_url", "model", "api_key", "api_key_env"}
+_CONFIG_KEYS = {"name", "vlm", "prompt_profile", "system_prompt_path", "user_prompt_path", "confidence"}
 DEFAULT_CONFIDENCE = 0.95
 # The CP-SAT selection is exact but may take long on a page with many
 # candidates; past this limit the best selection found so far is used.
@@ -148,20 +147,8 @@ class TocExtractionEngineVLMPrompts:
         if unknown:
             raise ValueError(f"Chapter extraction config has unknown keys: {', '.join(unknown)}")
 
-        vlm = dict(self.config.get("vlm") or {})
-        self.local: Optional[LocalModelConfig] = None
-        if "local" in self.config:
-            self.local = LocalModelConfig.from_config(self.config["local"], "Chapter extraction local config")
-            given = sorted(set(vlm) & _LOCAL_VLM_KEYS)
-            if given:
-                raise ValueError(
-                    f"Chapter extraction vlm config of a local model must not set {', '.join(given)}; "
-                    "the local server does"
-                )
-            # The URL is a placeholder until the server runs and says where it
-            # listens; the server takes any key.
-            vlm.update(api_url="http://127.0.0.1", model=self.local.served_model_name, api_key="local")
-        self.vlm_config = VLMConfig.from_config(vlm, "Chapter extraction vlm config")
+        self.vlm_config = VLMConfig.from_config(self.config.get("vlm") or {}, "Chapter extraction vlm config")
+        self.local: Optional[LocalModelConfig] = self.vlm_config.vllm_server
         self._client = client
         profile = self.config.get("prompt_profile", "book")
         if profile not in ("book", "article"):

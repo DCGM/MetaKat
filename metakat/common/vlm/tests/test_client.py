@@ -360,3 +360,42 @@ def test_prompt_caching_off_marks_nothing_and_unset_sends_nothing():
     assert "extra_body" not in unset
     with pytest.raises(ValueError, match="prompt_cache must be one of"):
         _config(prompt_cache="implicit")
+
+
+def test_require_complete_exposes_reason_on_truncated_reply():
+    reply = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content='{"title": "Kyt'), finish_reason="length")],
+    )
+    client = VLMClient(
+        _config(max_attempts=1),
+        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **request: reply))),
+        require_complete=True,
+    )
+    with pytest.raises(VLMResponseError, match="length") as raised:
+        client.request(PROMPTS, [IMAGE], SCHEMA, request_id="p1")
+
+    assert raised.value.terminal is True
+    assert raised.value.reason == "length"
+    assert raised.value.report is not None
+    assert raised.value.report.status == "failed"
+
+
+def test_vllm_server_and_extra_body_in_vlm_config():
+    config = VLMConfig.from_config({
+        "vllm_server": {"model_dir": "/models/qwen-toc", "vllm_args": ["--max-model-len", "7168"]},
+        "response_format": "json",
+        "extra_body": {"repetition_penalty": 1.05, "top_k": 20},
+    })
+    assert config.vllm_server is not None
+    assert config.vllm_server.model_dir == "/models/qwen-toc"
+    assert config.model == "qwen-toc"
+    assert config.extra_body == {"repetition_penalty": 1.05, "top_k": 20}
+
+    endpoint = _Endpoint('{"title": "Kytice"}')
+    VLMClient(config, endpoint.client()).request_json(PROMPTS, [IMAGE], SCHEMA)
+    assert endpoint.requests[0]["extra_body"] == {"repetition_penalty": 1.05, "top_k": 20}
+
+    with pytest.raises(ValueError, match="must not set api_url"):
+        VLMConfig.from_config({"vllm_server": {"model_dir": "m"}, "api_url": "https://example.org/v1"})
+    with pytest.raises(ValueError, match="extra_body must be an object"):
+        VLMConfig.from_config({"vllm_server": {"model_dir": "m"}, "extra_body": ["bad"]})

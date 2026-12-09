@@ -40,9 +40,8 @@ needs its own subclass.
 Configuration, besides `name`:
 
 - `vlm` - how to call the model (metakat.common.vlm.VLMConfig); for a local
-  model without `api_url`, `model` and the key, which the local server sets;
-- `local` - a local model: `model_dir`, `served_model_name`, `vllm_args`
-  (metakat.common.vlm.local_server.LocalModelConfig);
+  model, nest `vllm_server` (`model_dir`, `served_model_name`, `vllm_args`)
+  inside `vlm` instead of `api_url`, `model` and the key;
 - `system_prompt_path`, `user_prompt_path` - the prompts, when not the
   engine's own. The system prompt is what every request shares, so that it
   can be cached (`vlm.prompt_cache`); the user prompt holds the page data.
@@ -95,9 +94,7 @@ from metakat.schemas.base_objects import NameType
 logger = logging.getLogger(__name__)
 
 RESOURCES = Path(__file__).parent / "vlm_prompts"
-_CONFIG_KEYS = {"name", "vlm", "local", "system_prompt_path", "user_prompt_path", "schema_path", "confidence"}
-# Set by the local server, not by the configuration of a local model.
-_LOCAL_VLM_KEYS = {"api_url", "model", "api_key", "api_key_env"}
+_CONFIG_KEYS = {"name", "vlm", "system_prompt_path", "user_prompt_path", "schema_path", "confidence"}
 DEFAULT_CONFIDENCE = 0.95
 # The CP-SAT selection is exact but may take long on a page with many
 # candidates; past this limit the best selection found so far is used.
@@ -130,20 +127,8 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
         if unknown:
             raise ValueError(f"Biblio core config has unknown keys: {', '.join(unknown)}")
 
-        vlm = dict(self.config.get("vlm") or {})
-        self.local: Optional[LocalModelConfig] = None
-        if "local" in self.config:
-            self.local = LocalModelConfig.from_config(self.config["local"], "Biblio core local config")
-            given = sorted(set(vlm) & _LOCAL_VLM_KEYS)
-            if given:
-                raise ValueError(
-                    f"Biblio core vlm config of a local model must not set {', '.join(given)}; "
-                    "the local server does"
-                )
-            # The URL is a placeholder until the server runs and says where it
-            # listens; the server takes any key.
-            vlm.update(api_url="http://127.0.0.1", model=self.local.served_model_name, api_key="local")
-        self.vlm_config = VLMConfig.from_config(vlm, "Biblio core vlm config")
+        self.vlm_config = VLMConfig.from_config(self.config.get("vlm") or {}, "Biblio core vlm config")
+        self.local: Optional[LocalModelConfig] = self.vlm_config.vllm_server
         self._client = client
 
         prompt_files = [

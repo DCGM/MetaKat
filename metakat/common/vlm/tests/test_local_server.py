@@ -85,9 +85,9 @@ def test_invalid_local_model_configuration_is_rejected(config, message):
 
 def test_local_models_are_found_anywhere_in_a_configuration():
     override = {
-        "biblio": {"core": {"name": "biblio_core_engine_vlm_prompts_monograph", "local": {"model_dir": "m"}}},
-        "toc": {"core": {"stages": [{"local": {}}]}},
+        "biblio": {"core": {"name": "biblio_core_engine_vlm_prompts_monograph", "vlm": {"vllm_server": {"model_dir": "m"}}}},
+        "toc": {"core": {"stages": [{"vlm": {"vllm_server": {}}}]}},
         "page_type": {"core": {"vlm": {"model": "x"}}},
     }
-    assert local_model_locations(override) == ["biblio.core.local", "toc.core.stages[0].local"]
+    assert local_model_locations(override) == ["biblio.core.vlm.vllm_server", "toc.core.stages[0].vlm.vllm_server"]
     assert local_model_locations(None) == []

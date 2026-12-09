@@ -40,6 +40,8 @@ an error.
 | `image_preprocessing` | `{}` | How large images are sent, see below. |
 | `pricing` | - | What the endpoint charges per million tokens, for one that does not return the cost, see below. |
 | `prompt_cache` | - | `explicit` caches the leading system/developer prompts, `off` caches nothing, unset leaves the endpoint's default; see below. |
+| `vllm_server` | - | Local vLLM server configuration (`model_dir`, `served_model_name`, `vllm_args`), mutually exclusive with `api_url`, `model`, `api_key`, and `api_key_env`; see below. |
+| `extra_body` | - | Optional object merged into the request's `extra_body` (e.g. vLLM sampling or structured-output parameters). |
 
 Keys are kept out of the logs: the pipeline configuration is logged with
 `api_key` and similar keys redacted, and `VLMConfig`'s repr omits the key.
@@ -214,7 +216,7 @@ server sets itself: `--host`, `--port`, `--gpu-memory-utilization`,
 `--served-model-name`, `--api-key`.
 
 A local model is part of an engine and its settings start a process, so the
-worker rejects a job override that sets a `local` key anywhere
+worker rejects a job override that sets a `vllm_server` key anywhere
 (`local_model_locations`).
 
 ## Adding a VLM engine to another stage

@@ -308,7 +308,7 @@ def test_no_toc_pages_need_no_request():
 @pytest.mark.parametrize("overrides, message", [
     ({"confidence": 2}, "confidence"),
     ({"schema_path": "x"}, "unknown keys: schema_path"),
-    ({"local": {"model_dir": "m"}, "vlm": {"api_url": "u"}}, "must not set api_url"),
+    ({"vlm": {"vllm_server": {"model_dir": "m"}, "api_url": "u"}}, "must not set api_url"),
 ])
 def test_invalid_configuration_is_rejected(overrides, message):
     with pytest.raises(ValueError, match=message):

@@ -176,7 +176,7 @@ def _stop(process: subprocess.Popen) -> None:
 
 
 def local_model_locations(config: Any, location: str = "") -> list[str]:
-    """Where a configuration sets up a local model: every `local` key, by path.
+    """Where a configuration sets up a local vLLM server: every `vllm_server` key, by path.
 
     A job override must not: a local model is part of the engine, and its
     settings start a process on the worker.
@@ -185,7 +185,7 @@ def local_model_locations(config: Any, location: str = "") -> list[str]:
     if isinstance(config, Mapping):
         for key, value in config.items():
             path = f"{location}.{key}" if location else str(key)
-            if key == "local":
+            if key == "vllm_server":
                 found.append(path)
             else:
                 found.extend(local_model_locations(value, path))

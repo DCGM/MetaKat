@@ -714,7 +714,9 @@ checkpoint 600 through the shared local vLLM launcher and sends one request per
 non-TOC scan. Each request carries the scan's ALTO text and a `line24` image
 resized through `metakat.common.vlm.image_preprocessing.line_height_target_size`.
 
-The local model is configured under `destination.local`. Each proposal is
+The local model and request settings are configured under `destination.vlm`
+(with `vlm.vllm_server` for the vLLM process; defaults: `response_format="json"`,
+`max_tokens=null`, `temperature=0`, `max_attempts=1`). Each proposal is
 returned as a structured `DestinationEntry` carrying destination-page titles,
 subtitles, agents, author ciphers, reviewed works, and genres.
 
@@ -1408,8 +1410,15 @@ This engine runs the fine-tuned local Qwen3.5 line24 + OCR TOC models (book or
 article checkpoints) through MetaKat's existing vLLM lifecycle
 (`metakat.common.vlm.local_server.serve`). Both book and article checkpoints
 share the same ALTO windowing, visual markers, prompt contract, and JSON output
-envelope (`{"entries": [...]}`); the selected checkpoint in `local.model_dir`
-determines whether book or article entries are produced.
+envelope (`{"entries": [...]}`); the selected checkpoint in
+`vlm.vllm_server.model_dir` determines whether book or article entries are
+produced. By default, requests use `response_format="json"` (vLLM JSON-object
+guided decoding), omit `max_tokens` so vLLM uses the remaining `--max-model-len`
+budget, and require a complete reply (`finish_reason == "stop"`). If a dense
+window still truncates with `finish_reason == "length"`, the engine splits that
+window at the midpoint of its target rows and re-queries both halves in reading
+order (carrying rolling context and keeping the previous-page stitch only on the
+top half).
 
 For each selected TOC scan in order:
 
@@ -1438,15 +1447,17 @@ For each selected TOC scan in order:
 ```json
 {
   "name": "toc_extraction_engine_vlm_windowed",
-  "local": {
-    "model_dir": "toc/core/toc_extraction_engine_vlm_windowed/metakat-article-toc-qwen",
-    "served_model_name": "metakat-article-toc-qwen",
-    "vllm_args": [
-      "--max-model-len", "7168",
-      "--limit-mm-per-prompt", "{\"image\":1}",
-      "--default-chat-template-kwargs", "{\"enable_thinking\":false}",
-      "--enforce-eager"
-    ]
+  "vlm": {
+    "vllm_server": {
+      "model_dir": "toc/core/toc_extraction_engine_vlm_windowed/metakat-article-toc-qwen",
+      "served_model_name": "metakat-article-toc-qwen",
+      "vllm_args": [
+        "--max-model-len", "8192",
+        "--limit-mm-per-prompt", "{\"image\":1}",
+        "--default-chat-template-kwargs", "{\"enable_thinking\":false}",
+        "--enforce-eager"
+      ]
+    }
   },
   "confidence": 0.95
 }

@@ -532,12 +532,19 @@ def _run_with_override(tmp_path, worker, workspace, definition, override):
 def test_an_override_setting_up_a_local_model_fails_the_job(tmp_path, worker, workspace):
     definition = {"biblio": {"core": {"name": "biblio_core_engine_yolo_monograph"},
                              "bind": {"name": "biblio_bind_engine_monograph"}}}
-    override = {"biblio": {"core": {"name": "biblio_core_engine_vlm_prompts_monograph", "local": {"model_dir": "model"}}}}
+    override = {
+        "biblio": {
+            "core": {
+                "name": "biblio_core_engine_vlm_prompts_monograph",
+                "vlm": {"vllm_server": {"model_dir": "model"}},
+            }
+        }
+    }
 
     response, process = _run_with_override(tmp_path, worker, workspace, definition, override)
 
     assert response.status != WorkerResponseStatus.OK
-    assert "biblio.core.local" in str(response.exception)
+    assert "biblio.core.vlm.vllm_server" in str(response.exception)
     process.assert_not_called()
 
 
