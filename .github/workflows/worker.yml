@@ -1,16 +1,14 @@
-name: Worker checks and release
+name: Worker release
 
 on:
-  pull_request:
   push:
-    branches: [main]
     tags: ['v*.*.*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.ref_type == 'tag' && 'worker-release' || format('worker-{0}', github.ref) }}
+  group: worker-release
   cancel-in-progress: false
 
 jobs:
@@ -30,19 +28,14 @@ jobs:
       - name: Validate version and release ancestry
         id: version
         env:
-          REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          if [ "$REF_TYPE" = tag ]; then
-            VERSION=$(python metakat/worker/docapi/docker/check_version.py "$REF_NAME")
-            git fetch origin main
-            git merge-base --is-ancestor HEAD origin/main
-            # Older releases must not move floating image tags backwards.
-            NEWEST=$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)
-            test "$REF_NAME" = "$NEWEST"
-          else
-            VERSION=$(python metakat/worker/docapi/docker/check_version.py)
-          fi
+          VERSION=$(python metakat/worker/docapi/docker/check_version.py "$REF_NAME")
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main
+          # Older releases must not move floating image tags backwards.
+          NEWEST=$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)
+          test "$REF_NAME" = "$NEWEST"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "docapi=$(git rev-parse HEAD:libs/DocAPI)" >> "$GITHUB_OUTPUT"
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
@@ -79,7 +72,6 @@ jobs:
           docker run --rm --network none metakat-worker:release python -m metakat.worker.docapi.metakat_worker --help
           python metakat/worker/docapi/docker/smoke_worker.py metakat-worker:release
       - name: Publish tagged release to GHCR
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
