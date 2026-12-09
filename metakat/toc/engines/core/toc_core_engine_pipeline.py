@@ -29,7 +29,7 @@ from metakat.toc.engines.core.toc_destination import (
     TocDestinationEngine,
 )
 from metakat.toc.engines.core.toc_pages import toc_pages_from_page_types
-from metakat.toc.engines.core.physical_page_numbers.models import (
+from metakat.page_number.engines.core.models import (
     PhysicalPageNumberEvidence,
 )
 
@@ -210,19 +210,13 @@ class TocPipelineCoreEngine(TocCoreEngine):
         )
         logger.info(
             "Completed TOC destination stage in %.3f s: "
-            "destination_entries=%s, destination_page_numbers=%s",
+            "destination_entries=%s",
             time.perf_counter() - stage_started,
             _evidence_capability_status(destination_result.entries),
-            _evidence_capability_status(destination_result.page_numbers),
-        )
-        effective_destination_page_numbers = (
-            destination_result.page_numbers
-            if external_destination_page_numbers is None
-            else external_destination_page_numbers
         )
         if (
             destination_result.entries is None
-            and effective_destination_page_numbers is None
+            and external_destination_page_numbers is None
         ):
             raise ValueError(
                 "The three-stage TOC pipeline requires the destination stage "
@@ -235,7 +229,7 @@ class TocPipelineCoreEngine(TocCoreEngine):
             toc_page_keys,
         )
         destination_page_numbers = _filter_destination_page_numbers(
-            effective_destination_page_numbers,
+            external_destination_page_numbers,
             pages,
             toc_page_keys,
         )

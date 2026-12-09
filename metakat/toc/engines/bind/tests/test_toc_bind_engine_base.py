@@ -23,7 +23,7 @@ from metakat.toc.engines.core.models import (
 )
 from metakat.common.models import AgentRole, AltoRefs, BoundingBox, PageDimensions
 from metakat.common.vlm import VLMCallReport
-from metakat.toc.engines.core.physical_page_numbers.parsers import (
+from metakat.page_number.engines.core.page_number_parsers import (
     DecoratedPageNumberParser,
 )
 from metakat.schemas.base_objects import (

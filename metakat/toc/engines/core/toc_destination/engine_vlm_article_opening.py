@@ -95,7 +95,7 @@ class TocDestinationEngineVLMArticleOpening:
     def process(self, pages) -> TocDestinationResult:
         proposals, reports = [], []
         if not pages:
-            return TocDestinationResult(entries=(), page_numbers=None)
+            return TocDestinationResult(entries=())
         with serve(self.local) as api_url:
             client = VLMClient(replace(self.vlm_config, api_url=api_url), self.client, local=True)
             for page in pages:
@@ -115,7 +115,6 @@ class TocDestinationEngineVLMArticleOpening:
         logger.info("Article destination stage proposed %d opening(s) from %d scans", len(proposals), len(pages))
         return TocDestinationResult(
             entries=tuple(proposals),
-            page_numbers=None,
             reports=tuple(reports),
         )
 

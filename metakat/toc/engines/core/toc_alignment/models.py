@@ -8,7 +8,7 @@ from metakat.toc.engines.core.models import (
     TocPageInput,
     TocResult,
 )
-from metakat.toc.engines.core.physical_page_numbers.models import (
+from metakat.page_number.engines.core.models import (
     PhysicalPageNumberEvidence,
 )
 

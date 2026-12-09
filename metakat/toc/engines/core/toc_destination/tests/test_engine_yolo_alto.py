@@ -53,78 +53,7 @@ def destination_engine(
     return _build
 
 
-def test_page_dimensions_use_metadata_precedence_then_image(tmp_path, page_image):
-    image_path = tmp_path / "page.jpg"
-    page_image(image_path, size=(400, 300))
-    common = {
-        "page_key": "page",
-        "position": 0,
-        "image_path": image_path,
-        "alto_path": tmp_path / "page.xml",
-    }
-
-    assert (
-        TocDestinationEngineYOLOALTO._page_height(
-            TocPageInput(
-                **common,
-                image_dimensions=PageDimensions(100, 120),
-                alto_dimensions=PageDimensions(100, 240),
-            )
-        )
-        == 120
-    )
-    assert (
-        TocDestinationEngineYOLOALTO._page_height(
-            TocPageInput(
-                **common,
-                alto_dimensions=PageDimensions(100, 240),
-            )
-        )
-        == 240
-    )
-    assert (
-        TocDestinationEngineYOLOALTO._page_height(TocPageInput(**common))
-        == 300
-    )
-    assert (
-        TocDestinationEngineYOLOALTO._page_width(
-            TocPageInput(
-                **common,
-                image_dimensions=PageDimensions(110, 120),
-                alto_dimensions=PageDimensions(210, 240),
-            )
-        )
-        == 110
-    )
-    assert (
-        TocDestinationEngineYOLOALTO._page_width(
-            TocPageInput(
-                **common,
-                alto_dimensions=PageDimensions(210, 240),
-            )
-        )
-        == 210
-    )
-    assert (
-        TocDestinationEngineYOLOALTO._page_width(TocPageInput(**common))
-        == 400
-    )
-
-
-def test_page_height_fails_when_image_cannot_be_read(tmp_path):
-    image_path = tmp_path / "page.jpg"
-    image_path.write_text("not an image", encoding="utf-8")
-    page = TocPageInput(
-        "page",
-        0,
-        image_path,
-        tmp_path / "page.xml",
-    )
-    with pytest.raises(ValueError, match="Unable to read page height"):
-        TocDestinationEngineYOLOALTO._page_height(page)
-
-
-def test_destination_engine_collects_titles_and_page_numbers(
+def test_destination_engine_collects_titles(
     tmp_path,
     destination_engine,
     alignment_page,
@@ -151,8 +80,7 @@ def test_destination_engine_collects_titles_and_page_numbers(
         if position == 0:
             regions = [
                 region(0, "nadpis v textu", "Destination", 10, 10),
-                region(1, "cislo strany", "wrong", 500, 900, confidence=0.5),
-                region(2, "cislo strany", "005", 500, 930, confidence=0.95),
+                region(1, "cislo strany", "005", 500, 930, confidence=0.95),
             ]
         elif position == 1:
             regions = [region(0, "cislo strany", "XIV", 500, 900)]
@@ -170,14 +98,10 @@ def test_destination_engine_collects_titles_and_page_numbers(
         "Destination",
         "Second",
     )
-    assert {item.page_key: item.text for item in result.page_numbers} == {
-        "page-0": "005",
-        "page-1": "XIV",
-    }
     assert aligner.call_count == 1
     assert (
-        "TOC destination stage collected 2 destination entry/entries and 2 "
-        "destination page number(s) from 3 page(s)"
+        "TOC destination stage collected 2 destination entry/entries "
+        "from 3 page(s)"
         in "\n".join(_records(caplog))
     )
 
@@ -186,7 +110,6 @@ def test_destination_engine_handles_empty_input(destination_engine):
     engine = destination_engine()
     result = engine.process(())
     assert result.entries == ()
-    assert result.page_numbers == ()
 
 
 def _typed(position, page_type=None, confidence=None):

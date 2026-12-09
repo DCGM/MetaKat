@@ -10,7 +10,7 @@ from metakat.toc.engines.core.models import (
     TocPageNumberKind,
 )
 from metakat.common.models import DetectionEvidence
-from metakat.toc.engines.core.physical_page_numbers.models import (
+from metakat.page_number.engines.core.models import (
     PageNumberNumeralSystem,
 )
 

@@ -25,7 +25,7 @@ from metakat.toc.engines.core.toc_page_number_parsers import (
     ArabicRomanTocPageNumberParser,
 )
 from metakat.common.models import BoundingBox, DetectionEvidence
-from metakat.toc.engines.core.physical_page_numbers.parsers import (
+from metakat.page_number.engines.core.page_number_parsers import (
     DecoratedPageNumberParser,
 )
 

@@ -82,18 +82,16 @@ def test_wrapper_prunes_titleless_results_and_splices_children(evidence, caplog)
     assert "Pruned 1 titleless TOC entry" in _messages(caplog)
 
 
-def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
+def test_wrapper_runs_three_stages_without_external_page_numbers(
     tmp_path,
     write_engine_config,
     read_engine_config,
     pipeline_inputs,
     evidence,
-    physical_page_number,
     caplog,
 ):
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
     image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
-    page_number = physical_page_number("001", "destination")
     entry = TocEntryBase("toc", evidence("Destination title", "toc"))
     extraction_engine = types.SimpleNamespace(
         process=lambda pages: TocBase((entry,))
@@ -106,7 +104,6 @@ def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
                     evidence("Destination title", "destination")
                 ),
             ),
-            page_numbers=(page_number,),
         )
     )
     expected = TocResult(())
@@ -137,7 +134,7 @@ def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
     assert tuple(page.page_key for page in aligned_inputs[0]["toc_pages"]) == (
         "toc",
     )
-    assert aligned_inputs[0]["destination_page_numbers"] == (page_number,)
+    assert aligned_inputs[0]["destination_page_numbers"] is None
     log_output = _messages(caplog)
     assert "Starting TOC extraction stage" in log_output
     assert "Completed TOC extraction stage" in log_output
@@ -147,7 +144,7 @@ def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
     assert "Completed TOC alignment stage" in log_output
 
 
-def test_wrapper_prefers_supplied_page_numbers_and_validates_them(
+def test_wrapper_uses_supplied_page_numbers_and_validates_them(
     tmp_path,
     write_engine_config,
     read_engine_config,
@@ -163,10 +160,7 @@ def test_wrapper_prefers_supplied_page_numbers_and_validates_them(
         process=lambda pages: TocBase((entry,))
     )
     destination_engine = types.SimpleNamespace(
-        process=lambda pages: TocDestinationResult(
-            entries=(),
-            page_numbers=(physical_page_number("1", "destination"),),
-        )
+        process=lambda pages: TocDestinationResult(entries=())
     )
     aligned_inputs = []
     alignment_engine = types.SimpleNamespace(
@@ -399,10 +393,6 @@ def test_wrapper_passes_all_pages_and_filters_toc_evidence(
                         evidence("Destination title", "destination")
                     ),
                 ),
-                page_numbers=(
-                    physical_page_number("i", "toc"),
-                    physical_page_number("1", "destination"),
-                ),
             )
         )
     )
@@ -438,9 +428,7 @@ def test_wrapper_passes_all_pages_and_filters_toc_evidence(
             "destination",
         )
         assert tuple(page.page_key for page in inputs["toc_pages"]) == ("toc",)
-    assert received_inputs[0]["destination_page_numbers"] == (
-        physical_page_number("1", "destination"),
-    )
+    assert received_inputs[0]["destination_page_numbers"] is None
     for inputs in received_inputs:
         assert tuple(
             item.title.page_key for item in inputs["destination_entries"]
@@ -478,15 +466,13 @@ def test_wrapper_rejects_unknown_and_duplicate_destination_evidence(
     if case == "unknown-page-key":
         dest_result = TocDestinationResult(
             entries=(DestinationEntry(evidence("Unknown", "unknown")),),
-            page_numbers=(),
         )
+        supplied_page_numbers = None
     else:
-        dest_result = TocDestinationResult(
-            entries=(),
-            page_numbers=(
-                physical_page_number("1", "destination"),
-                physical_page_number("2", "destination"),
-            ),
+        dest_result = TocDestinationResult(entries=())
+        supplied_page_numbers = (
+            physical_page_number("1", "destination"),
+            physical_page_number("2", "destination"),
         )
 
     engine = TocPipelineCoreEngine(
@@ -502,6 +488,7 @@ def test_wrapper_rejects_unknown_and_duplicate_destination_evidence(
             image_paths,
             alto_paths,
             page_types=[("tableOfContents", 0.9), ("normalPage", 0.9)],
+            page_numbers=supplied_page_numbers,
         )
 
     alignment_engine.process.assert_not_called()

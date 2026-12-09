@@ -89,7 +89,7 @@ class PhysicalPageNumberParser(ABC):
         page_key: str,
         text: str,
         confidence: float,
-        bbox: BoundingBox,
+        bbox: BoundingBox | None,
         alto: AltoRefs = AltoRefs(),
     ) -> PhysicalPageNumberEvidence:
         parsed = cls._parse_text(text)

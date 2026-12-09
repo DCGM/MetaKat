@@ -23,7 +23,7 @@ from metakat.toc.engines.core.pipeline_utils import (
     normalize_text,
 )
 from metakat.engine_config import require_config_mapping
-from metakat.toc.engines.core.physical_page_numbers.models import (
+from metakat.page_number.engines.core.models import (
     PageNumberNumeralSystem,
     PhysicalPageNumberEvidence,
 )

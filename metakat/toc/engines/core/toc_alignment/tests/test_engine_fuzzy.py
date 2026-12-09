@@ -22,7 +22,7 @@ from metakat.toc.engines.core.models import (
     TocBase,
     TocResult,
 )
-from metakat.toc.engines.core.physical_page_numbers.models import PageNumberNumeralSystem
+from metakat.page_number.engines.core.models import PageNumberNumeralSystem
 
 ALIGNMENT_LOGGER = (
     "metakat.toc.engines.core.toc_alignment.engine_fuzzy"

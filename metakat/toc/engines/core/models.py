@@ -7,7 +7,7 @@ from pathlib import Path
 from metakat.common.models import AgentRole, DetectionEvidence, PageDimensions
 from metakat.common.vlm.report import VLMCallReport
 from metakat.schemas.base_objects import ArticleGenre, ClassifiedValue, NameType, TocEntryKind
-from metakat.toc.engines.core.physical_page_numbers.models import (
+from metakat.page_number.engines.core.models import (
     PageNumberNumeralSystem,
     PageNumberTextCase,
     apply_page_number_text_case,

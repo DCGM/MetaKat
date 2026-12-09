@@ -46,7 +46,7 @@ def test_article_aligns_title_without_box_and_excludes_toc_from_destinations(tmp
 
     def destinations(pages):
         seen.extend(page.page_key for page in pages)
-        return TocDestinationResult(entries=(proposal,), page_numbers=None)
+        return TocDestinationResult(entries=(proposal,))
 
     engine = TocPipelineCoreEngine(
         {"name": "toc_core_engine_pipeline"},
@@ -151,7 +151,7 @@ def test_untitled_review_survives_alignment_and_binding_with_strict_provenance(t
         proposals = TocDestinationEngineVLMArticleOpening._proposals(pages[0], [{**review, "titleInfo": None}])
         assert proposals[0].title is None
         assert proposals[0].reviewed_works[0].title.text == "Book"
-        return TocDestinationResult(entries=(proposals if with_opening else ()), page_numbers=None)
+        return TocDestinationResult(entries=(proposals if with_opening else ()))
 
     engine = TocPipelineCoreEngine(
         {"name": "toc_core_engine_pipeline"},

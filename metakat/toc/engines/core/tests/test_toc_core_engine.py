@@ -89,7 +89,6 @@ def test_destination_evidence_capabilities_default_to_unavailable():
     result = TocDestinationResult()
 
     assert result.entries is None
-    assert result.page_numbers is None
 
 
 def test_base_retains_name_and_arbitrary_config(
