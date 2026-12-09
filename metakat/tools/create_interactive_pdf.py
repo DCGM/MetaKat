@@ -63,6 +63,81 @@ _SIDE_COLORS = {"left": (0.2, 0.55, 0.9), "right": (0.9, 0.35, 0.6),
                 "singlePage": (0.85, 0.7, 0.1)}
 _PAGE_NUMBER_COLORS = {"missing": (0.8, 0.8, 0.8), "bracketed": (0.65, 0.4, 0.85),
                        "discontinuity": (0.95, 0.15, 0.12), "normal": (0.2, 0.7, 0.4)}
+_INTERNAL_PART_TYPES = frozenset({
+    DocumentType.CHAPTER.value,
+    DocumentType.ARTICLE.value,
+})
+
+_INTERNAL_PART_ANNOTATION_FIELDS = (
+    # Titles & designations
+    "designationTocPage",
+    "partNumberTocPage",
+    "titleTocPage",
+    "subTitleTocPage",
+    "partNumber",
+    "title",
+    "subTitle",
+    # Agents (TOC page)
+    "authorTocPage",
+    "editorTocPage",
+    "translatorTocPage",
+    "illustratorTocPage",
+    "photographerTocPage",
+    "composerTocPage",
+    "reviewerTocPage",
+    "issuingBodyTocPage",
+    "contributorTocPage",
+    "otherTocPage",
+    "etalTocPage",
+    "authorCipherTocPage",
+    # Agents (destination page)
+    "author",
+    "editor",
+    "translator",
+    "illustrator",
+    "photographer",
+    "composer",
+    "reviewer",
+    "issuingBody",
+    "contributor",
+    "other",
+    "etal",
+    "authorCipher",
+    # Reviewed works (TOC & destination pages)
+    "reviewedWorkTitleTocPage",
+    "reviewedWorkAuthorTocPage",
+    "reviewedWorkCitationTocPage",
+    "reviewedWorkTitle",
+    "reviewedWorkAuthor",
+    "reviewedWorkImprint",
+    "reviewedWorkCitation",
+    # Classification & abstracts
+    "articleGenre",
+    "language",
+    "abstractTocPage",
+    "abstract",
+    # Page references & numbers
+    "pageReferenceTocPage",
+    "pageNumberStartTocPage",
+    "pageNumberEndTocPage",
+)
+
+_TOC_EVIDENCE_FIELDS = (
+    "designationTocPage",
+    "partNumberTocPage",
+    "titleTocPage",
+    "subTitleTocPage",
+    "authorTocPage",
+    "editorTocPage",
+    "authorCipherTocPage",
+    "reviewedWorkTitleTocPage",
+    "reviewedWorkAuthorTocPage",
+    "reviewedWorkCitationTocPage",
+    "pageReferenceTocPage",
+    "pageNumberStartTocPage",
+    "pageNumberEndTocPage",
+)
+
 _BIBLIO_FIELD_NAMES = (
     "title",
     "subTitle",
@@ -687,7 +762,7 @@ def _build_outline(
     chapters = [
         element
         for element in metakat_io.elements
-        if element.type == DocumentType.CHAPTER.value
+        if element.type in _INTERNAL_PART_TYPES
     ]
     group_by_container_id = {group.container.id: group for group in groups}
     group_by_chapter_id: dict[UUID, LowestDocumentGroup] = {}
@@ -891,9 +966,13 @@ def _container_label(group: LowestDocumentGroup) -> str:
 
 
 def _chapter_label(chapter: MetakatChapter) -> str | None:
-    title = _value_text(chapter.titleTocPage)
-    if title is None:
-        title = _value_text(chapter.title)
+    title = (
+        _value_text(chapter.titleTocPage)
+        or _value_text(chapter.title)
+        or _value_text(chapter.reviewedWorkTitleTocPage)
+        or _value_text(chapter.reviewedWorkTitle)
+        or _value_text(chapter.designationTocPage)
+    )
     parts = (
         _value_text(chapter.partNumberTocPage),
         title,
@@ -917,12 +996,17 @@ def _insert_toc_links(
     chapters = [
         element
         for element in metakat_io.elements
-        if element.type == DocumentType.CHAPTER.value
+        if element.type in _INTERNAL_PART_TYPES
     ]
     elements_by_id = {element.id: element for element in metakat_io.elements}
     group_by_container_id = {group.container.id: group for group in groups}
     for chapter in chapters:
         destination = chapter_destinations.get(chapter.id)
+        subject = (
+            "Article metadata"
+            if chapter.type == DocumentType.ARTICLE.value
+            else "Chapter metadata"
+        )
         description = _chapter_annotation_text(
             chapter,
             _chapter_level(chapter, elements_by_id),
@@ -985,7 +1069,7 @@ def _insert_toc_links(
                         source_rectangle,
                     ),
                     description,
-                    subject="Chapter metadata",
+                    subject=subject,
                 )
 
         if destination is None:
@@ -1003,10 +1087,15 @@ def _insert_toc_links(
                 description,
             )
 
+        destination_anchor = (
+            _first(chapter.title)
+            or _first(chapter.reviewedWorkTitle)
+            or _first(chapter.partNumber)
+        )
         destination_title = _evidence_rectangle(
             pymupdf,
             document,
-            _first(chapter.title),
+            destination_anchor,
             detection_to_bbox,
             detection_to_page,
             rendered_by_page_id,
@@ -1032,7 +1121,7 @@ def _insert_toc_links(
                         destination_title_rectangle,
                     ),
                     description,
-                    subject="Chapter metadata",
+                    subject=subject,
                 )
 
         if destination_title_rectangle is not None:
@@ -1060,7 +1149,7 @@ def _chapter_level(
 ) -> int:
     level = 1
     current = elements_by_id.get(chapter.parent_id)
-    while current is not None and current.type == DocumentType.CHAPTER.value:
+    while current is not None and current.type in _INTERNAL_PART_TYPES:
         level += 1
         current = elements_by_id.get(current.parent_id)
     return level
@@ -1070,19 +1159,11 @@ def _chapter_annotation_text(
     chapter: MetakatChapter,
     level: int,
 ) -> str:
-    fields = (
-        ("designationTocPage", chapter.designationTocPage),
-        ("partNumberTocPage", chapter.partNumberTocPage),
-        ("titleTocPage", chapter.titleTocPage),
-        ("title", chapter.title),
-        ("pageReferenceTocPage", chapter.pageReferenceTocPage),
-        ("pageNumberStartTocPage", chapter.pageNumberStartTocPage),
-        ("pageNumberEndTocPage", chapter.pageNumberEndTocPage),
-    )
+    heading = "Article" if chapter.type == DocumentType.ARTICLE.value else "Chapter"
     lines = [
         _bibliographic_line(field_name, value)
-        for field_name, values in fields
-        for value in (values or [])
+        for field_name in _INTERNAL_PART_ANNOTATION_FIELDS
+        for value in (getattr(chapter, field_name, None) or [])
     ]
     lines.append(f"level: {level}")
     if chapter.entryKindTocPage is not None:
@@ -1091,7 +1172,7 @@ def _chapter_annotation_text(
     lines.append(f"pageIndexTocPage: {chapter.pageIndexTocPage}")
     lines.append(f"pageIndexStart: {_indices(chapter.pageIndexStart)}")
     lines.append(f"pageIndexEnd: {_indices(chapter.pageIndexEnd)}")
-    return "\n".join(("Chapter", *lines))
+    return "\n".join((heading, *lines))
 
 
 def _insert_described_link(pymupdf, page, link: dict, description: str) -> None:
@@ -1400,13 +1481,8 @@ def _toc_evidence(
     # What the TOC entry itself says, which is what the TOC link covers. The
     # unsuffixed title is the chapter's own heading, read on another page.
     result = []
-    for field_name in (
-        "titleTocPage",
-        "subTitleTocPage",
-        "partNumberTocPage",
-        "pageNumberStartTocPage",
-    ):
-        for value in getattr(chapter, field_name) or []:
+    for field_name in _TOC_EVIDENCE_FIELDS:
+        for value in getattr(chapter, field_name, None) or []:
             page_id = detection_to_page.get(value.id)
             bbox = detection_to_bbox.get(value.id)
             if page_id not in rendered_by_page_id or bbox is None:

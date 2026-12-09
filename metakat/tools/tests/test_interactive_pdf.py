@@ -856,3 +856,77 @@ def test_a_single_issue_is_still_shown_under_its_periodical_and_volume(tmp_path,
 
     with pymupdf.open(output) as document:
         assert document.get_toc() == [[1, "periodical", 1], [2, "volume", 1], [3, "issue", 1]]
+
+
+def test_articles_get_outline_toc_links_and_full_metadata_tooltips(tmp_path, page_image):
+    from metakat.schemas.base_objects import MetakatArticle
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("Číslo 1", .9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    dest_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    rev_title_toc = _v("Dějiny národu českého", .95)
+    rev_title_dst = _v("Dějiny národu českého", .9)
+    cipher_toc = _v("Č. P.", .95)
+    author_dst = _v("F. Palacký", .9)
+    page_num_toc = _v("2", .95)
+
+    article = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        reviewedWorkTitleTocPage=[rev_title_toc],
+        reviewedWorkTitle=[rev_title_dst],
+        authorCipherTocPage=[cipher_toc],
+        reviewedWorkAuthor=[author_dst],
+        pageNumberStartTocPage=[page_num_toc],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+        pageIndexEnd=_run(2),
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, dest_page, article],
+        page_to_image_mapping={toc_page.id: "p0.jpg", dest_page.id: "p1.jpg"},
+        detection_to_page_mapping={
+            rev_title_toc.id: toc_page.id,
+            cipher_toc.id: toc_page.id,
+            page_num_toc.id: toc_page.id,
+            rev_title_dst.id: dest_page.id,
+        },
+        detection_to_bbox={
+            rev_title_toc.id: (10, 20, 40, 12),
+            cipher_toc.id: (55, 20, 15, 12),
+            page_num_toc.id: (75, 20, 10, 12),
+            rev_title_dst.id: (10, 15, 50, 14),
+        },
+    )
+    output = tmp_path / "article.pdf"
+
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as document:
+        assert document.get_toc() == [
+            [1, "Dějiny národu českého | 2", 2],
+        ]
+        toc_notes = [
+            annot.info.get("content", "")
+            for annot in document[0].annots()
+            if annot.info.get("subject") == "Article metadata"
+        ]
+        assert len(toc_notes) == 1
+        note = toc_notes[0]
+        assert note.startswith("Article\n")
+        assert "authorCipherTocPage: Č. P. (0.95)" in note
+        assert "reviewedWorkTitleTocPage: Dějiny národu českého (0.95)" in note
+        assert "reviewedWorkTitle: Dějiny národu českého (0.90)" in note
+        assert "reviewedWorkAuthor: F. Palacký (0.90)" in note
+
+        dest_notes = [
+            annot.info.get("content", "")
+            for annot in document[1].annots()
+            if annot.info.get("subject") == "Article metadata"
+        ]
+        assert len(dest_notes) == 1
+        assert document[0].get_links() and document[1].get_links()

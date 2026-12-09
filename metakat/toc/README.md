@@ -6,14 +6,14 @@
 - [TOC core engine contract](#toc-core-engine-contract)
 - [Replaceable three-stage pipeline processing](#replaceable-three-stage-pipeline-processing)
   - [Shared pipeline types](#shared-pipeline-types)
-  - [Stage 1 contract: TOC page analysis](#stage-1-contract-toc-page-analysis)
-  - [Stage 2 contract: TOC extraction](#stage-2-contract-toc-extraction)
+  - [Stage 1 contract: TOC extraction](#stage-1-contract-toc-extraction)
+  - [Stage 2 contract: TOC destination](#stage-2-contract-toc-destination)
   - [Stage 3 contract: TOC alignment](#stage-3-contract-toc-alignment)
   - [Pipeline wrapper orchestration](#pipeline-wrapper-orchestration)
   - [Pipeline configuration and extension](#pipeline-configuration-and-extension)
 - [Available stage implementations](#available-stage-implementations)
-  - [Stage 1: TOC page analysis](#stage-1-toc-page-analysis)
-  - [Stage 2: TOC extraction](#stage-2-toc-extraction)
+  - [Stage 1: TOC extraction](#stage-1-toc-extraction)
+  - [Stage 2: TOC destination](#stage-2-toc-destination)
   - [Stage 3: TOC alignment](#stage-3-toc-alignment)
 - [TOC page-number parsers](#toc-page-number-parsers)
   - [Arabic and Roman TOC page-number parser](#arabic-and-roman-toc-page-number-parser)
@@ -167,37 +167,38 @@ flowchart LR
     P[Images + ALTO + optional physical page numbers]
     A[1. Chapter page analysis]
     E[2. Chapter extraction]
-    L[3. Chapter alignment]
+    L[3. TOC alignment]
     T[TocResult]
     B[MetaKat bind engine]
-    M[MetakatIO with chapters and geometry maps]
+    M[MetakatIO with chapters/articles and geometry maps]
 
-    P --> A
-    A -- selected TOC pages --> E
-    A -- selected TOC pages + optional destination evidence --> L
-    E -- one reference TOC tree --> L
-    P -- all document pages --> L
+    P -- "tableOfContents pages (via page_type)" --> E
+    E -- "reference TocBase" --> L
+    P -- "non-TOC pages (when TocBase non-empty)" --> A
+    A -- "DestinationEntry proposals" --> L
+    P -- "all document pages + external page_numbers" --> L
     L --> T --> B --> M
 ```
 
-The pipeline processes one document as follows:
+The pipeline selects the TOC scan run directly from the `page_type` stage
+(`toc_pages_from_page_types` in `metakat.toc.engines.core.toc_pages`) and then
+processes one document through three stages:
 
-1. **[Chapter page analysis](#stage-1-contract-toc-page-analysis)** examines all
-   document pages, selects the pages that
-   form the reference TOC, and may also produce title and physical-page-number
-   evidence for possible destination pages.
-2. **[Chapter extraction](#stage-2-contract-toc-extraction)** processes the
-   selected TOC pages together and produces
-   one hierarchical `TocBase` containing the entries read from the TOC.
-3. **[Chapter alignment](#stage-3-contract-toc-alignment)** combines that hierarchy
-   with the complete ordered page
-   sequence and the available destination evidence. It resolves TOC entries
-   to destination pages where possible and returns `TocResult`.
+1. **[TOC extraction](#stage-1-contract-toc-extraction)** processes the
+   selected TOC pages together and produces one hierarchical `TocBase`
+   containing the entries read from the TOC.
+2. **[TOC destination](#stage-2-contract-toc-destination)** runs on the
+   non-TOC pages (skipped when extraction returns no entries) and produces
+   candidate `DestinationEntry` items (titles, subtitles, agents, reviewed
+   works, etc.) located on possible destination pages.
+3. **[TOC alignment](#stage-3-contract-toc-alignment)** combines that hierarchy
+   with the complete ordered page sequence, destination entries, and externally
+   supplied physical page numbers (from the `page_number` stage). It resolves
+   TOC entries to destination pages where possible and returns `TocResult`.
 
 The resulting `TocResult` is passed to the
 [MetaKat bind engine](#available-bind-implementation). Validation,
-evidence-source precedence, early termination, and the exact stage handoffs
-are described in
+early termination, and the exact stage handoffs are described in
 [Pipeline wrapper orchestration](#pipeline-wrapper-orchestration).
 
 The models in this section form the stable boundaries between the three
@@ -206,9 +207,9 @@ it honors the corresponding interface and field meanings.
 
 | Stage | Reads | Produces |
 |---|---|---|
-| [Chapter page analysis](#stage-1-contract-toc-page-analysis) | `Sequence[TocPageInput]` | `TocPageAnalysisResult` |
-| [Chapter extraction](#stage-2-contract-toc-extraction) | `Sequence[TocPageInput]` | `TocBase` |
-| [Chapter alignment](#stage-3-contract-toc-alignment) | All document `TocPageInput` pages, selected TOC pages, `TocBase`, and optional destination-title and physical-number evidence | `TocResult` |
+| [TOC extraction](#stage-1-contract-toc-extraction) | Selected TOC `Sequence[TocPageInput]` | `TocBase` |
+| [TOC destination](#stage-2-contract-toc-destination) | Non-TOC `Sequence[TocPageInput]` | `TocDestinationResult` |
+| [TOC alignment](#stage-3-contract-toc-alignment) | All document `TocPageInput` pages, selected TOC pages, `TocBase`, `destination_entries`, and external `destination_page_numbers` | `TocResult` |
 
 ### Shared pipeline types
 
@@ -303,9 +304,9 @@ confidence and source geometry.
 #### `PhysicalPageNumberEvidence`
 
 `PhysicalPageNumberEvidence` represents a number printed on a possible
-destination page. It is defined in the page-number core package and is shared
-by the [chapter core input](#toc-core-engine-contract),
-[stage 1](#stage-1-contract-toc-page-analysis), and
+destination page. It is defined in `metakat.page_number.engines.core.models`
+and is supplied externally by the `page_number` stage through the
+[TOC core input](#toc-core-engine-contract) into
 [stage 3](#stage-3-contract-toc-alignment):
 
 ```python
@@ -329,77 +330,7 @@ letter case with `case="lowercase"` or `case="uppercase"`. It returns `None`
 when parsing failed. `output_text(case=None)` returns the same normalized
 value when available and otherwise falls back to the original `text`.
 
-### Stage 1 contract: TOC page analysis
-
-#### Input
-
-```python
-process(
-    pages: Sequence[TocPageInput],
-) -> TocPageAnalysisResult
-```
-
-The input is the complete ordered document, not just suspected TOC pages.
-Every item supplies the image and ALTO pair needed for analysis, and the page
-type the page-type stage gave the page with its confidence (`page_type`,
-`page_type_confidence`, None without one). The chapter bind passes the page
-types of the document's pages to the core as `page_types`, a
-`(PageType value, confidence)` or None per page.
-
-#### Output
-
-```python
-TocPageAnalysisResult(
-    toc_pages: tuple[TocPageInput, ...],
-    destination_chapters:
-        tuple[DestinationPageEvidence, ...] | None = None,
-    destination_page_numbers: tuple[
-        PhysicalPageNumberEvidence, ...
-    ] | None = None,
-)
-```
-
-| Field | Produced information |
-|---|---|
-| `toc_pages` | Ordered pages identified as the source of the reference TOC, represented by the original `TocPageInput` objects. |
-| `destination_chapters` | Candidate title evidence located on pages outside `toc_pages`. `None` means destination-title detection is not implemented; `()` means it is implemented but found nothing. |
-| `destination_page_numbers` | Physical page-number evidence located on pages outside `toc_pages`. `None` means physical-number detection is not implemented; `()` means it is implemented but found nothing. |
-| `propose_destinations` | Optional callable for a destination reader that runs after TOC extraction. It receives the non-TOC pages and returns title proposals and VLM call reports. |
-
-Every `toc_pages` item must have a `page_key` present in the stage input, and
-each page key may occur at most once. The pipeline raises `ValueError` when
-stage 1 returns an unknown or duplicate TOC page key.
-
-Each item in `destination_chapters` is represented as:
-
-```python
-DestinationPageEvidence(
-    title: DetectionEvidence,
-)
-```
-
-The nested `title.page_key` identifies the possible destination page. Multiple
-title detections may belong to the same page; they remain separate candidates
-for alignment.
-
-Each item in `destination_page_numbers` is the fully parsed
-[`PhysicalPageNumberEvidence`](#physicalpagenumberevidence) model.
-Stage 1, rather than [stage 3](#stage-3-contract-toc-alignment), is responsible
-for choosing and parsing at most one physical number per destination page. If
-stage 1 returns more than one
-item with the same `page_key`, the pipeline raises `ValueError`.
-
-For use in the three-stage pipeline, stage 1 must implement at least one of
-`destination_chapters` or `destination_page_numbers`, unless physical page
-numbers are supplied externally through the chapter core input. If neither
-stage-1 capability is implemented and no external page-number sequence is
-provided, the [pipeline wrapper](#pipeline-wrapper-orchestration) raises
-`ValueError` before [stage 2](#stage-2-contract-toc-extraction).
-
-The registered stage-1 implementation is documented under
-[Stage 1: TOC page analysis](#stage-1-toc-page-analysis).
-
-### Stage 2 contract: TOC extraction
+### Stage 1 contract: TOC extraction
 
 #### Input
 
@@ -409,18 +340,19 @@ process(
 ) -> TocBase
 ```
 
-The input is exactly
-[`TocPageAnalysisResult.toc_pages`](#stage-1-contract-toc-page-analysis).
+The input is the ordered TOC scan run selected by `toc_pages_from_page_types`
+from the `page_type` stage (`tableOfContents` pages).
 
 #### Output
 
 ```python
 TocBase(
-    chapters: tuple[TocEntryBase, ...],
+    entries: tuple[TocEntryBase, ...],
+    reports: tuple[VLMCallReport, ...] = (),
 )
 ```
 
-`chapters` contains the top-level entries of one logical TOC. The result
+`entries` contains the top-level entries of one logical TOC. The result
 represents all selected TOC pages together. It is not one tree per physical
 TOC page. Each extracted TOC entry is represented as:
 
@@ -433,6 +365,9 @@ TocEntryBase(
     agents_toc_page: tuple[TocAgent, ...] = (),
     etal_toc_page: DetectionEvidence | None = None,
     part_number_toc_page: DetectionEvidence | None = None,
+    designation_toc_page: DetectionEvidence | None = None,
+    author_ciphers_toc_page: tuple[DetectionEvidence, ...] = (),
+    reviewed_works_toc_page: tuple[TocReviewedWork, ...] = (),
     page_number_toc_page: TocPageNumberEvidence | None = None,
     page_reference_toc_page: DetectionEvidence | None = None,
     page_runs_toc_page: tuple[TocPageRun, ...] | None = None,
@@ -444,16 +379,19 @@ TocEntryBase(
 | Field | Meaning |
 |---|---|
 | `toc_page_key` | Physical TOC page containing the entry. It is present even when the entry has no title evidence. |
-| `title_toc_page` | Chapter title detected on the TOC page. This remains distinct from a title later found on the destination page, which `TocEntryResult` holds as `title`. |
-| `subtitle_toc_page` | Optional subtitle completing the entry's title on the TOC page; the VLM engine reads it, the YOLO engine has none. |
-| `agents_toc_page` | The persons and bodies printed with the entry - a byline before or after the title - in printed order, each a `TocAgent`: its `role` (`AgentRole`, the MetaKat field it goes to), its `name` evidence, its `type` (`NameType`, `None` when unknown), its `terms_of_address`, its life `dates`, its `descriptions` (position, profession) and its `affiliations` (the institutions it belongs to) evidence. The VLM engine reads them, the YOLO engine none. |
-| `etal_toc_page` | Optional phrase printed with the agents saying there are more than named ("a kol.", "et al."); bound to `etalTocPage`, a `<name><etal>` of its own in MODS unless the chapter's own page reads one. The VLM engine reads it, the YOLO engine none. |
-| `description_toc_page` | Optional synopsis printed with the entry: what the chapter covers, often with the page numbers of its topics. The YOLO engine fills it from its `Subtitle` class (`podnadpis`), which the annotators put on the synopsis, the VLM engine from `titleInfo[].description`. A description never creates an entry by itself. |
-| `part_number_toc_page` | Optional chapter/section number printed as part of the TOC entry, such as `2.3`. It is not the destination page number. |
-| `page_number_toc_page` | Optional parsed `PageNumber` printed in the TOC entry. It denotes the destination page number and retains the complete source evidence together with normalized semantic values for alignment. |
-| `page_reference_toc_page` | Optional page reference as printed, unparsed, when the engine reads it apart from `page_number_toc_page` (the VLM engine); otherwise the text of `page_number_toc_page` is the printed one. |
-| `page_runs_toc_page` | Optional reference split by the engine into its pages and ranges, in printed order, each a `TocPageRun(start, end)` of printed tokens (`end` `None` for a single page); the VLM engine's `pages`. `None` when the engine does not split it, and the binder splits `page_number_toc_page` by its parsed kind. |
-| `kind_toc_page` | Optional `TocEntryKind` of the entry - `heading`, grouping the entries below it, or `item` - with its confidence; the VLM engine reads it, the YOLO engine has none. |
+| `title_toc_page` | Title detected on the TOC page. Distinct from destination-page evidence held on `TocEntryResult.destination`. |
+| `subtitle_toc_page` | Optional subtitle completing the entry's title on the TOC page; VLM engines read it, the YOLO engine has none. |
+| `agents_toc_page` | The persons and bodies printed with the entry — a byline before or after the title — in printed order, each a `TocAgent`: `role` (`AgentRole`), `name`, `type` (`NameType`), `terms_of_address`, `dates`, `descriptions`, and `affiliations`. |
+| `etal_toc_page` | Optional phrase printed with the agents saying there are more than named (`"a kol."`, `"et al."`); bound to `etalTocPage`. |
+| `description_toc_page` | Optional synopsis printed with the entry. |
+| `part_number_toc_page` | Optional normalized chapter/section number printed as part of the TOC entry (e.g. `2.3`, `I`). |
+| `designation_toc_page` | Optional printed designation/label as written on the TOC page (e.g. `Kapitola I.`). |
+| `author_ciphers_toc_page` | Optional author initials/ciphers/pseudonym codes printed on the TOC page; bound to `authorCipherTocPage`. |
+| `reviewed_works_toc_page` | Optional reviewed works read from the TOC page (supports multiple reviews per entry), each a `TocReviewedWork(title, subtitle, agents, etal, imprint, citation)`; bound to `reviewedWork*TocPage` fields. |
+| `page_number_toc_page` | Optional parsed `PageNumber` printed in the TOC entry. Retains the complete source evidence together with normalized semantic values (`NormalizedTocPageNumberItem`) for alignment. |
+| `page_reference_toc_page` | Optional page reference as printed, unparsed, when read apart from `page_number_toc_page`. |
+| `page_runs_toc_page` | Optional reference split into pages/ranges, each a `TocPageRun(start, end)`. |
+| `kind_toc_page` | Optional `TocEntryKind` (`heading` or `item`) with confidence. |
 | `children` | Nested TOC entries. The model supports arbitrary hierarchy depth. |
 
 The `TocPageNumberEvidence` model extends `DetectionEvidence`:
@@ -461,17 +399,15 @@ The `TocPageNumberEvidence` model extends `DetectionEvidence`:
 ```python
 TocPageNumberEvidence(DetectionEvidence):
     kind: TocPageNumberKind | None
-    normalized_items: tuple[
-        tuple[str, int, PageNumberNumeralSystem], ...
-    ]
+    normalized_items: tuple[NormalizedTocPageNumberItem, ...]
 ```
 
 The inherited `text` retains the complete source evidence supplied by the
 extraction engine rather than only the numeric token recognized by the
 parser. `kind` is `single`, `range`, or `list` for a successfully parsed page
-number and `None` when parsing failed. Each `normalized_items` tuple
-contains normalized token text, its integer value, and its `arabic` or
-`roman` numeral system. The tuple is empty when parsing failed.
+number and `None` when parsing failed. Each `NormalizedTocPageNumberItem`
+contains `normalized` token text, its integer `value`, and its `arabic` or
+`roman` `numeral_system`. The tuple is empty when parsing failed.
 
 `normalized_text(case=None)` joins normalized items with `-` for a range and
 `,` for a list. `normalized_start(case=None)` returns the first normalized
@@ -480,17 +416,67 @@ range. The optional case is `"lowercase"` or `"uppercase"`; `None` preserves
 the normalized token case. `output_text(case=None)` returns normalized text
 when available and otherwise falls back to the complete original OCR text.
 
-`title_toc_page`, `subtitle_toc_page`, `description_toc_page`, `part_number_toc_page`, and
-`page_number_toc_page` each retain independent text,
-confidence, geometry, and source-page provenance. For every non-null field,
-its `DetectionEvidence.page_key` is expected to equal `toc_page_key`, and its
-bounding box is expected to belong to that TOC page. These expectations are
-not explicitly validated, so the pipeline does not raise an error solely
-because they are violated. The explicit `toc_page_key` identifies the
-physical location of the complete TOC entry.
+Each TOC field retains independent text, confidence, geometry, and source-page
+provenance. The explicit `toc_page_key` identifies the physical location of the
+complete TOC entry.
 
-The registered stage-2 implementation is documented under
-[Stage 2: TOC extraction](#stage-2-toc-extraction).
+The registered stage-1 implementations are documented under
+[Stage 1: TOC extraction](#stage-1-toc-extraction).
+
+### Stage 2 contract: TOC destination
+
+#### Input
+
+```python
+process(
+    pages: Sequence[TocPageInput],
+) -> TocDestinationResult
+```
+
+The input is the ordered sequence of **non-TOC** document pages (excluding the
+selected TOC scan run). The pipeline wrapper skips stage 2 entirely when stage 1
+returns no TOC entries.
+
+#### Output
+
+```python
+TocDestinationResult(
+    entries: tuple[DestinationEntry, ...] | None = None,
+    reports: tuple[VLMCallReport, ...] = (),
+)
+```
+
+| Field | Produced information |
+|---|---|
+| `entries` | Candidate destination entries located on non-TOC pages. `None` means destination detection is not implemented; `()` means it ran but found nothing. |
+| `reports` | Optional `VLMCallReport` records from local/remote VLM calls made during destination reading. |
+
+Each item in `entries` is represented as:
+
+```python
+DestinationEntry(
+    title: DetectionEvidence | None = None,
+    subtitle: DetectionEvidence | None = None,
+    part_number: DetectionEvidence | None = None,
+    designation: DetectionEvidence | None = None,
+    title_versions: tuple[TocTitleVersion, ...] = (),
+    agents: tuple[TocAgent, ...] = (),
+    etal: DetectionEvidence | None = None,
+    author_ciphers: tuple[DetectionEvidence, ...] = (),
+    reviewed_works: tuple[TocReviewedWork, ...] = (),
+    genres: tuple[ClassifiedValue[ArticleGenre], ...] = (),
+    page_key: str | None = None,
+)
+```
+
+`DestinationEntry.effective_page_key` resolves `page_key` or the first available
+evidence `page_key` (`title`, `subtitle`, `part_number`, `designation`,
+`reviewed_works`, `agents`, `author_ciphers`, `title_versions`). Multiple
+destination entries may belong to the same page; they remain separate candidates
+for alignment.
+
+The registered stage-2 implementations are documented under
+[Stage 2: TOC destination](#stage-2-toc-destination).
 
 ### Stage 3 contract: TOC alignment
 
@@ -502,36 +488,35 @@ process(
     pages: Sequence[TocPageInput],
     toc_pages: Sequence[TocPageInput],
     reference_toc: TocBase,
-    destination_chapters:
-        Sequence[DestinationPageEvidence] | None,
-    destination_page_numbers:
-        Sequence[PhysicalPageNumberEvidence] | None,
+    destination_entries: Sequence[DestinationEntry] | None,
+    destination_page_numbers: Sequence[PhysicalPageNumberEvidence] | None,
 ) -> TocResult
 ```
 
 | Argument | Information supplied |
 |---|---|
 | `pages` | Complete ordered document. `position` preserves physical document order, and selected TOC pages remain available to alignment implementations that need them. |
-| `toc_pages` | From [stage 1](#stage-1-contract-toc-page-analysis): `TocPageAnalysisResult.toc_pages`, the ordered subset of `pages` selected as the source of the reference TOC. |
-| `reference_toc` | From [stage 2](#stage-2-contract-toc-extraction): the extracted `TocBase` hierarchy, including TOC text and geometry provenance. |
-| `destination_chapters` | From [stage 1](#stage-1-contract-toc-page-analysis): `TocPageAnalysisResult.destination_chapters`, containing candidate destination-title evidence whose page keys identify possible chapter starts. `None` means the capability is not implemented; an empty sequence means it ran but found nothing. |
-| `destination_page_numbers` | Physical page-number evidence originating either from the external core `page_numbers` input or from [stage 1](#stage-1-contract-toc-page-analysis) as `TocPageAnalysisResult.destination_page_numbers`. Source resolution and precedence are described under [Pipeline wrapper orchestration](#pipeline-wrapper-orchestration). `None` means the capability is not implemented; an empty sequence means it ran but found nothing. Each page may occur at most once. |
+| `toc_pages` | Ordered subset of `pages` selected from `page_type` (`toc_pages_from_page_types`) as the source of the reference TOC. |
+| `reference_toc` | From [stage 1](#stage-1-contract-toc-extraction): the extracted `TocBase` hierarchy, including TOC text and geometry provenance. |
+| `destination_entries` | From [stage 2](#stage-2-contract-toc-destination): `TocDestinationResult.entries`, containing candidate destination entries whose page keys identify possible chapter/article starts. `None` means the capability is not implemented; an empty sequence means it ran but found nothing. |
+| `destination_page_numbers` | Physical page-number evidence supplied externally by the `page_number` stage through the core `page_numbers` input. `None` means unavailable; an empty sequence means supplied with no evidence. Each page may occur at most once. |
 
 
 #### Output
 
 ```python
 TocResult(
-    chapters: tuple[TocEntryResult, ...],
+    entries: tuple[TocEntryResult, ...],
+    reports: tuple[VLMCallReport, ...] = (),
 )
 ```
 
-`chapters` contains the top-level aligned entries of the logical TOC. Each
+`entries` contains the top-level aligned entries of the logical TOC. Each
 aligned TOC entry is represented as:
 
 ```python
 TocEntryResult(TocEntryBase):
-    title: DetectionEvidence | None = None
+    destination: DestinationEntry | None = None
     page_start_key: str | None = None
     page_end_key: str | None = None
     children: tuple[TocEntryResult, ...] = ()
@@ -539,20 +524,19 @@ TocEntryResult(TocEntryBase):
 
 | Additional or overridden field | Meaning |
 |---|---|
-| `title` | Optional title evidence detected on the resolved destination page. This remains distinct from the TOC-page `title_toc_page` inherited from `TocEntryBase`. |
-| `page_start_key` | `TocPageInput.page_key` of the resolved first destination page, or `None` when the chapter was not aligned. |
+| `destination` | Optional `DestinationEntry` matched on the resolved destination page (holding destination `title`, `subtitle`, `agents`, `reviewed_works`, `author_ciphers`, `genres`, etc.). Strictly separate from TOC-page fields inherited from `TocEntryBase`. |
+| `page_start_key` | `TocPageInput.page_key` of the resolved first destination page, or `None` when the entry was not aligned. |
 | `page_end_key` | `TocPageInput.page_key` of the resolved final destination page, whether read from an explicit TOC range or inferred by the stage, or `None` when no end was resolved. |
-| `children` | Nested aligned chapter results. This overrides `TocEntryBase.children` so the recursive elements are `TocEntryResult` objects. |
+| `children` | Nested aligned entry results. This overrides `TocEntryBase.children` so the recursive elements are `TocEntryResult` objects. |
 
 The fields inherited by `TocEntryResult`, including `page_number_toc_page`, retain the
 values and meanings documented for `TocEntryBase` in the
-[stage-2 contract](#stage-2-contract-toc-extraction). An
+[stage-1 contract](#stage-1-contract-toc-extraction). An
 alignment engine adds destination bindings without reparsing, normalizing, or
 otherwise replacing the TOC entry.
 
-Chapters that cannot be connected to a destination may be returned with
-`title=None`, `page_start_key=None`, and
-`page_end_key=None`.
+Entries that cannot be connected to a destination may be returned with
+`destination=None`, `page_start_key=None`, and `page_end_key=None`.
 
 The registered stage-3 implementation is documented under
 [Stage 3: TOC alignment](#stage-3-toc-alignment).
@@ -564,74 +548,54 @@ The registered stage-3 implementation is documented under
 1. It creates one `TocPageInput` per paired image and ALTO file. The image
    filename stem becomes `page_key`, stems must be unique, and `position`
    follows input order.
-2. It passes the complete page sequence to
-   [stage 1](#stage-1-contract-toc-page-analysis).
-3. After [stage 1](#stage-1-contract-toc-page-analysis) finishes, it determines
-   the effective destination-title and
-   destination-page-number capabilities:
-
-   - Destination titles come from `TocPageAnalysisResult.destination_chapters`,
-     or from the stage's deferred destination reader when configured.
-   - When the core `page_numbers` argument is a sequence, its
-     `PhysicalPageNumberEvidence` items are used as the complete external
-     destination-page-number source. The sequence is sparse: an absent page
-     key means that no external evidence is available for that page. Stage-1
-     results do not supplement it, including when the sequence is empty.
-   - When the core `page_numbers` argument is `None`, destination page numbers
-     come from `TocPageAnalysisResult.destination_page_numbers`.
-   - For either capability, `None` means it is unavailable, while `()` means
-     it is implemented or externally supplied but contains no evidence.
-   - If both effective capabilities are `None`, the wrapper raises
-     `ValueError` at this point and does not invoke stages 2 or 3. If at least
-     one capability is an empty or non-empty tuple, processing continues and
-     the alignment implementation decides which available evidence to use.
-   - Physical page numbers detected by stage 1 are pipeline inputs only and
-     are not included in `TocResult`.
-4. If [stage 1](#stage-1-contract-toc-page-analysis) returns no `toc_pages`, it
-   logs a warning and returns an empty `TocResult` without invoking
-   [stage 2](#stage-2-contract-toc-extraction) or
+2. It selects `toc_pages` directly from the `page_type` stage via
+   `toc_pages_from_page_types` (longest consecutive run of `tableOfContents`
+   pages; highest mean confidence on a tie; first run on a full tie). If no
+   `tableOfContents` pages are present, it logs a warning and returns an empty
+   `TocResult` without invoking any stage.
+3. It passes `toc_pages` to [stage 1](#stage-1-contract-toc-extraction). If
+   stage 1 returns no entries, the wrapper returns an empty `TocResult` (with
+   stage 1's VLM reports) without invoking stage 2 or stage 3.
+4. It passes the remaining non-TOC pages to
+   [stage 2](#stage-2-contract-toc-destination) to obtain
+   `TocDestinationResult(entries, reports)`.
+5. It validates the destination inputs before
+   [stage 3](#stage-3-contract-toc-alignment):
+   - If both `destination_entries` and external `page_numbers` are `None`, it
+     raises `ValueError`.
+   - Every `DestinationEntry.effective_page_key` and
+     `PhysicalPageNumberEvidence.page_key` must exist in the document's
+     `TocPageInput` sequence; duplicate `page_key` entries in `page_numbers`
+     raise `ValueError`.
+   - Any destination evidence located on selected TOC pages is removed.
+6. It passes all document pages, `toc_pages`, stage 1's `TocBase`,
+   `destination_entries`, and external `destination_page_numbers` to
    [stage 3](#stage-3-contract-toc-alignment).
-5. It passes `TocPageAnalysisResult.toc_pages` to
-   [stage 2](#stage-2-contract-toc-extraction). When stage 2 returns entries,
-   the wrapper calls any deferred destination reader on the remaining pages.
-6. It passes the complete page sequence, the explicit selected TOC-page
-   subset, stage 2's `TocBase`, and destination evidence to
-   [stage 3](#stage-3-contract-toc-alignment).
-   Beforehand it removes destination evidence located on selected TOC pages.
-   It raises `ValueError` when a
-   `DestinationPageEvidence.title.page_key` or
-   `PhysicalPageNumberEvidence.page_key` is not present in the complete
-   `TocPageInput` sequence created from the core input in step 1. It also
-   raises `ValueError` when more than one destination-page-number evidence
-   item refers to the same page key. Multiple destination-title evidence
-   items for one page remain allowed.
-7. It recursively prunes titleless entries from the stage-3 `TocResult`.
-   An entry is retained when it has a TOC title, a destination title, or
-   reviewed-work title evidence for an untitled review. The wrapper removes
-   entries without this evidence and promotes their retained children into the removed
-   entry's parent level. The pruned result is returned to
-   `TocBindEngineBase`.
+7. It recursively prunes entries without title/reviewed-work/designation
+   evidence from `TocResult`, promoting their retained children into the parent
+   level, and returns the pruned `TocResult` (with all collected VLM reports)
+   to the bind engine.
 
 ### Pipeline configuration and extension
 
 #### Pipeline configuration
 
 The complete MetaKat pipeline configuration nests the core and bind
-configuration under `chapter`. The chapter core then nests its three stage
-configurations under `page_analysis`, `extraction`, and `alignment`:
+configuration under `toc`. The TOC core then nests its three stage
+configurations under `extraction`, `destination`, and `alignment`:
 
 ```json
 {
-  "chapter": {
+  "toc": {
     "core": {
       "name": "toc_core_engine_pipeline",
-      "page_analysis": {
-        "name": "toc_page_analysis_engine_yolo_alto",
-        "model_path": "chapter/page_analysis/model.pt"
-      },
       "extraction": {
         "name": "toc_extraction_engine_yolo_alto",
-        "model_path": "chapter/extraction/model.pt"
+        "model_path": "toc/extraction/model.pt"
+      },
+      "destination": {
+        "name": "toc_destination_engine_yolo_alto",
+        "model_path": "toc/destination/model.pt"
       },
       "alignment": {
         "name": "toc_alignment_engine_fuzzy",
@@ -690,44 +654,33 @@ requirements of the pipeline.
 
 | Stage | Config `name` | Implementation |
 |---|---|---|
-| [TOC page analysis](#stage-1-toc-page-analysis) | `toc_page_analysis_engine_yolo_alto` | TOC scan selection and destination-page proposals via YOLO + ALTO |
-| [TOC page analysis](#engine-local-vllm-toc_page_analysis_engine_vlm_article_opening) | `toc_page_analysis_engine_vlm_article_opening` | TOC scan selection and local Qwen VLM article/review opening proposals |
-| [TOC extraction](#stage-2-toc-extraction) | `toc_extraction_engine_yolo_alto` | TOC entry extraction via YOLO + ALTO |
+| [TOC extraction](#stage-1-toc-extraction) | `toc_extraction_engine_yolo_alto` | TOC entry extraction via YOLO + ALTO |
 | [TOC extraction](#engine-vision-language-model-toc_extraction_engine_vlm_prompts) | `toc_extraction_engine_vlm_prompts` | Remote/full-page VLM with bundled `book` or `article` prompts (`vlm_prompts/<profile>/`) and ALTO grounding |
 | [TOC extraction](#engine-local-windowed-vllm-toc_extraction_engine_vlm_windowed) | `toc_extraction_engine_vlm_windowed` | Local windowed Qwen3.5 line24 + OCR TOC extraction over vLLM (book or article checkpoints) |
-| [TOC alignment](#stage-3-toc-alignment) | `toc_alignment_engine_fuzzy` | Entry-to-destination alignment via physical-number anchors and global CP-SAT resolution |
+| [TOC destination](#stage-2-toc-destination) | `toc_destination_engine_yolo_alto` | Destination-page title detection on non-TOC pages via YOLO + ALTO |
+| [TOC destination](#engine-article-opening-vlm-toc_destination_engine_vlm_article_opening) | `toc_destination_engine_vlm_article_opening` | Local Qwen3.5 VLM article/review opening proposals on non-TOC pages |
+| [TOC alignment](#stage-3-toc-alignment) | `toc_alignment_engine_fuzzy` | Entry-to-destination alignment via physical-number anchors, attribute-based matching, and global CP-SAT resolution |
 
-### Stage 1: TOC page analysis
+### Stage 2: TOC destination
 
 The following engines implement the
-[stage-1 contract](#stage-1-contract-toc-page-analysis).
+[stage-2 contract](#stage-2-contract-toc-destination). Both receive only
+non-TOC pages (TOC scan selection is performed upstream by
+`toc_pages_from_page_types` from the `page_type` stage, and physical page
+numbers are supplied externally by the `page_number` stage).
 
-#### Engine: YOLO + ALTO (`toc_page_analysis_engine_yolo_alto`)
+#### Engine: YOLO + ALTO (`toc_destination_engine_yolo_alto`)
 
-This engine detects page-layout regions with YOLO, fills their text from ALTO,
-selects one consecutive TOC-page block, and returns destination-title
-and physical-page-number evidence from pages outside that block.
-
-##### TOC pages from the page types
-
-The TOC pages are the ones the page-type stage classified `tableOfContents`:
-its detection of TOC pages is reliable, so the engine does not second-guess
-it. A document has one TOC, so the consecutive runs of such pages compete
-(`toc_pages_from_page_types`): the longest run is the TOC, the one with the
-greater mean page-type confidence on a tie, the first on a full tie. A stray
-page classified as a TOC elsewhere in the document is ignored. Without a
-`tableOfContents` page the document has no TOC pages.
-
-Only when no page of the document has a page type - the page-type stage did
-not run - are the TOC pages found from the detections and the TOC keywords,
-as the rest of this section describes.
+This engine detects `DestinationTitle` regions on non-TOC pages with YOLO,
+aligns their text from ALTO, and returns one `DestinationEntry(title=...)` per
+usable detection.
 
 ##### Configuration
 
 ```json
 {
-  "name": "toc_page_analysis_engine_yolo_alto",
-  "model_path": "chapter/page_analysis/model.pt",
+  "name": "toc_destination_engine_yolo_alto",
+  "model_path": "toc/destination/model.pt",
   "labels": {
     "Level1Title": "kapitola",
     "Level2Title": "jiny nadpis",
@@ -739,293 +692,40 @@ as the rest of this section describes.
       "labels": ["kapitola", "jiny nadpis"],
       "minimum_coverage": 0.8
     }
-  ],
-  "toc_search_fraction": 0.25,
-  "toc_candidate_min_title_count": 2,
-  "toc_candidate_min_page_number_count": 2,
-  "toc_candidate_window_height_multiplier": 10.0,
-  "toc_candidate_min_window_height_fraction": 0.2,
-  "toc_candidate_max_window_height_fraction": 0.5,
-  "page_number_edge_band_ratio": 0.15,
-  "page_number_edge_score_weight": 0.65,
-  "toc_keywords": [
-    "obsah",
-    "content",
-    "contents",
-    "table of contents",
-    "содержание",
-    "зміст",
-    "inhalt",
-    "sommaire"
   ]
 }
 ```
 
-`toc_search_fraction` must be in `(0, 0.5]`. The two candidate-count
-thresholds must be positive integers and both default to `2` when omitted.
-`toc_candidate_window_height_multiplier` must be positive and defaults to
-`10.0`. `toc_candidate_min_window_height_fraction` must be in `(0, 1]` and
-defaults to `0.2`. `toc_candidate_max_window_height_fraction` must be in
-`(0, 1]`, defaults to `0.5`, and must not be smaller than the minimum
-fraction.
-
 ##### Geometry and text loading
 
-`model_path` must identify the YOLO `.pt` model explicitly.
-
-For every input page, the engine:
-
-1. runs YOLO on the image;
-2. reads the corresponding ALTO document;
-3. aligns ALTO words to detected geometry using bidirectional containment and
-   greatest-coverage word assignment;
-4. exposes the resulting aligned regions to its page-analysis decisions.
-
+`model_path` must identify the YOLO `.pt` model explicitly. For every non-TOC
+page, the engine runs YOLO + ALTO alignment via `EngineYOLOALTO` and emits a
+`DestinationEntry(title=...)` for each usable `DestinationTitle` region.
 Optional settings are `yolo_batch_size` (default `32`),
 `yolo_confidence_threshold` (`0.25`), `yolo_image_size` (`640`),
-`yolo_device` (`0`), and `minimum_overlap_coverage` (`0.65`).
+`yolo_device` (`0`), `minimum_overlap_coverage` (`0.65`), and
+`label_deduplication_groups`.
 
-The `labels` keys must be the supported `ChapterType` values `Level1Title`,
-`Level2Title`, `PageNumber`, and `DestinationTitle`; their values must match
-the YOLO model labels. Omitted keys retain the engine defaults. Unknown keys,
-non-string values, and empty values are rejected.
+#### Engine: article-opening VLM (`toc_destination_engine_vlm_article_opening`)
 
-A region becomes `DetectionEvidence` only if it has non-empty aligned ALTO
-text, geometry, and input-geometry confidence. Its text is stripped ALTO text,
-and its confidence is the YOLO geometry confidence.
+This implementation proposes article and review openings on non-TOC pages of
+periodical issues. Once TOC extraction returns entries, it serves Qwen3.5-2B
+checkpoint 600 through the shared local vLLM launcher and sends one request per
+non-TOC scan. Each request carries the scan's ALTO text and a `line24` image
+resized through `metakat.common.vlm.image_preprocessing.line_height_target_size`.
 
-`label_deduplication_groups` is passed by the shared `EngineYOLOALTO` to the
-text-geometry-aligner `YOLOReader`. Its labels are raw YOLO model class names,
-not `ChapterType` keys. Before ALTO word assignment, the reader compares
-detections with different labels in the same group. The lower-confidence
-detection is removed when the intersection covers at least
-`minimum_coverage` of both boxes; confidence ties retain the detection produced
-first by YOLO. Same-class detections and labels outside configured groups are
-not affected. Each label may belong to only one group. Omitting the setting or
-supplying an empty list disables deduplication.
+The local model is configured under `destination.local`. Each proposal is
+returned as a structured `DestinationEntry` carrying destination-page titles,
+subtitles, agents, author ciphers, reviewed works, and genres.
 
-##### Page-candidate decision
-
-Pages are sorted by `position`. Before examining detection geometry, the engine
-restricts candidate analysis to the beginning and ending search areas:
-
-```python
-distance_from_start = position
-distance_from_end = page_count - position - 1
-
-distance_from_start < page_count * toc_search_fraction
-or distance_from_end < page_count * toc_search_fraction
-```
-
-| Parameter | Default | Meaning |
-|---|---:|---|
-| `toc_search_fraction` | `0.25` | Fraction of the document considered from each physical edge. |
-
-`position` and both distances are zero-based, and both comparisons are strict.
-Pages outside these search areas skip all candidate-region counting and window
-analysis. They remain available as possible destination pages. The engine
-collects their destination-title and physical-page-number evidence.
-
-For pages inside the search areas, candidate selection considers regions with
-the configured `Level1Title`, `Level2Title`, and `PageNumber` labels and non-null
-input geometry. These are the regions remaining after configured cross-class
-deduplication. Successfully aligned ALTO text is not required for this visual
-decision.
-
-For each relevant region, the engine takes the height of
-`region.input_geometry.bounds`. Every
-relevant region contributes one value regardless of its label, confidence, or
-ALTO text match. The values are sorted and their statistical median is used:
-the middle value for an odd count, or the arithmetic mean of the two middle
-values for an even count.
-
-The engine then calculates the vertical scanning-window height as:
-
-```text
-min(
-    max(
-        median relevant-region height
-            * toc_candidate_window_height_multiplier,
-        resolved page height
-            * toc_candidate_min_window_height_fraction,
-    ),
-    resolved page height
-        * toc_candidate_max_window_height_fraction,
-)
-```
-
-| Parameter | Default | Meaning |
-|---|---:|---|
-| `toc_candidate_window_height_multiplier` | `10.0` | Multiplier applied to the median relevant-region height. |
-| `toc_candidate_min_window_height_fraction` | `0.2` | Minimum window height as a fraction of the resolved page height. |
-| `toc_candidate_max_window_height_fraction` | `0.5` | Maximum window height as a fraction of the resolved page height. |
-
-The engine obtains the resolved page height in this order:
-
-1. `TocPageInput.image_dimensions.height`, supplied from
-   `MetakatPage.imageDim`;
-2. `TocPageInput.alto_dimensions.height`, supplied from
-   `MetakatPage.altoDim`;
-3. the height read directly from `TocPageInput.image_path` with Pillow.
-
-Failure to read the image in the third case raises `ValueError`; candidate
-analysis does not estimate the height from OCR content or detection extent.
-
-Regions are represented by their vertical bounding-box centers and sorted from
-top to bottom. Each scanning window is a full-page-width horizontal band. Its
-upper edge is placed at the vertical center (`y` coordinate) of a relevant
-region, and its lower edge is that coordinate plus the calculated window
-height. Horizontal coordinates do not affect window membership. A page
-satisfies the visual predicate only when one such window contains:
-
-```text
-(Level1Title + Level2Title) >= toc_candidate_min_title_count
-and
-PageNumber >= toc_candidate_min_page_number_count
-```
-
-| Parameter | Default | Meaning |
-|---|---:|---|
-| `toc_candidate_min_title_count` | `2` | Minimum combined number of `Level1Title` and `Level2Title` detections in a window. |
-| `toc_candidate_min_page_number_count` | `2` | Minimum number of `PageNumber` detections in the same window. |
-
-With the defaults, at least two detected TOC titles of either level and at
-least two detected page numbers must therefore occur inside the same related
-vertical area. Detections elsewhere on the page do not contribute to that
-window.
-
-All qualifying windows contribute to the page score. The engine takes the
-union of their title and page-number detections and counts each detection only
-once, even when it occurs in several overlapping windows. The number of unique
-detections in that union becomes the page's cumulative visual score for the
-later consecutive-block decision.
-
-The geometry of this same detection union defines the TOC area:
-
-```text
-toc_area_top = minimum detection bbox y
-toc_area_bottom = maximum detection bbox y_max
-```
-
-These two bounds are diagnostic. `toc_area_top` is also the reference used to
-report each keyword occurrence's absolute vertical distance from the detected
-TOC area; neither bound is itself a keyword-acceptance boundary. Keyword
-acceptance uses the uppermost participating detection's bottom edge as
-described in
-[Keyword and consecutive-block decision](#keyword-and-consecutive-block-decision).
-
-##### Keyword and consecutive-block decision
-
-For each accepted candidate, ALTO words are grouped by text line. Lines are
-normalized by lowercasing, removing accents and punctuation, and collapsing
-whitespace. Grouping supports multi-word keywords such as `table of contents`
-while preventing a phrase from being assembled from unrelated words on
-different lines. Consequently, a multi-word keyword split across ALTO lines
-does not match. A configured normalized keyword is valid when it occurs within
-a line whose top coordinate satisfies:
-
-```text
-keyword line top <= uppermost TOC detection bbox bottom
-```
-
-The uppermost TOC detection is the detection with the smallest bounding-box
-`y` among the detection union that defines the TOC area in the page-candidate
-decision. The right-hand side of the equation is that detection's bottom edge,
-calculated as `y + height`. If several detections have the same smallest `y`,
-the one with the smallest bottom edge supplies the boundary. The complete ALTO
-page is searched, and the boundary accepts keyword lines above the TOC area as
-well as keyword text inside or overlapping its uppermost detection.
-
-Every valid occurrence is logged with its normalized keyword, ALTO line
-bounding box, and vertical distance from `toc_area_top`. Keyword validity
-remains a page-level boolean for consecutive-block selection, while diagnostic
-logging retains every occurrence separately.
-
-Accepted candidates are split into groups of consecutive page positions. For
-each group:
-
-- if it contains a keyword page, all pages before the first keyword page are
-  removed from that group;
-- otherwise the complete group is retained;
-- its visual score is the sum of its page visual scores.
-
-The selected group follows these priorities from the first row to the last:
-
-| Rank | TOC candidate group |
-|---:|---|
-| 1 | Contains a TOC keyword |
-| 2 | Greatest total visual score |
-| 3 | Fewest pages |
-| 4 | Earliest physical start position |
-
-Therefore any keyword-containing group beats every group without a keyword,
-regardless of visual score. For equal keyword presence and total evidence,
-the shorter group represents the greater visual-evidence density. If length
-also ties, the group beginning earlier in the document is selected. Exactly
-this one final consecutive group becomes `toc_pages`.
-
-If no page satisfies the visual predicate, no group is selected and the
-engine returns `toc_pages=()`. The
-[three-stage pipeline wrapper](#pipeline-wrapper-orchestration) then logs a
-warning and ends processing without invoking stages 2 and 3.
-
-##### Other outputs
-
-Every page outside the selected group—including rejected TOC candidates—is a
-possible destination page. Every usable `DestinationTitle` detection on
-those pages becomes destination-title evidence. Collection applies no further
-deduplication; any configured YOLO-reader deduplication has already happened
-before alignment. This engine implements destination-title detection, so it
-returns an empty tuple rather than `None` when no title evidence is found.
-
-After the final TOC group is selected, stage 1 processes `PageNumber`
-detections only on pages outside that group. It uses the YOLO + ALTO alignments
-already produced during page analysis, parses each retained detection with
-[`DecoratedPageNumberParser`](../page_number/README.md#decorated-page-number-parser),
-and passes the successfully parsed `PhysicalPageNumberEvidence` candidates to
-[`PhysicalPageNumberResolver`](../page_number/README.md#physical-page-number-resolver)
-in `STANDARD` mode. The parser, the resolver and the evidence model are the
-chapter engine's own copy (`engines/core/physical_page_numbers`) of the
-page-number stage's, linked here for their description: the two engines do
-not import from each other, and the copies evolve independently. The selected result, when present, is returned as
-destination-page-number evidence for chapter alignment.
-
-Stage 1 exposes these resolver parameters:
-
-| Parameter | Default | Meaning |
-|---|---:|---|
-| `page_number_edge_band_ratio` | `0.15` | Resolver edge-band ratio. |
-| `page_number_edge_score_weight` | `0.65` | Resolver edge-score weight. |
-
-`page_number_edge_band_ratio` must be greater than `0` and smaller than `0.5`.
-`page_number_edge_score_weight` must be in `[0, 1]`.
-
-Successful physical-number results are returned as
-fully parsed `PhysicalPageNumberEvidence` objects in
-`TocPageAnalysisResult.destination_page_numbers`. Their precedence relative
-to external evidence is defined by
-[Pipeline wrapper orchestration](#pipeline-wrapper-orchestration). This
-engine implements physical-number detection, so it returns an empty tuple
-rather than `None` when no page-number evidence is found.
-
-#### Engine: article-opening VLM (`toc_page_analysis_engine_vlm_article_opening`)
-
-This implementation proposes article and review openings for periodical issues.
-It selects the TOC run from the page-type stage. It uses physical page numbers
-from the periodical page-number stage. Once extraction returns TOC entries,
-it serves Qwen3.5-2B checkpoint 600 through the shared local vLLM launcher
-and sends one request per candidate scan. Each request carries the scan's
-ALTO text and a line24 image in the checkpoint's training format.
-
-The local model is configured under `page_analysis.local`. For an untitled
-review, the reviewed work's title and subtitle form one alignment string.
-
-### Stage 2: TOC extraction
+### Stage 1: TOC extraction
 
 The following engines implement the
-[stage-2 contract](#stage-2-contract-toc-extraction): the YOLO + ALTO
-engine below and the
-[vision-language model](#engine-vision-language-model-toc_extraction_engine_vlm_prompts).
+[stage-1 contract](#stage-1-contract-toc-extraction): the YOLO + ALTO
+engine below, the
+[prompt-based VLM engine](#engine-vision-language-model-toc_extraction_engine_vlm_prompts),
+and the
+[local windowed VLM engine](#engine-local-windowed-vllm-toc_extraction_engine_vlm_windowed).
 
 #### Engine: YOLO + ALTO (`toc_extraction_engine_yolo_alto`)
 
@@ -1717,9 +1417,11 @@ For each selected TOC scan in order:
    ALTO word coordinates, partitions the scan into reading-order regions, and
    plans deterministic windows of up to `max_lines` rows (default `32`, capped
    at 2,200 OCR characters) with up to two context rows above and below.
-2. Each crop is resized with the training `line24` rule (`min_width=512`,
-   `max_image_tokens=2500`). A 12-pixel left margin is added with a solid black
-   stripe beside the target rows where entries may start.
+2. Each crop is resized with the shared `line24` helper in
+   `metakat.common.vlm.image_preprocessing.line_height_target_size`
+   (`target_line_px=24.0`, `min_width=512`, `max_image_tokens=2500`,
+   `allow_upscale_min_width=True`). A 12-pixel left margin is added with a solid
+   black stripe beside the target rows where entries may start.
 3. On the first window of every TOC scan after the first, the preceding scan's
    last two available OCR rows and corresponding image strips are stitched
    above the current crop, separated by a 12-pixel horizontal black-and-white
@@ -1768,10 +1470,11 @@ use title matching without physical page numbers.
 The two optional destination-evidence inputs describe independent sources of
 information:
 
-- `destination_chapters` supplies titles detected on possible destination
-  pages;
-- `destination_page_numbers` supplies physical page numbers detected on
-  possible destination pages.
+- `destination_entries` supplies structured destination entries detected on
+  possible destination pages (matched via attribute-based scoring across title,
+  reviewed-work titles, subtitles, agents, and author ciphers);
+- `destination_page_numbers` supplies physical page numbers from the
+  `page_number` stage on possible destination pages.
 
 For either input, `None` means that its source is not implemented, an empty
 sequence means that the source is implemented but found no evidence, and a
@@ -1780,7 +1483,7 @@ with either source alone or with both sources.
 
 For every input TOC entry, the engine preserves the original `TocEntryBase`
 fields and hierarchy from `TocBase` unchanged. It produces the corresponding
-`TocEntryResult` by adding only `title`, `page_start_key`, and
+`TocEntryResult` by adding only `destination`, `page_start_key`, and
 `page_end_key`.
 
 When this engine directly receives `None` for both inputs, it has no
@@ -2450,11 +2153,13 @@ range, opening-page metadata, and the TOC reading with their own provenance.
 ## Article processing
 
 Both v1.9.0 article configurations extend periodical processing with
-`toc_core_engine_pipeline`, `toc_page_analysis_engine_vlm_article_opening`, and
-`toc_alignment_engine_fuzzy`. The `article` configuration reads the TOC
-with `toc_extraction_engine_yolo_alto`. The `article.luna` configuration
-selects `toc_extraction_engine_vlm_prompts` with the `article` profile and a
-remote Luna endpoint. Both use the same local checkpoint for opening pages.
+`toc_core_engine_pipeline`, `toc_destination_engine_vlm_article_opening`,
+`toc_alignment_engine_fuzzy`, and `toc_bind_engine_article`. The `article`
+configuration reads the TOC with `toc_extraction_engine_yolo_alto` (or with
+`toc_extraction_engine_vlm_windowed` when `--toc-checkpoint` is passed to
+`package_article_engine`). The `article.luna` configuration selects
+`toc_extraction_engine_vlm_prompts` with the `article` profile and a remote
+Luna endpoint. Both use the same local checkpoint for opening pages.
 
 ### Build and run in development
 
