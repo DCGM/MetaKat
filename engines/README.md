@@ -1,0 +1,122 @@
+# Engine registry
+
+Every MetaKat engine version is defined here, and its bundle is built from
+here with models downloaded from Hugging Face. Nothing in a bundle is made by
+hand: an engine version is its entry here, and the models it names at their tags.
+
+```
+engines/
+  models.yaml                      the models: Hugging Face repo, tag, files, sha256
+  stages/<stage>/<name>.yaml       one stage's config, shared by the engines using it
+  <engine>/<version>.yaml          one engine version: its stages
+  <engine>/<version>.lock.json     what that version resolves to, written once
+```
+
+## Models
+
+`models.yaml` names each model `<repo name>@<tag>`, e.g.
+`metakat-page-number-yolo@v1.0.3`, and lists every file of the repo that goes
+into a bundle with its sha256. A model always names a tag, never `main`. A file
+may get a plainer name in the bundle than it has in the repo; `from` names the
+file in the repo:
+
+```yaml
+metakat-page-number-yolo@v1.0.3:
+  repo: BUT-FIT/metakat-page-number-yolo
+  revision: v1.0.3
+  files:
+    LICENSE: 0d96a4ff...
+    model.pt:
+      from: last.pt
+      sha256: 3c482e...
+```
+
+In a bundle the model's files are in `models/<repo name>/`. A file of the
+model is used, not copied, by each engine that needs it, and the bundle holds
+it once.
+
+## Stages
+
+A stage file holds the `core` and `bind` of one pipeline stage, as
+`engine_config.yaml` holds them. It is named after the model it runs, or the
+service for a remote model. A file a stage needs is written as a reference,
+`model:<repo name>@<tag>/<path in the model>`, or `model:<repo name>@<tag>`
+for the model's directory, never as a path:
+
+```yaml
+core:
+  name: page_type_core_engine_context
+  checkpoint_path: model:metakat-page-type@v1.0.4/context.pt
+  text_model_dir: model:metakat-page-type@v1.0.4/mmbert
+```
+
+`served_model_name` of a local vision-language model is left out: it defaults
+to the model's directory name, which is the repo name.
+
+## Engine versions
+
+```yaml
+name: chapter.openai.gpt-6-luna.medium
+version: v1.9.0
+description: |
+  ...shown to the user, as DocAPI registers it...
+stages:
+  page_number: page_number/metakat-page-number-yolo-v1.0.3
+  page_type: page_type/metakat-page-type-v1.0.4
+  biblio:
+    stage: biblio/openai-gpt-6-luna-medium-monograph
+    override:            # merged into the stage's config
+      core:
+        vlm:
+          max_attempts: 1
+  toc: toc/openai-gpt-6-luna-medium
+```
+
+Whether a version is active or the default is the deployment's decision, made
+in DocAPI, not here.
+
+## Locks: a released version never changes
+
+`<version>.lock.json` is what the version resolves to: the definition with
+every reference replaced by its path in the bundle, and every model file with
+its sha256. It is written once, by `lock`, and the build builds only a version
+that still resolves to its lock. A test checks every version against its lock,
+so editing a stage file or a model a released version uses fails: register a
+new version and a new stage file instead.
+
+Another test checks every version against the runtime the way `process_batch`
+does before it runs: every stage and engine exists, and no config has a
+setting its engine does not support.
+
+## Commands
+
+The build needs the `registry` extra (`pip install -e ".[registry]"`).
+
+```bash
+python -m metakat.engine_registry list
+python -m metakat.engine_registry lock <engine> <version>       # or --all
+python -m metakat.engine_registry build <engine> <version> --output-dir DIR \
+    [--zip] [--cache-dir HF_CACHE] [--link]
+```
+
+`build` downloads each model at the commit its tag names, checks every file's
+sha256, and writes to `DIR`:
+
+- `<engine>.<version>/`: `engine_config.json`, `engine_config.yaml` and `models/`;
+- `<engine>.<version>.engine.json`: the descriptor DocAPI registers (name,
+  version, description, definition);
+- `<engine>.<version>.build.json`: where each file came from (repo, tag,
+  commit, file in the repo, sha256), the MetaKat commit and the lock's sha256;
+- with `--zip`, `<engine>.<version>.zip`: the bundle's contents, as workers
+  download them.
+
+`--link` hard-links the files from the Hugging Face cache instead of copying
+them, when both are on one file system.
+
+## Adding an engine version
+
+1. Add any new model to `models.yaml` (its files and their sha256 as on Hugging Face at the tag).
+2. Add a stage file for a stage that is new or changed; leave the existing ones as they are.
+3. Add `<engine>/<version>.yaml`.
+4. `python -m metakat.engine_registry lock <engine> <version>`, run the tests, commit both files.
+5. `python -m metakat.engine_registry build <engine> <version> --output-dir ... --zip`.

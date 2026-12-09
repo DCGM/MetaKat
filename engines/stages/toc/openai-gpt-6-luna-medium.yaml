@@ -1,0 +1,48 @@
+bind:
+  name: toc_bind_engine_base
+core:
+  name: toc_core_engine_pipeline
+  alignment:
+    name: toc_alignment_engine_fuzzy
+    use_anchors: true
+    infer_chapter_ends: true
+    solver_time_limit_seconds: null
+    toc_monotonic_order_constraints: auto
+    minimum_title_substring_similarity: 0.7
+    minimum_toc_number_monotonicity_ratio: 0.9
+    minimum_toc_monotonicity_score_for_end_inference: 0.9
+    maximum_destination_page_position_offset_from_expected: 2
+  extraction:
+    vlm:
+      api: completions
+      zdr: true
+      model: openai/gpt-6-luna
+      api_url: https://openrouter.ai/api/v1
+      timeout: 300.0
+      api_key_env: OPENROUTER_API_KEY
+      max_attempts: 1
+      response_format: schema
+      reasoning_effort: medium
+      image_preprocessing:
+        min_pixels: 2000000
+        text_height: 20
+      prompt_cache: explicit
+    name: toc_extraction_engine_vlm_prompts
+    confidence: 0.95
+  destination:
+    name: toc_destination_engine_yolo_alto
+    labels:
+      PageNumber: PageNumber
+      Level1Title: Level1Title
+      Level2Title: Level2Title
+      DestinationTitle: DestinationTitle
+    model_path: model:metakat-chapter-title-page-yolo@v2.0.1/model.pt
+    yolo_batch_size: 32
+    yolo_image_size: 640
+    minimum_overlap_coverage: 0.65
+    yolo_confidence_threshold: 0.25
+    label_deduplication_groups:
+    - labels:
+      - Level1Title
+      - Level2Title
+      minimum_coverage: 0.8

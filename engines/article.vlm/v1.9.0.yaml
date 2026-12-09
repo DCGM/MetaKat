@@ -1,0 +1,21 @@
+name: article.vlm
+version: v1.9.0
+description: |
+  CS
+  Získává bibliografické údaje o periodikách (ročnících a číslech) a extrahuje články a recenze z obsahu i úvodních stran článků pomocí lokálních VLM modelů. Zároveň rozpoznává čísla a typy stran a odděluje jednotlivá čísla v dávce.
+
+  Použijte pro čísla nebo ročníky periodik (časopisů, sborníků). Zachovejte pořadí snímků. Nekombinujte periodika s monografiemi.
+
+  Zpracování nevyužívá externí službu AI a není spojeno s poplatky za její použití.
+
+  EN
+  Extracts periodical (volume and issue) bibliographic details together with articles and reviews from both tables of contents and article opening pages using local fine-tuned VLMs. Also identifies page numbers, page types and separate issues within the scan.
+
+  Use for periodical issues or volumes (journals, proceedings). Keep pages in scan order. Do not mix periodicals with monographs.
+
+  Processing does not use an external AI service or incur external AI usage fees.
+stages:
+  page_number: page_number/metakat-page-number-yolo-v1.0.3
+  page_type: page_type/metakat-page-type-v1.0.4
+  biblio: biblio/metakat-periodical-biblio-yolo-v5.0.0
+  toc: toc/metakat-article-toc-qwen-v1.0.0

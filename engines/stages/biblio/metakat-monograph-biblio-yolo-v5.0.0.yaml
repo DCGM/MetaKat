@@ -1,0 +1,33 @@
+core:
+  name: biblio_core_engine_yolo_monograph
+  model_path: model:metakat-monograph-biblio-yolo@v5.0.0/model.pt
+  labels:
+    Title: Title
+    Subtitle: Subtitle
+    PlaceTerm: PlaceTerm
+    Author: Author
+    DateIssued: DateIssued
+    Publisher: Publisher
+    SeriesName: SeriesName
+    SeriesNumber: SeriesNumber
+    ManufacturePublisher: ManufacturePublisher
+    ManufacturePlaceTerm: ManufacturePlaceTerm
+    Edition: Edition
+    Translator: Translator
+    PartNumber: PartNumber
+    PartName: PartName
+    Editor: Editor
+    Illustrator: Illustrator
+    Photographer: Photographer
+    PeriodicalIssuePartNumber: PeriodicalIssuePartNumber
+    PeriodicalIssueDateIssued: PeriodicalIssueDateIssued
+    PeriodicalVolumePartNumber: PeriodicalVolumePartNumber
+    PeriodicalVolumeDateIssued: PeriodicalVolumeDateIssued
+    Redaktor: PeriodicalEditor
+  yolo_batch_size: 8
+  yolo_confidence_threshold: 0.25
+  yolo_image_size: 1280
+  minimum_overlap_coverage: 0.65
+  label_deduplication_groups: []
+bind:
+  name: biblio_bind_engine_monograph

@@ -1,0 +1,13 @@
+core:
+  name: page_number_core_engine_yolo
+  model_path: model:metakat-page-number-yolo@v1.0.3/model.pt
+  labels:
+    PageNumber: page-number
+  yolo_batch_size: 8
+  yolo_confidence_threshold: 0.25
+  yolo_image_size: 1280
+  minimum_overlap_coverage: 0.65
+  page_number_edge_band_ratio: 0.15
+  page_number_edge_score_weight: 0.65
+bind:
+  name: page_number_bind_engine_base

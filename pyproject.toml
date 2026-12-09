@@ -101,13 +101,19 @@ flash = [
     "flash-attn>=2.8.3.post1",
 ]
 
+# Building engine bundles from the engine registry (engines/, metakat/engine_registry): the
+# models are downloaded from Hugging Face. Not needed to run an engine that is built already.
+registry = [
+    "huggingface_hub>=0.36.0",
+]
+
 dev = [
     "pytest>=8.3",
     "pytest-cov>=5.0",
     "lxml>=4.9.3",
 ]
 
-all = ["metakat[worker,dev]"]
+all = ["metakat[worker,registry,dev]"]
 
 [tool.setuptools.packages.find]
 include = ["metakat*"]

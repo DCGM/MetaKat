@@ -405,6 +405,16 @@ Engine-specific options belong beside `name` in the relevant mapping. Their
 meaning and accepted values are defined by that engine and are documented in
 the corresponding package, not in this pipeline-level overview.
 
+Anything the pipeline does not support is an error, raised before any page is
+processed: a component other than `page_number`, `page_type`, `biblio` and
+`toc`, a key beside `core` and `bind`, an unknown engine, and a setting the
+selected engine does not read. Each engine class lists the settings it
+accepts in `CONFIG_KEYS`. A misspelt or outdated setting would otherwise be
+ignored, and the engine would run with its default.
+
+The engines MetaKat ships are defined in the [engine registry](../engines/README.md),
+and their bundles are built from it with the models on Hugging Face.
+
 ```yaml
 <component>:
   core:

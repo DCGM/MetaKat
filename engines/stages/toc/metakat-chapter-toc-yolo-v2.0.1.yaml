@@ -1,0 +1,61 @@
+core:
+  name: toc_core_engine_pipeline
+  extraction:
+    name: toc_extraction_engine_yolo_alto
+    model_path: model:metakat-chapter-toc-yolo@v2.0.1/model.pt
+    labels:
+      Level1Title: Level1Title
+      Level2Title: Level2Title
+      Subtitle: Subtitle
+      PageNumber: PageNumber
+      PartNumber: PartNumber
+    yolo_batch_size: 32
+    yolo_confidence_threshold: 0.25
+    yolo_image_size: 640
+    minimum_overlap_coverage: 0.65
+    label_deduplication_groups:
+    - labels:
+      - Level1Title
+      - Level2Title
+      minimum_coverage: 0.8
+    multicolumn_axis_min_count: 2
+    multicolumn_axis_min_page_number_detection_count: 3
+    multicolumn_axis_min_provisional_title_count: 1
+    multicolumn_axis_spread_median_page_number_bbox_width_multiplier: 0.5
+    multicolumn_axis_min_spread_page_width_fraction: 0.005
+    multicolumn_axis_max_spread_page_width_fraction: 0.02
+    multicolumn_axis_min_separation_page_width_fraction: 0.2
+    multicolumn_axis_min_explained_page_number_fraction: 0.75
+    multicolumn_axis_max_title_overlap_page_width_fraction: 0.03
+    subtitle_max_vertical_gap_height_multiplier: 1.5
+    subtitle_max_vertical_overlap_height_fraction: 0.25
+    subtitle_min_horizontal_overlap_fraction: 0.25
+  alignment:
+    name: toc_alignment_engine_fuzzy
+    minimum_title_substring_similarity: 0.7
+    maximum_destination_page_position_offset_from_expected: 2
+    toc_monotonic_order_constraints: auto
+    minimum_toc_number_monotonicity_ratio: 0.9
+    use_anchors: true
+    solver_time_limit_seconds: null
+    infer_chapter_ends: true
+    minimum_toc_monotonicity_score_for_end_inference: 0.9
+  destination:
+    name: toc_destination_engine_yolo_alto
+    model_path: model:metakat-chapter-title-page-yolo@v2.0.1/model.pt
+    labels:
+      Level1Title: Level1Title
+      Level2Title: Level2Title
+      PageNumber: PageNumber
+      DestinationTitle: DestinationTitle
+    yolo_batch_size: 32
+    yolo_confidence_threshold: 0.25
+    yolo_image_size: 640
+    minimum_overlap_coverage: 0.65
+    label_deduplication_groups:
+    - labels:
+      - Level1Title
+      - Level2Title
+      minimum_coverage: 0.8
+bind:
+  name: toc_bind_engine_base

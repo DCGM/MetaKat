@@ -1,0 +1,114 @@
+# Every model an engine bundle can contain: a Hugging Face repo at a tag, the files it
+# brings into the bundle's models/<repo>/ directory, and the sha256 of each. A file
+# renamed in the bundle names its file in the repo in `from`. See engines/README.md.
+
+metakat-page-type@v1.0.4:
+  repo: BUT-FIT/metakat-page-type
+  revision: v1.0.4
+  files:
+    LICENSE-Apache-2.0: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+    README.md: a39e20eae39345b52d737b354c64248d5eeaeb3d837e310da4ad272580432590
+    context.pt: 9cdc876b050b2855cccd7f9a1587a7b9c6096cd852ebff5b391e6d461c5b6466
+    dino/model.pt:
+      from: dino/exported_last.pt
+      sha256: d08f6d05da58efff5748274f487c2583d94cad5ee9e0490a57e40c3a3832f80e
+    inference.json: 312651e909b8a404f8b4ec3dada1a548e4f50492853583152ad6fdf418543af5
+    mmbert/LICENSE: 6ece9b1d32c0963e36ac7ce8615285d3130f8ace2e596d4ee6fa3e74257103a6
+    mmbert/config.json: 47b40fd2e1df8299426dd5f4bb18c28f028cfafcb51b73645f83e596d187eb37
+    mmbert/pytorch_model.bin: 8ea64ec1ea4eb8fca0fc14b69a2ae571de6bfbc25fd214bb932dd4aba6a3a04e
+    mmbert/special_tokens_map.json: baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351
+    mmbert/tokenizer.json: 197d4cc5406ee12cc50c8b5511f2393cc32d9db321545979ce041c1199178356
+    mmbert/tokenizer_config.json: 1d2f82c1341a79748e00efe82e67690f99d00b3c2a894f2b23128fd9d3519da3
+    page-type-architecture.svg: 371ae60a86f6408a7c3fc7837c5869a5db2485143596dd125856e0dc929e563f
+metakat-page-number-yolo@v1.0.3:
+  repo: BUT-FIT/metakat-page-number-yolo
+  revision: v1.0.3
+  files:
+    LICENSE: 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
+    README.md: 86a1a39d2eb9d66aecc9ca222a1ef90a39ff18900e9fb3433420e3c97c5132ce
+    model.pt:
+      from: last.pt
+      sha256: 3c482e189005bd5423c19c7488deee1fa6a3236688bd65ca057e8a4d2b82ab39
+    training.yaml: e07db00b9573f7938ad104201848f86ff28225d05229f29435fa1676b7ae0cf9
+metakat-monograph-biblio-yolo@v5.0.0:
+  repo: BUT-FIT/metakat-monograph-biblio-yolo
+  revision: v5.0.0
+  files:
+    LICENSE: 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
+    README.md: 018b0885ff1a0a94b358a8298f2acfcb832f0742897ffc2938472bd6b11b3e7f
+    model.pt:
+      from: best.pt
+      sha256: 5aa390e453872274f556749bfb2d7fe1b4646c1173497a5688255bd99b92b21f
+    training.yaml: e07db00b9573f7938ad104201848f86ff28225d05229f29435fa1676b7ae0cf9
+metakat-periodical-biblio-yolo@v5.0.0:
+  repo: BUT-FIT/metakat-periodical-biblio-yolo
+  revision: v5.0.0
+  files:
+    LICENSE: 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
+    README.md: 40fdcf32910a4129df4d5280f700477408c450653f5a072f4c0f31dd4ccbfe89
+    model.pt:
+      from: best.pt
+      sha256: acc57e598a28d39b2d64cd7a22e76fbbb7330eea97c188a13b222989e8e51d5f
+    training.yaml: e07db00b9573f7938ad104201848f86ff28225d05229f29435fa1676b7ae0cf9
+metakat-chapter-title-page-yolo@v2.0.1:
+  repo: BUT-FIT/metakat-chapter-title-page-yolo
+  revision: v2.0.1
+  files:
+    LICENSE: 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
+    README.md: 64fafe472411cf8021f8d6a3b9ac229af0ac779d559c36256208c1ac0156e66d
+    model.pt:
+      from: best.pt
+      sha256: 23eaa75414e155d810b784d6e8e49772bc7581bfcace866e76771b478facecae
+    training.yaml: 0c676aa60702ceffa54fc84a90d225c1727fc49aba72e1b54e7649b1f4c648d8
+metakat-chapter-toc-yolo@v2.0.1:
+  repo: BUT-FIT/metakat-chapter-toc-yolo
+  revision: v2.0.1
+  files:
+    LICENSE: 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
+    README.md: d5d97719538913b961c51dd85d5120471ebac1bf2428f2f29dbab750569e44ce
+    model.pt:
+      from: best.pt
+      sha256: 838a6e4c3a06e15854b3d2d3888ffd534f74ab0435c792b79ba512bf40721c74
+    training.yaml: 3f2ad1c730b0529b4abc0c8113a65965c7c6f0a9474fbdc20710f77c9d5244da
+metakat-chapter-toc-qwen@v1.0.0:
+  repo: BUT-FIT/metakat-chapter-toc-qwen
+  revision: v1.0.0
+  files:
+    LICENSE: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a
+    README.md: db707824544c2a22e4c5b556c6c90c057202a089dc5c56c4885f4870a859f611
+    chat_template.jinja: ea210e5b4997b7b1d3af5ee3ad34e7677ffe38df7469e8d88089789b5a27fae5
+    config.json: 03ac5dde275d9880cdbacb3166d945ffe78e8ecb7b70697d1c27a77416cbc0d4
+    generation_config.json: e45e4d55e8da7734cfbbc9d145fe8b535133241cca1bc2027e667602f4db755e
+    model.safetensors-00001-of-00001.safetensors: 975795ad0e321baef57164a5d9090ab49fa351ce3b0658f1a73646a266650270
+    model.safetensors.index.json: aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9
+    processor_config.json: e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f
+    tokenizer.json: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4
+    tokenizer_config.json: 27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726
+metakat-article-toc-qwen@v1.0.0:
+  repo: BUT-FIT/metakat-article-toc-qwen
+  revision: v1.0.0
+  files:
+    LICENSE: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a
+    README.md: a69a50a4ed2b574cdad598e6f38ad9e64403ffe898a8bbfe29918b6fce677eb8
+    chat_template.jinja: ea210e5b4997b7b1d3af5ee3ad34e7677ffe38df7469e8d88089789b5a27fae5
+    config.json: 03ac5dde275d9880cdbacb3166d945ffe78e8ecb7b70697d1c27a77416cbc0d4
+    generation_config.json: e45e4d55e8da7734cfbbc9d145fe8b535133241cca1bc2027e667602f4db755e
+    model.safetensors-00001-of-00001.safetensors: f6b297230cc70be47ae11b54c6eabf002a9da7bd373c9ba48d7d022315d33cb0
+    model.safetensors.index.json: aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9
+    processor_config.json: e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f
+    tokenizer.json: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4
+    tokenizer_config.json: 27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726
+metakat-article-title-page-qwen@v1.0.1:
+  repo: BUT-FIT/metakat-article-title-page-qwen
+  revision: v1.0.1
+  files:
+    LICENSE: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a
+    README.md: 9c634de3e2cb17d13ca7061a11758fdbba004090e8f7f2fe7ebf17527286c372
+    chat_template.jinja: ea210e5b4997b7b1d3af5ee3ad34e7677ffe38df7469e8d88089789b5a27fae5
+    config.json: 03ac5dde275d9880cdbacb3166d945ffe78e8ecb7b70697d1c27a77416cbc0d4
+    generation_config.json: e45e4d55e8da7734cfbbc9d145fe8b535133241cca1bc2027e667602f4db755e
+    model.safetensors-00001-of-00001.safetensors: efcdbd65cee34cb33a2e5aaab9404c67625a3eadbad4420e81b016b9c79da124
+    model.safetensors.index.json: aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9
+    processor_config.json: e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f
+    tokenizer.json: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4
+    tokenizer_config.json: 27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726

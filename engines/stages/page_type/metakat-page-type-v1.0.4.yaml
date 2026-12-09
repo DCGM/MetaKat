@@ -1,0 +1,27 @@
+core:
+  name: page_type_core_engine_context
+  image_checkpoint_path: model:metakat-page-type@v1.0.4/dino/model.pt
+  image:
+    batch_size: 32
+    expected_sha256: d08f6d05da58efff5748274f487c2583d94cad5ee9e0490a57e40c3a3832f80e
+  text_model_dir: model:metakat-page-type@v1.0.4/mmbert
+  text:
+    batch_size: 8
+    max_tokens_per_batch: 16384
+    max_length: 8192
+    max_chars: 4000
+    normalization: ocr_lines
+  checkpoint_path: model:metakat-page-type@v1.0.4/context.pt
+  inference:
+    window_size: 512
+    tail: regular
+    start_threshold: 0.5
+    batch_size: 8
+    overlap: 64
+    overlap_merge:
+      method: center_logits
+      ramp_end_fraction_of_overlap: 0.75
+      ignored_edge_fraction_of_overlap: 0.1875
+      ramp_power: 3
+bind:
+  name: page_type_bind_engine_base
