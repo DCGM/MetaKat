@@ -1,0 +1,79 @@
+% Layout of the MetaKat manual, added to pandoc's default LaTeX template.
+
+% Glyphs missing from the text fonts (arrows, symbols) come from DejaVu.
+\directlua{luaotfload.add_fallback("manualfallback", {"DejaVu Sans:mode=harf;", "DejaVu Sans Mono:mode=harf;"})}
+\setmainfont{Libertinus Serif}[RawFeature={fallback=manualfallback}]
+\setsansfont{Inter}[Scale=0.92, RawFeature={fallback=manualfallback}]
+\setmonofont{DejaVu Sans Mono}[Scale=0.8]
+
+\usepackage{xcolor}
+\definecolor{manualaccent}{HTML}{1F4E79}
+\definecolor{manualrule}{HTML}{B8C4D0}
+\definecolor{manualcode}{HTML}{F4F6F8}
+
+% Headings in the accent colour, sans serif.
+\setkomafont{disposition}{\sffamily\bfseries\color{manualaccent}}
+\setkomafont{chapter}{\Huge}
+\setkomafont{part}{\Huge}
+\setkomafont{partnumber}{\Large}
+\setkomafont{descriptionlabel}{\sffamily\bfseries}
+\RedeclareSectionCommand[beforeskip=0pt, afterskip=2.2\baselineskip]{chapter}
+\RedeclareSectionCommand[beforeskip=-1.6\baselineskip, afterskip=0.6\baselineskip]{section}
+\RedeclareSectionCommand[beforeskip=-1.2\baselineskip, afterskip=0.4\baselineskip]{subsection}
+\setcounter{secnumdepth}{2}
+\RedeclareSectionCommand[tocnumwidth=2.1em]{chapter}
+
+% Running heads: chapter on the left, page on the right.
+\usepackage[headsepline, plainheadsepline=false]{scrlayer-scrpage}
+\clearpairofpagestyles
+\automark[chapter]{chapter}
+\ihead{\sffamily\small\color{gray}\leftmark}
+\ohead{\sffamily\small\color{gray}MetaKat documentation}
+\cfoot*{\sffamily\small\pagemark}
+\setkomafont{pageheadfoot}{\normalfont}
+\addtokomafont{headsepline}{\color{manualrule}}
+
+% Tables: smaller text, a little more air, light rules.
+\usepackage{etoolbox}
+\AtBeginEnvironment{longtable}{\small\sloppy}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\LTpre}{0.6\baselineskip}
+\setlength{\LTpost}{0.6\baselineskip}
+\usepackage{colortbl}
+\arrayrulecolor{manualrule}
+
+% Code blocks: shaded and wrapped instead of running off the page.
+\usepackage{fvextra}
+\providecolor{shadecolor}{HTML}{F4F6F8}
+\colorlet{shadecolor}{manualcode}
+\AtBeginDocument{%
+  \ifcsname Highlighting\endcsname
+    \RecustomVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},breaklines,breakanywhere,fontsize=\small}%
+  \fi
+}
+
+% Long URLs and identifiers may break.
+\usepackage{xurl}
+\emergencystretch=3em
+
+% Diagrams rendered from the wiki's mermaid blocks, never wider or taller than the page allows.
+\usepackage{graphicx}
+\usepackage[export]{adjustbox}
+% They float, so a diagram that does not fit leaves no half-empty page, but never out of
+% their section.
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.7}
+\newcommand{\manualdiagram}[1]{%
+  \begin{figure}[!htbp]
+    \centering\includegraphics[max width=\linewidth, max height=0.55\textheight]{#1}
+  \end{figure}}
+
+% Appendix chapters are lettered and the part title says so.
+\newcommand{\manualappendix}{\appendix\part*{Appendix}\addcontentsline{toc}{part}{Appendix}}
+
+% Lists a little tighter than the paragraph spacing.
+\usepackage{enumitem}
+\setlist{itemsep=0.15em, topsep=0.3em}

@@ -4,3 +4,6 @@
 [submodule "libs/text-geometry-aligner"]
 	path = libs/text-geometry-aligner
 	url = git@github.com:DCGM/text-geometry-aligner.git
+[submodule "docs/manual/wiki"]
+	path = docs/manual/wiki
+	url = git@github.com:DCGM/MetaKat.wiki.git

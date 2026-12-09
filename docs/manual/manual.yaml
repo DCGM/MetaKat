@@ -1,0 +1,56 @@
+# The MetaKat manual: what goes into the PDF, in which order.
+#
+# `wiki:` names a page of the MetaKat wiki (the `wiki/` submodule), by its file name without `.md`.
+# Its chapter title is the page name with dashes as spaces unless `title:` is given.
+# `local:` names a Markdown file in this directory, for text that belongs only to the manual.
+# Wiki pages not listed here are not in the manual; links to them point to the online wiki.
+
+title: MetaKat
+subtitle: Automatic metadata extraction for digitized books and periodicals
+document: Documentation
+organization: |
+  Department of Computer Graphics and Multimedia\
+  Faculty of Information Technology, Brno University of Technology
+wiki_url: https://github.com/DCGM/MetaKat/wiki
+repository_url: https://github.com/DCGM/MetaKat
+
+chapters:
+  - wiki: Home
+    title: Introduction
+
+parts:
+  - title: User guide
+    chapters:
+      - wiki: User-guide
+        title: Overview
+      - wiki: Preparing-input
+      - wiki: Running-jobs-through-DocAPI
+      - wiki: Output-formats
+
+  - title: Deployment guide
+    chapters:
+      - wiki: Deployment-guide
+        title: Overview
+      - wiki: Deploying-DocAPI
+      - wiki: DocAPI-administration
+      - wiki: Engines-and-models
+      - wiki: Deploying-the-worker
+      - wiki: Worker-releases
+      - wiki: Installing-MetaKat
+      - wiki: Configuration-reference
+
+  - title: Technical description
+    chapters:
+      - wiki: Technical-description
+        title: Overview
+      - wiki: Page-number-processing
+      - wiki: Page-type-processing
+      - wiki: Bibliographic-processing
+      - wiki: TOC-processing
+      - wiki: Shared-components
+      - wiki: Input-parsing
+      - wiki: Exporters
+
+appendix:
+  - wiki: Datasets
+  - wiki: Publications

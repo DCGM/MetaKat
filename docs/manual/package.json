@@ -1,0 +1,8 @@
+{
+  "name": "metakat-manual",
+  "private": true,
+  "description": "Diagram rendering for the MetaKat PDF manual",
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "^11.4.0"
+  }
+}

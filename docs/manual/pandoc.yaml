@@ -1,0 +1,36 @@
+# pandoc settings for the manual; build.py adds the input, filters and header files.
+pdf-engine: lualatex
+pdf-engine-opts:
+  - -interaction=nonstopmode
+standalone: true
+toc: true
+toc-depth: 1
+number-sections: true
+top-level-division: chapter
+highlight-style: tango
+variables:
+  documentclass: scrreprt
+  classoption:
+    - oneside
+    - parskip=half-
+    - open=any
+    - headings=small
+  papersize: a4
+  geometry:
+    - top=25mm
+    - bottom=25mm
+    - left=25mm
+    - right=25mm
+    - headheight=14pt
+  mainfont: Libertinus Serif
+  sansfont: Inter
+  monofont: DejaVu Sans Mono
+  monofontoptions:
+    - Scale=0.8
+  fontsize: 10pt
+  linestretch: 1.1
+  colorlinks: true
+  linkcolor: "blue!55!black"
+  urlcolor: "blue!55!black"
+  toccolor: black
+  lang: en-GB

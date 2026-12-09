@@ -1,0 +1,28 @@
+% Title page and imprint. build.py replaces the @...@ placeholders.
+\renewcommand{\maketitle}{%
+  \begin{titlepage}
+    \sffamily
+    \vspace*{0.18\textheight}
+    \noindent{\color{manualaccent}\rule{\linewidth}{1.2pt}}\par\vspace{1.6em}
+    {\fontsize{40}{44}\selectfont\bfseries\color{manualaccent} @TITLE@\par}
+    \vspace{0.8em}
+    {\LARGE @DOCUMENT@\par}
+    \vspace{1.2em}
+    {\large\color{darkgray} @SUBTITLE@\par}
+    \vspace{1.6em}
+    \noindent{\color{manualaccent}\rule{\linewidth}{1.2pt}}\par
+    \vfill
+    {\large @ORGANIZATION@\par}
+    \vspace{1.2em}
+    {\large @DATE@\par}
+  \end{titlepage}
+  \thispagestyle{empty}
+  \vspace*{\fill}
+  {\small
+  \noindent This document is generated from the MetaKat wiki, \url{@WIKIURL@}, which is the authoritative and
+  current version of this documentation. The technical part summarizes the documentation kept with the source
+  code in \url{@REPOURL@}, which describes every engine in full detail.\par
+  \medskip
+  \noindent Built on @DATE@ from wiki revision \texttt{@WIKICOMMIT@} and MetaKat revision \texttt{@REPOCOMMIT@}.\par}
+  \clearpage
+}
