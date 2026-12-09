@@ -39,7 +39,7 @@ from metakat.schemas.base_objects import (
     MetakatPageDimensions,
     ProarcIO,
 )
-from metakat.io_exporters.mods_exporter import export_mods
+from metakat.io.mods.writer import export_mods
 from metakat.io.pdf.writer import DEFAULT_PAGE_HEIGHT, create_interactive_pdf
 
 from metakat.common.device import runtime_device_scope

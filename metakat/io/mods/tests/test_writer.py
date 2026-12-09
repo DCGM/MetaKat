@@ -5,8 +5,8 @@ from uuid import uuid4
 
 import pytest
 
-from metakat.io_exporters import mods_exporter
-from metakat.io_exporters.mods_exporter import (
+from metakat.io.mods import mapping, writer
+from metakat.io.mods.writer import (
     MODS_NS, PROVENANCE_NS, _media_fragment_xywh, export_mods, section_order,
 )
 from metakat.schemas.base_objects import (
@@ -364,7 +364,7 @@ def test_a_name_has_the_type_of_its_agent_and_every_role_its_code(batch, tmp_pat
 @pytest.mark.parametrize("part_kind", ["chapter", "article"])
 @pytest.mark.parametrize("provenance", [True, False])
 def test_internal_part_toc_title_is_an_alternative_with_its_own_evidence(batch, mods_schema, part_kind, provenance):
-    from metakat.io_exporters.mods_exporter import build_mods
+    from metakat.io.mods.writer import build_mods
     part = getattr(batch, part_kind)
     part.subTitle = [batch.v("Opening subtitle", 0.8, 1)]
     part.partNumber = [batch.v("I", 0.8, 1)]
@@ -641,8 +641,8 @@ def _dmf_rank(section):
 
 
 @pytest.mark.parametrize("base, sections", [
-    (MetakatBibliographic, mods_exporter._BIBLIOGRAPHIC_SECTIONS),
-    (MetakatInternalPart, mods_exporter._INTERNAL_PART_SECTIONS),
+    (MetakatBibliographic, mapping.BIBLIOGRAPHIC_SECTIONS),
+    (MetakatInternalPart, mapping.INTERNAL_PART_SECTIONS),
 ])
 def test_every_field_is_placed_in_a_mods_section_or_declared_to_have_none(base, sections):
     # A new field cannot be added without deciding where it goes in MODS.
@@ -657,7 +657,7 @@ def test_the_schema_order_is_the_dmf_order(model):
     ranked = [s for s in section_order(model) if not s.startswith("provenance:")]
     assert ranked == sorted(ranked, key=_dmf_rank)
 
-    sections = mods_exporter._sections_of(model.model_construct(type=model.model_fields["type"].default))
+    sections = mapping.sections_of(model.model_construct(type=model.model_fields["type"].default))
     for container, leaves in DMF_LEAVES.items():
         for section in {s for s in sections.values() if s and s.split(":")[0] == container}:
             in_model_order = [LEAF_OF_FIELD[f] for f in model.model_fields if sections[f] == section]

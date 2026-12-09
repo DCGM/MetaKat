@@ -37,7 +37,7 @@ from metakat.biblio.engines.core.models import (
     merge_readings,
 )
 from metakat.common.models import AltoRefs, BoundingBox
-from metakat.io_exporters.mods_exporter import _BIBLIOGRAPHIC_SECTIONS
+from metakat.io.mods.mapping import BIBLIOGRAPHIC_SECTIONS
 from metakat.schemas.base_objects import BiblioType, MetakatVolume
 
 LABELS = {
@@ -247,7 +247,7 @@ def test_every_result_field_maps_to_a_bibliographic_field_in_its_containers_mods
         assert targets, container
         for target in targets:
             assert target in MetakatVolume.model_fields, (container, target)
-        sections = {_BIBLIOGRAPHIC_SECTIONS[target] for target in targets} - {None}
+        sections = {BIBLIOGRAPHIC_SECTIONS[target] for target in targets} - {None}
         assert len(sections) == 1, (container, sections)
 
 
@@ -260,7 +260,7 @@ def test_every_grouped_bibliographic_field_is_covered_by_a_container():
     } | {role.value for role in AgentRole}
     grouped_sections = {"titleInfo", "name", "originInfo:publication", "originInfo:distribution",
                         "originInfo:manufacture", "relatedItem:series"}
-    grouped = {name for name, section in _BIBLIOGRAPHIC_SECTIONS.items() if section in grouped_sections}
+    grouped = {name for name, section in BIBLIOGRAPHIC_SECTIONS.items() if section in grouped_sections}
     assert grouped - covered == set()
 
 

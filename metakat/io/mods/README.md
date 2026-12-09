@@ -1,4 +1,4 @@
-# MODS export
+# MODS
 
 `export_mods(metakat_io, output_dir)` writes one MODS 3.8 record per title,
 volume, issue, supplement, chapter, article and page of a `MetakatIO`, each to
@@ -6,7 +6,7 @@ volume, issue, supplement, chapter, article and page of a `MetakatIO`, each to
 which the worker writes to `mods/` next to `metakat.json`) or on its own:
 
 ```
-python -m metakat.io_exporters.mods_exporter --metakat-json metakat.json \
+python -m metakat.io.mods.writer --metakat-json metakat.json \
     --output-dir mods [--overview metakat.mods.txt] [--no-provenance]
 ```
 
@@ -172,6 +172,6 @@ reading:
 
 The `<mkp:provenance>` wrapper exists for this attribute: `<mods:extension>`
 admits no `version` of its own, and `type="metakatProvenance"` is a label, not
-a version. Both are set in `mods_exporter.py` (`PROVENANCE_NS` and the
-`version` written with the wrapper); a change to the format updates them, the
-tests and this README together.
+a version. `PROVENANCE_NS` is set in `mapping.py`, the `version` written with
+the wrapper in `writer.py`; a change to the format updates them, the tests and
+this README together.

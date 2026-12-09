@@ -21,7 +21,7 @@ in a separate alternative titleInfo, each with its own provenance. Parallel
 titles remain translated. Other repeated readings may back a selected value
 in provenance.
 
-    python -m metakat.io_exporters.mods_exporter --metakat-json metakat.json \\
+    python -m metakat.io.mods.writer --metakat-json metakat.json \\
         --output-dir mods [--overview metakat.mods.txt] [--no-provenance]
 """
 from __future__ import annotations
@@ -46,55 +46,27 @@ from metakat.schemas.base_objects import (
     MetakatPage,
     Value,
 )
+from metakat.io.mods.mapping import (
+    AFFILIATION_FIELDS,
+    AGENT_FIELDS,
+    DATE_FIELDS,
+    DESCRIPTION_FIELDS,
+    INTERNAL_PART_TYPES,
+    MODS_NS,
+    MODS_SCHEMA_LOCATION,
+    NAME_DETAIL_FIELDS,
+    PROVENANCE_NS,
+    REAL_NAME_NOTES,
+    ROLE_CODES,
+    TERMS_FIELDS,
+    TITLE_LEAF,
+    TOC_AGENT_FIELDS,
+    UNIT_TYPES,
+    XSI_NS,
+    section_order,
+)
 
 logger = logging.getLogger(__name__)
-
-MODS_NS = "http://www.loc.gov/mods/v3"
-PROVENANCE_NS = "https://github.com/DCGM/MetaKat/ns/provenance/1.0"
-XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
-MODS_SCHEMA_LOCATION = "http://www.loc.gov/mods/v3 http://www.loc.gov/standards/mods/v3/mods-3-8.xsd"
-ET.register_namespace("mods", MODS_NS)
-ET.register_namespace("mkp", PROVENANCE_NS)
-ET.register_namespace("xsi", XSI_NS)
-
-UNIT_TYPES = (
-    DocumentType.TITLE.value,
-    DocumentType.VOLUME.value,
-    DocumentType.ISSUE.value,
-    DocumentType.SUPPLEMENT.value,
-    DocumentType.CHAPTER.value,
-    DocumentType.ARTICLE.value,
-)
-INTERNAL_PART_TYPES = (DocumentType.CHAPTER.value, DocumentType.ARTICLE.value)
-
-# MARC relator codes, as Czech catalogue records use them. Which MetaKat
-# field a name came from stays in provenance.
-ROLE_CODES = {
-    "author": "aut",
-    "illustrator": "ill",
-    "photographer": "pht",
-    "translator": "trl",
-    "editor": "edt",
-    "composer": "cmp",
-    "reviewer": "rev",
-    "issuingBody": "isb",
-    "contributor": "ctb",
-    "other": "oth",
-}
-AGENT_FIELDS = (*ROLE_CODES, "termsOfAddress", "nameDate", "nameDescription", "affiliation")
-# An internal part's agents read in its TOC entry: the same fields with the
-# suffix TocPage.
-TOC_AGENT_FIELDS = tuple(f"{field_name}TocPage" for field_name in AGENT_FIELDS)
-ROLE_CODES |= {f"{field_name}TocPage": code for field_name, code in ROLE_CODES.items()}
-ROLE_CODES["reviewedWorkAuthor"] = "aut"
-ROLE_CODES["reviewedWorkAuthorTocPage"] = "aut"
-ROLE_CODES["seriesEditor"] = "edt"
-_AFFILIATION_FIELDS = ("affiliation", "affiliationTocPage")
-_TERMS_FIELDS = ("termsOfAddress", "termsOfAddressTocPage")
-_DATE_FIELDS = ("nameDate", "nameDateTocPage")
-_DESCRIPTION_FIELDS = ("nameDescription", "nameDescriptionTocPage")
-# What a <name> holds besides the names in their roles.
-_NAME_DETAIL_FIELDS = (*_TERMS_FIELDS, *_DATE_FIELDS, *_AFFILIATION_FIELDS, *_DESCRIPTION_FIELDS)
 
 def _m(tag: str) -> str:
     return f"{{{MODS_NS}}}{tag}"
@@ -234,20 +206,14 @@ def _demoted_ids(record: _Record) -> set:
     return {value.id for readings in record.supplementary.values() for value, _ in readings}
 
 
-_TITLE_LEAF = {
-    "title": "title", "subTitle": "subTitle", "partNumber": "partNumber", "partName": "partName",
-    "titleTocPage": "title", "subTitleTocPage": "subTitle", "partNumberTocPage": "partNumber",
-}
-
-
 def _title_infos(record: _Record) -> None:
     # The parts of a title keep the printed order of their group - each
     # number before its name, the highest level first (MetakatGroup).
     def rank(field_name: str) -> int:
-        part = _TITLE_LEAF[field_name] in ("partNumber", "partName")
+        part = TITLE_LEAF[field_name] in ("partNumber", "partName")
         return record.position("partNumber" if part else field_name)
 
-    containers = list(_consume_groups(record, GroupType.TITLE_INFO.value, tuple(_TITLE_LEAF), rank))
+    containers = list(_consume_groups(record, GroupType.TITLE_INFO.value, tuple(TITLE_LEAF), rank))
     internal = record.element.type in INTERNAL_PART_TYPES
     if internal:
         # A group may join both sources. Keep its associations within each
@@ -263,8 +229,8 @@ def _title_infos(record: _Record) -> None:
             attributes["type"] = "alternative"
         container, target = record.container(record.root, "titleInfo", **attributes)
         for value, field_name in members:
-            record.leaf(container, _TITLE_LEAF[field_name], value.text)
-            record.value(target, container, _TITLE_LEAF[field_name], value, field_name)
+            record.leaf(container, TITLE_LEAF[field_name], value.text)
+            record.value(target, container, TITLE_LEAF[field_name], value, field_name)
 
 
 def _mark_toc_readings(record: _Record) -> None:
@@ -282,7 +248,7 @@ def _mark_toc_readings(record: _Record) -> None:
                      ("reviewedWorkTitle", "reviewedWorkTitleTocPage"),
                      ("reviewedWorkAuthor", "reviewedWorkAuthorTocPage"),
                      *((toc.removesuffix("TocPage"), toc) for toc in TOC_AGENT_FIELDS
-                       if toc not in _NAME_DETAIL_FIELDS)):
+                       if toc not in NAME_DETAIL_FIELDS)):
         own_values = _values(record.element, own)
         toc_values = [value for value in _values(record.element, toc)
                       if own_values and backs(own_values[0], value, toc)]
@@ -299,7 +265,7 @@ def _mark_toc_readings(record: _Record) -> None:
                        if any(value.id in group.members for value, _ in readings)), None)
         if backed is not None:
             record.supplementary[backed].extend(
-                (value, toc) for toc in _NAME_DETAIL_FIELDS if toc in TOC_AGENT_FIELDS
+                (value, toc) for toc in NAME_DETAIL_FIELDS if toc in TOC_AGENT_FIELDS
                 for value in _values(record.element, toc) if value.id in group.members
             )
 
@@ -311,29 +277,29 @@ def _names(record: _Record) -> None:
         container, target = record.container(record.root, "name", **({"type": types.pop()} if len(types) == 1 else {}))
         roles = []
         for value, field_name in members:
-            if field_name in _NAME_DETAIL_FIELDS:
+            if field_name in NAME_DETAIL_FIELDS:
                 continue
             record.leaf(container, "namePart", value.text)
             record.value(target, container, "namePart", value, field_name)
             if ROLE_CODES[field_name] not in roles:
                 roles.append(ROLE_CODES[field_name])
         for value, field_name in members:
-            if field_name in _TERMS_FIELDS:
+            if field_name in TERMS_FIELDS:
                 record.leaf(container, "namePart", value.text, type="termsOfAddress")
                 record.value(target, container, "namePart", value, field_name)
         for value, field_name in members:
-            if field_name in _DATE_FIELDS:
+            if field_name in DATE_FIELDS:
                 record.leaf(container, "namePart", value.text, type="date")
                 record.value(target, container, "namePart", value, field_name)
         for code in roles:
             role = ET.SubElement(container, _m("role"))
             record.leaf(role, "roleTerm", code, type="code", authority="marcrelator")
         for value, field_name in members:
-            if field_name in _AFFILIATION_FIELDS:
+            if field_name in AFFILIATION_FIELDS:
                 record.leaf(container, "affiliation", value.text)
                 record.value(target, container, "affiliation", value, field_name)
         for value, field_name in members:
-            if field_name in _DESCRIPTION_FIELDS:
+            if field_name in DESCRIPTION_FIELDS:
                 record.leaf(container, "description", value.text)
                 record.value(target, container, "description", value, field_name)
     # There are more agents than named: a <name> holding only <etal> (DMF),
@@ -351,9 +317,6 @@ def _names(record: _Record) -> None:
 # its name stands for, as NK ČR's RDA practice adds it for the publisher (MARC
 # 500 "Skutečný nakladatel", beside the national field 928); the printer's
 # note follows it.
-REAL_NAME_NOTES = {"publisher": "Skutečný nakladatel", "manufacturePublisher": "Skutečný tiskař"}
-
-
 def _origin_info(record: _Record, group_type: Optional[str], event_type: str, role: Optional[str],
                  fields: dict[str, tuple]) -> None:
     # A phrase printed instead of a name ("nákladem vlastním") is the agent,
@@ -502,90 +465,6 @@ def _classified(record: _Record, target: str, prop: str, field_name: str,
 
 
 # ------------------------------------------------------------------- records
-
-# Which MODS section each field is written in, per base. None marks a field
-# with no MODS element. Every field of the base must be listed: an unlisted
-# one fails the export rather than being silently left out.
-_COMMON_SECTIONS = {
-    "type": None, "id": None, "parent_id": None, "groups": None, "email": None,
-    "title": "titleInfo", "subTitle": "titleInfo", "partNumber": "titleInfo",
-    **{field_name: "name" for field_name in AGENT_FIELDS}, "etal": "name",
-    "language": "language",
-}
-_BIBLIOGRAPHIC_SECTIONS = {
-    **_COMMON_SECTIONS,
-    "hierarchy": None,
-    "partName": "titleInfo",
-    "placeTerm": "originInfo:publication", "publisher": "originInfo:publication",
-    "publisherStatement": "originInfo:publication",
-    "dateIssued": "originInfo:publication", "edition": "originInfo:publication",
-    "frequency": "originInfo:publication",
-    "distributionPlaceTerm": "originInfo:distribution", "distributor": "originInfo:distribution",
-    "distributionDate": "originInfo:distribution",
-    "manufacturePlaceTerm": "originInfo:manufacture", "manufacturePublisher": "originInfo:manufacture",
-    "manufacturePublisherStatement": "originInfo:manufacture",
-    "manufactureDate": "originInfo:manufacture",
-    "copyrightDate": "originInfo:copyright",
-    "originalLanguage": "language",
-    "form": "physicalDescription", "illustrativeContent": "physicalDescription",
-    "statementOfResponsibility": "note",
-    "seriesName": "relatedItem:series", "seriesPartNumber": "relatedItem:series",
-    "seriesPartName": "relatedItem:series", "seriesIssn": "relatedItem:series",
-    "seriesEditor": "relatedItem:series",
-    # The DMF maps no more of a series than its titles: MetaKat's only.
-    "seriesEditorTermsOfAddress": None, "seriesEditorDate": None, "seriesEditorDescription": None,
-    "seriesEditorAffiliation": None,
-    "isbn": "identifier", "issn": "identifier",
-}
-_INTERNAL_PART_SECTIONS = {
-    **_COMMON_SECTIONS,
-    "titleTocPage": "titleInfo", "subTitleTocPage": "titleInfo", "partNumberTocPage": "titleInfo",
-    # The normalization makes a title of it; MODS has no place for the marker itself.
-    "designationTocPage": None,
-    **{field_name: "name" for field_name in TOC_AGENT_FIELDS}, "etalTocPage": "name",
-    "authorCipher": None, "authorCipherTocPage": None,
-    "articleGenre": "genre",
-    # An internal part has no <originInfo>; its date is written to provenance only.
-    "dateIssued": "provenance:dateIssued",
-    "abstract": "abstract", "abstractTocPage": "abstract",
-    "keywords": "subject",
-    "reviewedWorkTitle": "relatedItem:reviewOf", "reviewedWorkTitleTocPage": "relatedItem:reviewOf",
-    "reviewedWorkAuthor": "relatedItem:reviewOf", "reviewedWorkAuthorTocPage": "relatedItem:reviewOf",
-    "reviewedWorkImprint": "relatedItem:reviewOf",
-    "reviewedWorkCitation": None, "reviewedWorkCitationTocPage": None,
-    "pageReferenceTocPage": None,
-    "pageNumberStartTocPage": "part:pageNumber", "pageNumberEndTocPage": "part:pageNumber",
-    "pageIndexStart": "part:pageIndex", "pageIndexEnd": "part:pageIndex",
-    "pageIndexTocPage": None, "entryKindTocPage": None,
-}
-
-
-def _sections_of(element: MetakatElement) -> dict:
-    return _INTERNAL_PART_SECTIONS if element.type in INTERNAL_PART_TYPES else _BIBLIOGRAPHIC_SECTIONS
-
-
-def section_order(model: type) -> list[str]:
-    """The MODS sections of a unit, in the order its model declares their fields.
-
-    The record's identity fields lead the model but not a MODS record, so their
-    elements have the fixed places the DMF tables give them instead: <genre>
-    right after <name> unless a field puts it elsewhere, <identifier> before
-    the <part> elements - or last if there are none - and <recordInfo> last.
-    """
-    internal = model.model_fields["type"].default in INTERNAL_PART_TYPES
-    sections = _INTERNAL_PART_SECTIONS if internal else _BIBLIOGRAPHIC_SECTIONS
-    order = []
-    for field_name in model.model_fields:
-        section = sections[field_name]
-        if section is not None and section not in order:
-            order.append(section)
-    if "genre" not in order:
-        order.insert(order.index("name") + 1, "genre")
-    if "identifier" not in order:
-        parts = [index for index, section in enumerate(order) if section.startswith("part:")]
-        order.insert(parts[0] if parts else len(order), "identifier")
-    return [*order, "recordInfo"]
-
 
 def _genre(record: _Record) -> None:
     element = record.element
