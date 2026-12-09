@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -210,6 +210,19 @@ def require_engine_name(config: Mapping[str, Any], location: str) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"{location} must contain a non-empty string 'name'")
     return name
+
+
+def require_known_keys(config: Mapping[str, Any], allowed: Iterable[str], location: str) -> None:
+    """Fail on a setting the engine does not support.
+
+    An engine reads only the settings it knows, so a misspelt, outdated or
+    misplaced one would otherwise be ignored and the engine would run with its
+    default without a word.
+    """
+    unknown = sorted(set(config) - set(allowed))
+    if unknown:
+        raise ValueError(f"{location} has unsupported settings: {', '.join(unknown)}; "
+                         f"supported: {', '.join(sorted(allowed))}")
 
 
 def _require_mapping(value: Any, location: str) -> Config:

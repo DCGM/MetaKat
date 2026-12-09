@@ -5,8 +5,8 @@ from typing import Sequence
 
 from text_geometry_aligner import AlignmentPage
 
-from metakat.common.engines.engine_yolo_alto import EngineYOLOALTO
-from metakat.engine_config import require_config_mapping
+from metakat.common.engines.engine_yolo_alto import YOLO_ALTO_CONFIG_KEYS, EngineYOLOALTO
+from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.schemas.base_objects import ChapterType
 from metakat.toc.engines.core.models import DestinationEntry, TocPageInput
 from metakat.toc.engines.core.pipeline_utils import (
@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 class TocDestinationEngineYOLOALTO:
     """Collect destination titles from non-TOC pages."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset({"name", "labels"}) | YOLO_ALTO_CONFIG_KEYS
+
     DEFAULT_LABELS: dict[ChapterType, str] = {
         ChapterType.LEVEL_1_TITLE: "kapitola",
         ChapterType.LEVEL_2_TITLE: "jiny nadpis",
@@ -31,6 +34,7 @@ class TocDestinationEngineYOLOALTO:
 
     def __init__(self, config, *, alignment_engine=None):
         self.config = require_config_mapping(config, "TOC destination config")
+        require_known_keys(self.config, self.CONFIG_KEYS, "TOC YOLO destination config")
         self.labels = load_chapter_label_mapping(
             self.config,
             self.DEFAULT_LABELS,

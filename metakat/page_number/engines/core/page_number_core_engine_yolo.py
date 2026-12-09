@@ -8,7 +8,8 @@ from typing import Any, List
 import cv2
 from text_geometry_aligner import ALTOReader, AlignmentPage
 
-from metakat.common.engines.engine_yolo_alto import EngineYOLOALTO
+from metakat.common.engines.engine_yolo_alto import YOLO_ALTO_CONFIG_KEYS, EngineYOLOALTO
+from metakat.engine_config import require_known_keys
 from metakat.common.engines.ocr import load_ocr
 from metakat.common.models import AltoRefs, BoundingBox, PageDimensions
 from metakat.page_number.engines.core.ndk_pagination import NdkPageContext
@@ -40,8 +41,15 @@ from metakat.schemas.base_objects import PageNumberType
 
 logger = logging.getLogger(__name__)
 
+_CONFIG_KEYS = frozenset({
+    "name", "labels", "postprocess", "page_number_edge_band_ratio", "page_number_edge_score_weight",
+}) | YOLO_ALTO_CONFIG_KEYS
+
 
 class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = _CONFIG_KEYS
+
     DEFAULT_LABELS: dict[PageNumberType, str] = {
         PageNumberType.PAGE_NUMBER: "cislo strany",
     }
@@ -56,6 +64,7 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
     ):
         super().__init__(config=config)
         self.labels = self._load_labels()
+        require_known_keys(self.config, _CONFIG_KEYS, "Page-number YOLO core config")
         self.page_number_parser = DecoratedPageNumberParser
         configured = PageNumberPostprocessConfig.from_config(self.config)
         # The scan starts and ends with a document, so the final pass asserts complete documents

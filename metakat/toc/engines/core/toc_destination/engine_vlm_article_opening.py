@@ -87,6 +87,9 @@ def line24_image(page, body_height):
 class TocDestinationEngineVLMArticleOpening:
     """Propose article openings from non-TOC pages through local vLLM."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset(_CONFIG_KEYS)
+
     def __init__(self, config, *, client=None):
         self.config = require_config_mapping(config, "Article destination config")
         unknown = sorted(set(self.config) - _CONFIG_KEYS)

@@ -20,14 +20,30 @@ from metakat.toc.engines.core.pipeline_utils import (
     load_chapter_label_mapping,
     region_label,
 )
-from metakat.engine_config import require_config_mapping
+from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.toc.engines.core.toc_page_number_parsers import (
     ArabicRomanTocPageNumberParser,
 )
-from metakat.common.engines.engine_yolo_alto import EngineYOLOALTO
+from metakat.common.engines.engine_yolo_alto import YOLO_ALTO_CONFIG_KEYS, EngineYOLOALTO
 from metakat.schemas.base_objects import ChapterType
 
 logger = logging.getLogger(__name__)
+
+_CONFIG_KEYS = frozenset({
+    "name", "labels",
+    "multicolumn_axis_min_count",
+    "multicolumn_axis_min_page_number_detection_count",
+    "multicolumn_axis_min_provisional_title_count",
+    "multicolumn_axis_spread_median_page_number_bbox_width_multiplier",
+    "multicolumn_axis_min_spread_page_width_fraction",
+    "multicolumn_axis_max_spread_page_width_fraction",
+    "multicolumn_axis_min_separation_page_width_fraction",
+    "multicolumn_axis_min_explained_page_number_fraction",
+    "multicolumn_axis_max_title_overlap_page_width_fraction",
+    "subtitle_max_vertical_gap_height_multiplier",
+    "subtitle_max_vertical_overlap_height_fraction",
+    "subtitle_min_horizontal_overlap_fraction",
+}) | YOLO_ALTO_CONFIG_KEYS
 
 _SubtitleGeometryScore = tuple[float, float]
 _SubtitleForUnitScore = tuple[float, float, float, float, float]
@@ -91,6 +107,9 @@ class _MutableEntry:
 class TocExtractionEngineYOLOALTO:
     """Extract one cross-page TOC hierarchy from YOLO-aligned ALTO text."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset(_CONFIG_KEYS)
+
     DEFAULT_LABELS: dict[ChapterType, str] = {
         ChapterType.LEVEL_1_TITLE: "kapitola",
         ChapterType.LEVEL_2_TITLE: "jiny nadpis",
@@ -103,6 +122,7 @@ class TocExtractionEngineYOLOALTO:
 
     def __init__(self, config, *, alignment_engine=None):
         self.config = require_config_mapping(config, "Chapter extraction config")
+        require_known_keys(self.config, _CONFIG_KEYS, "TOC YOLO extraction config")
         self.labels = load_chapter_label_mapping(
             self.config,
             self.DEFAULT_LABELS,

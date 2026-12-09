@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
+from metakat.engine_config import require_known_keys
 from metakat.toc.engines.core.toc_core_engine import TocCoreEngine
 from metakat.toc.engines.core.models import (
     TocPageInput,
@@ -114,6 +115,9 @@ def _require_stage_config(config, stage_name: str):
 class TocPipelineCoreEngine(TocCoreEngine):
     """Compose independently replaceable chapter-processing stages."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset({"name", *_STAGE_ENGINES})
+
     def __init__(
         self,
         config,
@@ -123,6 +127,7 @@ class TocPipelineCoreEngine(TocCoreEngine):
         toc_alignment_engine: TocAlignmentEngine | None = None,
     ):
         super().__init__(config)
+        require_known_keys(self.config, self.CONFIG_KEYS, "TOC pipeline core config")
         self.toc_extraction_engine = (
             toc_extraction_engine
             or self._load_stage("extraction")

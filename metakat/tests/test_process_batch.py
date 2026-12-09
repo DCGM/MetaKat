@@ -133,6 +133,7 @@ def test_toc_engine_without_biblio_is_rejected_before_processing():
     with (
         mock.patch.object(process_batch_module, "check_toc_core_engine"),
         mock.patch.object(process_batch_module, "check_biblio_core_engine"),
+        mock.patch.object(process_batch_module, "_check_bind_engine"),
     ):
         with pytest.raises(ValueError, match="requires the biblio engine"):
             process_batch_module._preflight_engine_requirements(
@@ -172,3 +173,30 @@ def test_process_batch_forwards_pdf_downscale_settings():
             pdf_downscale=True,pdf_min_text_pixels=20,pdf_max_image_dimension=2000)
     create.assert_called_once_with('batch',io,'out.pdf',page_height=DEFAULT_PAGE_HEIGHT,downscale=True,
                                    min_text_pixels=20,max_image_dimension=2000)
+
+
+# --- settings the pipeline does not support -----------------------------------
+
+_PAGE_NUMBER = {
+    "core": {"name": "page_number_core_engine_yolo", "model_path": "/models/page-number.pt"},
+    "bind": {"name": "page_number_bind_engine_base"},
+}
+
+
+@pytest.mark.parametrize("config, message", [
+    ({"page_number": _PAGE_NUMBER, "chapter": _PAGE_NUMBER}, "Pipeline config has unsupported settings: chapter"),
+    ({"page_number": {**_PAGE_NUMBER, "options": {}}}, "Pipeline page_number config has unsupported settings: options"),
+    ({"page_number": {**_PAGE_NUMBER, "core": {**_PAGE_NUMBER["core"], "yolo_imgsz": 640}}},
+     "page_number_core_engine_yolo|unsupported settings: yolo_imgsz"),
+    ({"page_number": {**_PAGE_NUMBER, "bind": {"name": "page_number_bind_engine_base", "strict": True}}},
+     "Pipeline page_number.bind config has unsupported settings: strict"),
+], ids=["unknown stage", "key beside core and bind", "core setting", "bind setting"])
+def test_an_unsupported_setting_fails_before_processing(config, message):
+    pytest.importorskip("ultralytics")
+    with pytest.raises(ValueError, match=message):
+        process_batch_module._preflight_engine_requirements(config)
+
+
+def test_the_supported_settings_pass():
+    pytest.importorskip("ultralytics")
+    process_batch_module._preflight_engine_requirements({"page_number": _PAGE_NUMBER})

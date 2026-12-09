@@ -178,7 +178,7 @@ def test_pipeline_rejects_old_stage_configuration_names(
         },
     )
 
-    with pytest.raises(ValueError, match="requires an object at 'extraction'"):
+    with pytest.raises(ValueError, match="unsupported settings: stages"):
         TocPipelineCoreEngine(read_engine_config(tmp_path))
 
 

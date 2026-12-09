@@ -210,6 +210,7 @@ def _drop_page_type_starts(documents: List[List[MetakatPage]], spans: List[Title
 
 
 class BiblioBindEngineMonograph(BiblioBindEngine):
+    CONFIG_KEYS = BiblioBindEngine.CONFIG_KEYS | {"multipart_boundaries"}
     multipart_boundaries = MultipartBoundaries.PAGE_TYPE
 
     def __init__(self, config: Mapping[str, Any], core_config: Mapping[str, Any]):

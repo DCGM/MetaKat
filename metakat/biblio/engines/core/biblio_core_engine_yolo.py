@@ -20,7 +20,8 @@ from metakat.biblio.engines.core.models import (
     container_values,
     merge_span,
 )
-from metakat.common.engines.engine_yolo_alto import EngineYOLOALTO
+from metakat.common.engines.engine_yolo_alto import YOLO_ALTO_CONFIG_KEYS, EngineYOLOALTO
+from metakat.engine_config import require_known_keys
 from metakat.common.models import AltoRefs, BoundingBox, DetectionEvidence
 from metakat.schemas.base_objects import BiblioType
 
@@ -94,6 +95,9 @@ class BiblioCoreEngineYOLO(BiblioCoreEngine):
     names its subset, BIBLIO_TYPES; a detection of another type is a label
     the model was not trained to find, and is dropped."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset({"name", "labels"}) | YOLO_ALTO_CONFIG_KEYS
+
     BIBLIO_TYPES: frozenset = frozenset()
 
     def __init__(self, config: Mapping[str, Any],
@@ -105,6 +109,7 @@ class BiblioCoreEngineYOLO(BiblioCoreEngine):
             raise TypeError(f"{type(self).__name__} names no BIBLIO_TYPES; use the monograph or periodical core")
         super().__init__(config=config)
         self.labels = parse_biblio_labels(self.config)
+        require_known_keys(self.config, self.CONFIG_KEYS, "Biblio YOLO core config")
         self.biblio_type_by_label = {label: biblio_type for biblio_type, label in self.labels.items()
                                      if biblio_type in self.BIBLIO_TYPES}
         self.ignored_labels = frozenset(label for biblio_type, label in self.labels.items()

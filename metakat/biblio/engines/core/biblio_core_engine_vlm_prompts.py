@@ -114,6 +114,9 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
     `schema_path`. The prompts default to the subclass's own when it has them.
     """
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset(_CONFIG_KEYS)
+
     DEFAULT_SCHEMA_PATH: ClassVar[Optional[Path]] = None
     DEFAULT_SYSTEM_PROMPT_PATH: ClassVar[Optional[Path]] = None
     DEFAULT_USER_PROMPT_PATH: ClassVar[Optional[Path]] = None

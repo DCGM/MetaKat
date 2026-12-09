@@ -22,6 +22,14 @@ from metakat.engine_config import require_config_mapping
 logger = logging.getLogger(__name__)
 
 
+# The settings EngineYOLOALTO reads from the config of the engine that owns it;
+# that engine accepts them besides its own.
+YOLO_ALTO_CONFIG_KEYS = frozenset({
+    "model_path", "device", "yolo_device", "yolo_batch_size", "yolo_confidence_threshold", "yolo_image_size",
+    "minimum_overlap_coverage", "label_deduplication_groups",
+})
+
+
 class EngineYOLOALTO:
     def __init__(self, config,
                  yolo_batch_size=32,

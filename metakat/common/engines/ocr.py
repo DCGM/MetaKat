@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from metakat.common.device import resolve_device
-from metakat.engine_config import require_config_mapping
+from metakat.engine_config import require_config_mapping, require_known_keys
 
 if TYPE_CHECKING:
     import numpy as np
@@ -249,6 +249,8 @@ def validate_ocr_config(
     """
     directory = Path(directory).resolve()
     config = require_config_mapping(config, f"Shared OCR configuration in {directory}")
+    require_known_keys(config, {"backend", "model_config_path", "device", "batch_size"},
+                       f"Shared OCR configuration in {directory}")
     engine_root = directory if require_within_base else None
     model_config_path = config.get("model_config_path")
     if not isinstance(model_config_path, str) or not Path(model_config_path).is_absolute():

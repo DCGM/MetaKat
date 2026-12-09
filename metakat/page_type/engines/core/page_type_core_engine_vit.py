@@ -13,15 +13,19 @@ from metakat.common.device import resolve_device
 from metakat.page_type.engines.core.page_type_core_engine import (
     PageTypeCoreEngine, PageTypeInput, PageTypePrediction,
 )
-from metakat.engine_config import load_config_file, resolve_config_paths
+from metakat.engine_config import load_config_file, require_known_keys, resolve_config_paths
 from metakat.schemas.base_objects import PageType
 
 logger = logging.getLogger(__name__)
 
 
 class PageTypeCoreEngineViT(PageTypeCoreEngine):
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset({"name", "labels", "device", "model_dir", "boundary_policy"})
+
     def __init__(self, config: Mapping[str, Any]):
         super().__init__(config)
+        require_known_keys(self.config, self.CONFIG_KEYS, "Page-type ViT core config")
         self.device = torch.device(resolve_device(self.config.get("device")))
         model_dir = self.config.get("model_dir")
         if not isinstance(model_dir, str) or not model_dir:

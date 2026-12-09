@@ -6,12 +6,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, List, Optional, Set
 
-from metakat.toc.engines.bind.definitions import load_toc_bind_engine
+from metakat.common.engines.registry import require_supported_settings
+from metakat.toc.engines.bind.definitions import load_toc_bind_engine, toc_bind_engines
 from metakat.page_number.engines.bind.definitions import (
     load_page_number_bind_engine,
+    page_number_bind_engines,
 )
-from metakat.page_type.engines.bind.definitions import load_page_type_bind_engine
-from metakat.biblio.engines.bind.definitions import load_biblio_bind_engine
+from metakat.page_type.engines.bind.definitions import load_page_type_bind_engine, page_type_bind_engines
+from metakat.biblio.engines.bind.definitions import biblio_bind_engines, load_biblio_bind_engine
 from metakat.biblio.engines.core.definitions import check_biblio_core_engine
 from metakat.toc.engines.core.definitions import check_toc_core_engine
 from metakat.page_number.engines.core.definitions import (
@@ -21,6 +23,8 @@ from metakat.page_type.engines.core.definitions import check_page_type_core_engi
 from metakat.engine_config import (
     load_prepared_engine_config,
     require_config_mapping,
+    require_engine_name,
+    require_known_keys,
 )
 from metakat.common.vlm.report import describe_cost, localize_prompt_paths, total_cost
 from metakat.io.batch import init_io
@@ -351,6 +355,9 @@ def _preflight_engine_requirements(pipeline_config: Mapping[str, Any]) -> None:
     Checking every enabled component up front also catches a misspelled engine
     name before any inference runs, instead of when the pipeline reaches it.
     """
+    # A stage the pipeline does not run would be skipped without a word: an
+    # engine with a misspelt or renamed stage would run without it.
+    require_known_keys(pipeline_config, {category for category, _, _ in _stages()}, "Pipeline config")
     checks = (
         ("page_number", check_page_number_core_engine),
         ("page_type", check_page_type_core_engine),
@@ -361,6 +368,7 @@ def _preflight_engine_requirements(pipeline_config: Mapping[str, Any]) -> None:
         component = _engine_pair(pipeline_config, category)
         if component is not None:
             check(component["core"])
+            _check_bind_engine(category, component["bind"])
 
     # Only the biblio stage attaches pages to issues and volumes. TOC entries
     # are found per issue or volume, so without it they would have none.
@@ -374,6 +382,24 @@ def _preflight_engine_requirements(pipeline_config: Mapping[str, Any]) -> None:
         )
 
 
+_BIND_ENGINES = {
+    "page_number": page_number_bind_engines,
+    "page_type": page_type_bind_engines,
+    "biblio": biblio_bind_engines,
+    "toc": toc_bind_engines,
+}
+
+
+def _check_bind_engine(category: str, bind_config: Mapping[str, Any]) -> None:
+    """Fail on an unknown bind engine, or a setting it does not support."""
+    location = f"Pipeline {category}.bind config"
+    name = require_engine_name(bind_config, location)
+    bind_class = _BIND_ENGINES[category].get(name)
+    if bind_class is None:
+        raise ValueError(f"Unknown {category} bind engine: {name}")
+    require_supported_settings(bind_class, bind_config, location)
+
+
 def _engine_pair(
     pipeline_config: Mapping[str, Any],
     category: str,
@@ -385,6 +411,7 @@ def _engine_pair(
         value,
         f"Pipeline {category} config",
     )
+    require_known_keys(category_config, {"core", "bind"}, f"Pipeline {category} config")
     core = category_config.get("core")
     bind = category_config.get("bind")
     if core is None and bind is None:

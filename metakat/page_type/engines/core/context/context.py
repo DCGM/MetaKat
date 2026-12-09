@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from metakat.common.device import resolve_device
-from metakat.engine_config import load_config_file, resolve_config_paths
+from metakat.engine_config import load_config_file, require_known_keys, resolve_config_paths
 from metakat.page_type.engines.core.page_type_core_engine import (
     PageTypeCoreEngine, PageTypeInput, PageTypePrediction,
 )
@@ -27,6 +27,12 @@ from .labels import PAGE_TYPES, PLACEMENTS
 from .merging import InferenceConfig, StreamMerger, window_spans
 from .pagination import POLICY, encode_page_numbers
 from .boundaries import encode_boundary_features
+
+
+_CONFIG_KEYS = frozenset({
+    "name", "labels", "device", "checkpoint_path", "image_checkpoint_path", "image", "text_model_dir", "text",
+    "inference",
+})
 
 
 @torch.inference_mode()
@@ -64,8 +70,12 @@ def scan_features(model, features, config, device='cpu'):
 
 
 class PageTypeCoreEngineContext(PageTypeCoreEngine):
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = _CONFIG_KEYS
+
     def __init__(self, config):
         super().__init__(config)
+        require_known_keys(self.config, _CONFIG_KEYS, "Page-type context core config")
         self.device = torch.device(resolve_device(self.config.get('device')))
         # Deployment artifacts contain tensors and primitive metadata only, never optimizer/RNG pickle.
         state = torch.load(self.config['checkpoint_path'], map_location='cpu', weights_only=True)

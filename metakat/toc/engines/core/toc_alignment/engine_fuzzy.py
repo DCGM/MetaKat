@@ -22,7 +22,7 @@ from metakat.toc.engines.core.models import (
 from metakat.toc.engines.core.pipeline_utils import (
     normalize_text,
 )
-from metakat.engine_config import require_config_mapping
+from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.page_number.engines.core.models import (
     PageNumberNumeralSystem,
     PhysicalPageNumberEvidence,
@@ -30,6 +30,18 @@ from metakat.page_number.engines.core.models import (
 
 
 logger = logging.getLogger(__name__)
+
+_CONFIG_KEYS = frozenset({
+    "name",
+    "minimum_title_substring_similarity",
+    "toc_monotonic_order_constraints",
+    "minimum_toc_number_monotonicity_ratio",
+    "maximum_destination_page_position_offset_from_expected",
+    "use_anchors",
+    "infer_chapter_ends",
+    "minimum_toc_monotonicity_score_for_end_inference",
+    "solver_time_limit_seconds",
+})
 
 NumberKey = tuple[PageNumberNumeralSystem, int]
 _SOLVER_FLOAT_SCALE = 1_000_000
@@ -82,8 +94,12 @@ class _ResolutionDiagnostics(TypedDict):
 class TocAlignmentEngineFuzzy:
     """Resolve a flat TOC with optional anchors and global CP-SAT matching."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset(_CONFIG_KEYS)
+
     def __init__(self, config):
         self.config = require_config_mapping(config, "Chapter alignment config")
+        require_known_keys(self.config, _CONFIG_KEYS, "TOC alignment config")
         self.minimum_title_substring_similarity = float(
             self.config.get("minimum_title_substring_similarity", 0.7)
         )

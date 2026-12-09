@@ -21,6 +21,7 @@ from metakat.engine_config import (
     Config,
     require_config_mapping,
     require_engine_name,
+    require_known_keys,
 )
 
 
@@ -93,13 +94,24 @@ def check_engine_requirements(
     location: str,
     label: str,
 ) -> None:
-    """Raise when the configured engine's optional dependencies are missing.
+    """Raise when the configured engine's optional dependencies are missing,
+    or its config has a setting the engine does not support.
 
     Validates the engine name the same way loading does, so an unusable
-    pipeline fails before any processing starts.
+    pipeline fails before any processing starts. Checking the settings imports
+    the engine's module (not its models); the pipeline imports it anyway.
     """
-    entry, _, name = _select(entries, config, location, label)
+    entry, engine_config, name = _select(entries, config, location, label)
     _require_available(entry, label, name)
+    require_supported_settings(entry.import_class(), engine_config, location)
+
+
+def require_supported_settings(engine_class: type, config: Mapping[str, Any], location: str) -> None:
+    """Raise when `config` has a setting `engine_class` does not declare in CONFIG_KEYS."""
+    keys = getattr(engine_class, "CONFIG_KEYS", None)
+    if keys is None:
+        raise TypeError(f"{engine_class.__name__} declares no CONFIG_KEYS, the settings it supports")
+    require_known_keys(config, keys, location)
 
 
 def resolve_engine_class(

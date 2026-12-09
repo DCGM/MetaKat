@@ -100,6 +100,9 @@ def _map_window_entries(
 class TocExtractionEngineVLMWindowed:
     """Read book or article TOC hierarchies with a locally served windowed Qwen3.5 VLM."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset(_CONFIG_KEYS)
+
     def __init__(self, config: Mapping[str, Any], *, client: Any = None):
         self.config = require_config_mapping(config, "TOC extraction config")
         unknown = sorted(set(self.config) - _CONFIG_KEYS)

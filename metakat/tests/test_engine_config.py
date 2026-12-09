@@ -45,9 +45,13 @@ def test_logging_wrapper_recursively_redacts_potential_secrets():
     assert config["apiKey"] == "api-secret"
 
 
-def test_process_batch_logs_redacted_final_pipeline_config_first(tmp_path, caplog):
+def test_process_batch_logs_redacted_final_pipeline_config_first(tmp_path, caplog, monkeypatch):
+    from metakat import process_batch as process_batch_module
     from metakat.process_batch import process_batch
 
+    # The config holds no stage, only values to redact; the preflight would
+    # reject its keys as stages it does not know.
+    monkeypatch.setattr(process_batch_module, "_preflight_engine_requirements", lambda config: None)
     with caplog.at_level(logging.INFO, logger="metakat.process_batch"):
         process_batch(
             batch_dir=str(tmp_path),
@@ -214,3 +218,11 @@ def test_preparation_resolves_only_after_merge_and_assignments(tmp_path):
 
     assert result["core"]["model_path"] == str(tmp_path / "override.pt")
     assert result["core"]["threshold"] == 0.4
+
+
+def test_an_unsupported_setting_is_named_with_the_supported_ones():
+    from metakat.engine_config import require_known_keys
+
+    require_known_keys({"name": "x", "a": 1}, {"name", "a", "b"}, "Demo config")
+    with pytest.raises(ValueError, match=r"Demo config has unsupported settings: c, d; supported: a, name"):
+        require_known_keys({"name": "x", "c": 1, "d": 2}, {"name", "a"}, "Demo config")

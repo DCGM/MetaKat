@@ -139,6 +139,9 @@ _ROLES = {role.value: role for role in AgentRole}
 class TocExtractionEngineVLMPrompts:
     """Read the TOC hierarchy from the TOC pages with a vision-language model."""
 
+    # The settings this engine accepts; the pipeline rejects any other before it runs.
+    CONFIG_KEYS = frozenset(_CONFIG_KEYS)
+
     resources = _RESOURCES
 
     def __init__(self, config, *, client: Any = None):
