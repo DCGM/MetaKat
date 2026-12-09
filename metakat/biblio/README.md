@@ -19,6 +19,7 @@
     - [Another output schema](#another-output-schema)
 - [Available bind implementation](#available-bind-implementation)
   - [Binding flow](#binding-flow)
+  - [Supplied structure](#supplied-structure)
   - [What a scan holds](#what-a-scan-holds)
   - [Documents](#documents)
   - [Title-page spans and core invocation](#title-page-spans-and-core-invocation)
@@ -779,6 +780,49 @@ flowchart TD
 `read_scan` (steps up to the candidates) and `write_scan` (from finalizing
 groups) are shared; the steps between them are the binder's.
 
+### Supplied structure
+
+A batch may come with its titles, volumes and issues already known: read from
+a ProArc package (see [Reading ProArc input](../README.md#reading-proarc-input))
+or supplied in the MetaKat JSON. Both binders take every such element out of
+the input (`take_catalogue`, `catalogue.py`) and return it among their own
+elements:
+
+- **Ids.** Every supplied element keeps its id, type, hierarchy and parent.
+  No supplied element is dropped: one that no page could be given is returned
+  without pages.
+- **Counts.** A supplied level is complete. The binder makes exactly as many
+  units there as are supplied, and gives them to the supplied elements in
+  their order.
+- **Values.** What the binder reads for a unit is added after the supplied
+  element's own values (`adopt`). The supplied values are annotated and the
+  read ones are not. A single field, such as `form`, keeps the supplied value.
+
+`fit_documents` cuts the scan into the supplied number of units. It
+considers these starts:
+- each document's first page, scored by its `startsDocument`;
+- each title-page span's first page, or the opening before it, scored by the
+  span;
+- and only when those are too few, every other page, scored by its
+  `startsDocument`.
+
+An annotated start is always kept, and an annotated non-start is never used.
+A unit also scores how well its title-page spans name its supplied element
+rather than another (`volume_affinity`, `issue_affinity`). `segment` then
+picks the cut with the best total, which joins or splits the binder's own
+documents as needed. The pages' `startsDocument` values are updated to match
+the cut. Supplements the binder found stay its own and belong to no supplied
+element. When no cut exists (fewer pages than supplied units, or more
+annotated starts than units), the documents are kept as they are and given to
+the supplied units in order.
+
+| Supplied | Monograph binder | Periodical binder |
+|---|---|---|
+| Volumes | The scan is cut into exactly these volumes. Without a supplied title, each is a separate monograph. | The issues found are cut into exactly as many runs (`fit_runs`), scored by where the read volume numbers and years change and how well they agree with each volume. |
+| Title | The scan is one multipart work under it. | It is the periodical's title. Volumes and issues below it are found as read when none are supplied. |
+| Issues | - | The scan is cut into exactly these issues, and each stays under its supplied volume. |
+| Another binder's structure | Returned as supplied, with a warning. The scan is bound as read. | Same. |
+
 ### What a scan holds
 
 The binders assume what a real batch can hold, as agreed for ProArc batches:
@@ -1300,7 +1344,7 @@ contracts, and are documented so a change can be scoped against them.
 |---|---|
 | Batch types | A scan is assumed to hold monographs or one multipart monograph (monograph binder), or one periodical (periodical binder). A mixed scan - such as the `boundaries_*_mixed` test batches - is bound as all one kind, and two multipart works or periodicals share one title. |
 | Split position | A second issue starts on its title page, and a second part on its opening only when the page types before its title page are opening types; a misclassified cover leaves those pages with the previous document. |
-| ProArc integration | Not supported: a given ProArc JSON is dropped before the binders run. Its rebuild, which seeds the catalog's elements into `MetakatIO` and has the binders keep their ids, is tracked in [#35](https://github.com/DCGM/MetaKat/issues/35). |
+| Supplied structure | A supplied level is taken to be complete, and its elements to be in scan order ([#36](https://github.com/DCGM/MetaKat/issues/36)). A unit fitted to a supplied element adopts only the reading of its authoritative span, as any unit does. |
 | Periodical path | No production label configuration in this repository maps a detector label to `PeriodicalVolumePartNumber` or `PeriodicalVolumeDateIssued`, so the `periodical` hierarchy and the consolidation it drives are reachable but not exercised by a real run. |
 
 ## Observability and revision

@@ -96,6 +96,15 @@ abstracts, retain their existing opening-page preference.
 
 See [MODS output format, issue #10](https://github.com/DCGM/MetaKat/issues/10#issuecomment-6039699177).
 
+## Supplied values
+
+A value marked `annotated` is authoritative, as a catalogue's is. Where a
+field has annotated values, only those are written to MODS. What was read for
+that field is kept in provenance, as readings behind the first annotated
+value. A name's details (life dates, terms of address, description,
+affiliation) go with their name. A field without an annotated value is
+written as read.
+
 ## Provenance
 
 `<extension type="metakatProvenance">` holds one `<mkp:provenance

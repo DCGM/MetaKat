@@ -750,13 +750,45 @@ not support command-line-style configuration assignments.
 
 ## Reading ProArc input
 
-**The ProArc integration is not supported yet.** `process_batch` drops a given
-ProArc JSON with a warning - from the worker meta file and from `--proarc-json`
-alike - and processes the batch as if none had been given.
+A ProArc package (`packageInfo.json`) is read into `MetakatIO` before any
+engine runs, whether it comes from the worker meta file or from
+`--proarc-json`. `init_io` does it in two steps:
 
-The integration is being rebuilt in
-[#35](https://github.com/DCGM/MetaKat/issues/35): a ProArc preprocessor
-(`metakat/io/mods/inputs/proarc.py`) turns the package into MODS records, and
-the MODS reader (`metakat/io/mods/reader.py`) reads them into `MetakatIO`
-elements before any engine runs, their values marked `annotated`. The binders
-keep those elements and their ids and attach the pages to them.
+1. `metakat/io/mods/inputs/proarc.py` turns the package into MODS records.
+   Each record has its element type, hierarchy and parent, worked out from the
+   package `type`, each object's `model` and the order of the objects.
+2. `metakat/io/mods/reader.py` reads each record into a `MetakatTitle`,
+   `MetakatVolume` or `MetakatIssue`. The element's `id` is the object's `pid`,
+   and every value is `annotated`.
+
+| `type` | `model` | Element | `hierarchy` |
+|---|---|---|---|
+| `monograph` | `volume`, no `title` in the package | `MetakatVolume` | `monograph` |
+| `monograph` | `title` | `MetakatTitle` | `multipart` |
+| `monograph` | `volume`, under a `title` | `MetakatVolume` | `multipart` |
+| `periodical` | `title` | `MetakatTitle` | `periodical` |
+| `periodical` | `volume` | `MetakatVolume` | `periodical` |
+| `periodical` | `unit` (an issue) | `MetakatIssue` | - |
+
+The objects are taken to be in the order of the scan. Each object goes under
+the nearest object before it one level up. A level that is supplied is taken
+to be complete ([#36](https://github.com/DCGM/MetaKat/issues/36) tracks the
+confirmation).
+
+The biblio binders keep these elements: their ids, their parents, and as many
+units on a supplied level as were supplied. See
+[Supplied structure](biblio/README.md#supplied-structure). The MODS export
+writes each field's annotated values and keeps what MetaKat read for that
+field in provenance.
+
+Reading is best effort and never stops a batch. A package that cannot be read
+is left out, and the batch runs as if none had been supplied:
+
+| Input | Outcome |
+|---|---|
+| Not an object, `type` not `monograph` or `periodical`, `objects` not a list of objects | Warning; no package |
+| Any `pid` carries no valid UUID, or one `pid` is listed twice | Warning; no package |
+| Any `model` unknown for the package type, such as ProArc's own names (`periodicalitem`) or `unit` in a monograph | Warning; no package |
+| An object's `metadata` is not a string | Warning; no package |
+| An object's MODS cannot be parsed | Warning; the element is kept with its identity and no values |
+| An element the MetaKat JSON already has, by id | Warning; the MetaKat JSON's is kept |
