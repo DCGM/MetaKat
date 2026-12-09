@@ -89,7 +89,7 @@ def test_untitled_review_survives_alignment_and_binding(tmp_path, with_opening):
         )
     review = {
         "kind": "item", "titleInfo": [], "genre": "review",
-        "reviewedWorks": [{"titleInfo": [{"title": "Book"}]}],
+        "reviewedWorks": [{"titleInfo": [{"title": "Book", "subTitle": "A substantially longer subtitle"}]}],
         "agents": [{"name": "Reviewer Name", "role": "author"}],
     }
 
@@ -97,12 +97,13 @@ def test_untitled_review_survives_alignment_and_binding(tmp_path, with_opening):
         return DetectionEvidence(text, 0.9, None, "toc") if text else None
 
     reader = ArticleExtractionEngineLuna
-    assert reader._entry_texts(review)["reviewedWorkTitle"] == "Book"
+    full_title = "Book: A substantially longer subtitle"
+    assert reader._entry_texts(review)["reviewedWorkTitle"] == full_title
     toc = TocBase(build_hierarchy([review], evidence, ["toc"], entry_fields=reader._entry_fields))
 
     def destinations(pages):
         proposals = ArticlePageAnalysisEngineVLLM._proposals(pages[0], [{**review, "titleInfo": None}])
-        assert proposals[0].alignment_text() == "Book"
+        assert proposals[0].alignment_text() == full_title
         return (proposals if with_opening else ()), ()
 
     engine = ArticlePipelineCoreEngine(
@@ -129,7 +130,7 @@ def test_untitled_review_survives_alignment_and_binding(tmp_path, with_opening):
     assert article.articleGenre.text == "review"
     assert article.authorTocPage[0].text == "Reviewer Name"
     work, = article.reviewedWorkTitle
-    assert work.text == "Book"
+    assert work.text == ("Book" if with_opening else full_title)
     assert mapping[work.id] == pages["opening" if with_opening else "toc"].id
 
 

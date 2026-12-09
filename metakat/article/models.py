@@ -23,7 +23,11 @@ def reviewed_work_title(item):
         for info in objects(work.get("titleInfo")):
             title = info.get("title")
             if isinstance(title, str) and title.strip():
-                return title.strip(), info.get("lang")
+                title = title.strip()
+                subtitle = info.get("subTitle")
+                if isinstance(subtitle, str) and subtitle.strip():
+                    title = f"{title}: {subtitle.strip()}"
+                return title, info.get("lang")
     return None, None
 
 
