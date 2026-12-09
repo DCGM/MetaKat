@@ -75,3 +75,19 @@ def test_number_can_share_a_line_with_a_distant_running_header(tmp_path):
     )
     assert [e.value for e in results] == [42]
     assert results[0].alto.words == ("w0-1",)
+
+
+def test_recovery_skips_low_ocr_confidence_noise_specks(tmp_path):
+    path = write_alto(tmp_path / "p.xml", [(["2"], 50), (["7"], 50)])
+    tree = ET.parse(path)
+    words = list(
+        tree.getroot().iter("{http://www.loc.gov/standards/alto/ns-v4#}String")
+    )
+    words[0].set("WC", "0.03")  # paper-texture speck
+    words[1].set("WC", "0.95")  # genuine printed digit
+    tree.write(path, encoding="unicode")
+    page = PageNumberPostprocessInput("p", PageDimensions(1000, 1000))
+    results = AltoPageNumberRecovery({"p": str(path)})(
+        page, (BoundingBox(400, 0, 200, 100),)
+    )
+    assert [e.value for e in results] == [7]
