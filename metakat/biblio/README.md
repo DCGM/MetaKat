@@ -69,7 +69,7 @@ The core owns detection, OCR alignment, label interpretation, the choice
 between several detections of one field on a page, and grouping. The binder
 owns the hierarchy and does not repeat or alter those decisions - the same
 split as in the [`page_number`](../page_number/README.md) and
-[`chapter`](../chapter/README.md) packages.
+[`toc`](../toc/README.md) packages.
 
 ```mermaid
 flowchart LR

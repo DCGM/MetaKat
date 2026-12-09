@@ -128,14 +128,14 @@ The bind engine converts every retained evidence object into a MetaKat
 `Value` with its own detection UUID. Every `toc_page_key`, evidence `page_key`,
 `page_start_key`, and `page_end_key` must refer to an input image stem.
 
-### Implementing another chapter core engine
+### Implementing another TOC core engine
 
 Every engine receives its configuration mapping directly. The mapping must
 contain the registered engine name:
 
 ```json
 {
-  "name": "chapter_core_engine_custom"
+  "name": "toc_core_engine_custom"
 }
 ```
 
@@ -145,7 +145,7 @@ To add a core engine:
    configuration mapping;
 2. implement the complete [`process()` contract](#toc-core-engine-contract);
 3. return `TocResult` with valid page-key provenance;
-4. register the config `name` in `chapter_core_engines` in core
+4. register the config `name` in `toc_core_engines` in core
    `definitions.py`;
 5. test loading, optional inputs, unresolved chapters, hierarchy, and page-key
    output.

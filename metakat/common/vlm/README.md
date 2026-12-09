@@ -109,6 +109,30 @@ reads cloth covers, paper texture and blank paper as low-confidence lines,
 and specks as one or two characters. A page without such a line is scaled by
 the maxes only.
 
+### Line-height resizing for fine-tuned models (`line24`)
+
+The fine-tuned local Qwen3.5 models were trained on images scaled so that
+body text is 24 px high, and they expect the same scaling at inference. The
+two engines that run them, [`toc_extraction_engine_vlm_windowed`](../../toc/README.md#engine-local-windowed-vllm-toc_extraction_engine_vlm_windowed)
+and `toc_destination_engine_vlm_article_opening`, therefore do not use the
+`image_preprocessing` resizer above but other helpers in the same module:
+
+- `weighted_median_line_height` and `body_text_height` measure the *body*
+  text, not the smallest: the median height of the ALTO text lines, each
+  weighted by its character count, over lines with at least three characters.
+  Unlike the resizer above, they apply no confidence filter, matching the
+  training preprocessing.
+- `line_height_target_size` scales the image so that the body text is
+  `target_line_px` (24) high, never narrower than `min_width` (512 px), and
+  then caps the size at `max_image_tokens` (2500) visual patches of 32 px. A
+  whole page is never upscaled; a cropped TOC window
+  (`allow_upscale_min_width=True`) may be upscaled to `min_width`.
+- `resize_to_line_height` applies that size to a PIL image with LANCZOS
+  resampling.
+
+A page without measurable body text is scaled by the width and token limits
+only.
+
 ## Cost and reports
 
 Every call is reported (`report.py`): each attempt, an invalid reply included

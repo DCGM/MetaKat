@@ -27,7 +27,7 @@ each document page and writes it to `MetakatPage.pageNumber`.
 Physical page numbers are distinct from the destination-page references read
 from a table of contents. A physical number belongs to the page on which it is
 printed. A TOC reference belongs to a chapter entry and is processed by the
-[`metakat.chapter`](../chapter/README.md) package.
+[`metakat.toc`](../toc/README.md) package.
 
 Page-number processing has two boundaries:
 

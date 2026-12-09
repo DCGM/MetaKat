@@ -42,10 +42,10 @@ torch. Fetching a KNAV volume whose contents page has no ALTO also needs `easyoc
 ## Usage
 
 ```bash
-python -m metakat.chapter.download_articles catalog --source dml_cz
-python -m metakat.chapter.download_articles select  --source dml_cz --period 5
-python -m metakat.chapter.download_articles fetch   --source dml_cz
-python -m metakat.chapter.download_articles preview --source dml_cz
+python -m metakat.toc.download_articles catalog --source dml_cz
+python -m metakat.toc.download_articles select  --source dml_cz --period 5
+python -m metakat.toc.download_articles fetch   --source dml_cz
+python -m metakat.toc.download_articles preview --source dml_cz
 ```
 
 1. `catalog` harvests the library's catalog into `catalog.jsonl`.
@@ -69,7 +69,7 @@ python -m metakat.chapter.download_articles preview --source dml_cz
    journals to trust:
 
    ```bash
-   python -m metakat.chapter.download_articles.common.review /mnt/kolosus/data/smart_digiline/articles/{knav,dml.cz,nkp,journals.muni.cz,ojs.cvut.cz,ojs_sites,cuni,agriculturejournals.cz,upol,journal_sites,landing_pages,national_museum}
+   python -m metakat.toc.download_articles.common.review /mnt/kolosus/data/smart_digiline/articles/{knav,dml.cz,nkp,journals.muni.cz,ojs.cvut.cz,ojs_sites,cuni,agriculturejournals.cz,upol,journal_sites,landing_pages,national_museum}
    ```
 
    A window (OpenCV) first shows every stored title page of a journal in year order, labelled with
@@ -107,10 +107,10 @@ python -m metakat.chapter.download_articles preview --source dml_cz
    rejected picks are replaced and the next review shows the approved picks and the new ones:
 
    ```bash
-   python -m metakat.chapter.download_articles.common.review --close-round /mnt/kolosus/data/smart_digiline/articles/{knav,dml.cz,...}
-   python -m metakat.chapter.download_articles select --source knav --replace
-   python -m metakat.chapter.download_articles fetch  --source knav
-   python -m metakat.chapter.download_articles.common.review /mnt/kolosus/data/smart_digiline/articles/{knav,dml.cz,...}
+   python -m metakat.toc.download_articles.common.review --close-round /mnt/kolosus/data/smart_digiline/articles/{knav,dml.cz,...}
+   python -m metakat.toc.download_articles select --source knav --replace
+   python -m metakat.toc.download_articles fetch  --source knav
+   python -m metakat.toc.download_articles.common.review /mnt/kolosus/data/smart_digiline/articles/{knav,dml.cz,...}
    ```
 
    `--close-round` writes the round's number into the `round` column of every verdict given so far;

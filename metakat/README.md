@@ -43,12 +43,13 @@ flowchart TD
   also relates documents through higher-level elements, such as a periodical
   volume and title, or the shared title of a multipart work, so this stage
   can consider evidence across document boundaries.
-- **[TOC](chapter/README.md) (`chapter` in configuration):** Work within each
+- **[TOC](toc/README.md) (`toc` in configuration):** Work within each
   bottom-level document. Process its TOC entries, read the destination pages,
   and align the two to locate its internal parts. For books, destination
-  processing reads chapter titles. For periodical issues, the
-  [article engine](chapter/README.md#article-processing) reads journal TOCs and uses a local VLM
-  to propose article and review openings.
+  processing reads chapter titles (`chapter` elements). For periodical issues,
+  the [article engine](toc/README.md#article-processing) reads journal TOCs and
+  uses a local VLM to propose article and review openings (`article`
+  elements).
 
 These stages update a shared `MetakatIO`, preserving page order and recording
 document hierarchy and internal parts together. Enabled stages run in the
@@ -114,7 +115,7 @@ of it, so an environment installs only the tiers it uses.
 | Extra | Adds | Use for |
 | --- | --- | --- |
 | *(none)* | pydantic, PyYAML, Pillow, natsort | consumers that only read or write `MetakatIO` |
-| `vis` | PyMuPDF, numpy, OpenCV | visualization with no engine present: rendering an interactive PDF, sampling and reviewing article title pages (`metakat/chapter/download_articles`) |
+| `vis` | PyMuPDF, numpy, OpenCV | visualization with no engine present: rendering an interactive PDF, sampling and reviewing article title pages (`metakat/toc/download_articles`) |
 | `inference` | ultralytics, text-geometry-aligner, numpy, OpenCV, OR-Tools, and the torch runtime | running the pipeline through `process_batch` |
 | `vlm` | `inference`, OpenAI-compatible API client, JSON Schema validation, Jinja2 | reading pages with vision-language models |
 | `worker` | `inference`, `vis`, `vlm`, and the DocAPI client layer | running `metakat/worker/docapi` |
@@ -207,8 +208,8 @@ everything:
 
 ```bash
 pytest                                                  # the whole suite
-pytest metakat/chapter                                  # one component
-pytest metakat/chapter/engines/core/chapter_alignment   # one pipeline stage
+pytest metakat/toc                                      # one component
+pytest metakat/toc/engines/core/toc_alignment           # one pipeline stage
 pytest metakat/page_number/engines/core                 # parsers, resolver, loaders
 pytest metakat/worker/docapi/tests                      # the DocAPI worker
 ```
@@ -217,7 +218,7 @@ Single files, single tests and keyword selection work as usual, the last being
 the simplest way to reach the cases of a parametrized test:
 
 ```bash
-pytest metakat/chapter/engines/core/chapter_alignment/tests/test_engine_fuzzy.py
+pytest metakat/toc/engines/core/toc_alignment/tests/test_engine_fuzzy.py
 pytest metakat/tests/test_engine_config.py::test_deep_merge_replaces_only_leaves_and_lists
 pytest -k "anchor"
 ```
@@ -428,15 +429,18 @@ and no model runtime can still render a batch another machine processed.
 
 - one PDF page per MetaKat page, in batch order, built from the batch image, so
   every annotation sits over the page region it was detected in;
-- a PDF outline of the documents and their chapters, for navigation;
+- a PDF outline of the documents and their internal parts (`chapter` and
+  `article`), for navigation;
 - a blue frame and a visible `DOCUMENT START` banner on each page whose
   `startsDocument.text` is `true`, plus a `Detected document starts` bookmark
   section for jumping between these pages;
 - green frames for title pages and orange frames for TOC pages; when such a page
   also starts a document, its colored frame sits inside the blue document-start
   frame so both signals remain visible in thumbnails;
-- clickable rectangles that move between a TOC entry and the chapter it points
-  to, in both directions;
+- clickable rectangles that move between a TOC entry and the chapter or
+  article it points to, in both directions, with sticky notes holding the
+  complete internal-part metadata (titles, agents, `authorCipher*`,
+  `reviewedWork*`, `articleGenre`, page ranges);
 - sticky notes carrying the recognized page number, page type, and
   bibliographic values;
 - an always-visible page-type name near the top-right corner,
@@ -506,39 +510,53 @@ small print or difficult scans. A PDF that is already compact may not shrink.
 
 ### Outline
 
-The chapter outline uses compact labels in this order:
+The internal-part outline (`chapter` and `article`) uses compact labels in
+this order:
 
 ```text
 part number | TOC title | page number
 ```
 
-Missing values are omitted. The destination title replaces the TOC title only
-when the TOC title is unavailable.
+Missing values are omitted. The title is the first one available of the TOC
+title, the destination title, the reviewed-work title (TOC, then destination
+page; for an untitled review) and the printed designation ("Kapitola 3.").
 
-Above the chapters the outline follows the bibliographic hierarchy, top level
-first. Each lowest-level document is nested under the units above it, and its
-chapters under it:
+An entry the TOC classifies as a section heading (`entryKindTocPage` is
+`heading`) is labelled `[heading] …`. A heading without a resolved start page
+still gets a bookmark: it points to the first resolved page of its
+descendants, else to its TOC page, else to the document. Any other entry
+without a resolved start page is left out of the outline, and its children
+move up a level.
+
+Above the internal parts the outline follows the bibliographic hierarchy, top
+level first. Each lowest-level document is nested under the units above it, and
+its chapters or articles under it:
 
 ```text
 periodical | title
   volume | number | year
     issue | number | date | title
-      chapters
+      chapters and articles
 ```
 
 A multipart monograph nests its parts (`part | number | name | title`) under
 `multipart | title`. A scan of monographs lists `monograph | title` per
-document, and a single document with nothing above it lists only its chapters.
+document, and a single document with nothing above it lists only its internal
+parts.
 Missing values are omitted, so an unnamed unit shows only its kind. The units
 above a document are bookmarked at the first page of their first document, and
 a document at its representative page.
 
 ### Links
 
-The clickable rectangle over a detected TOC entry carries the complete chapter
-description and opens the resolved destination page. When destination-title
-geometry is available on that page, the title rectangle carries the same
-description, links back to the TOC entry, and has a visible sticky note.
+The clickable rectangle over a detected TOC entry carries the complete
+description of the chapter or article - its TOC-page and opening-page fields,
+including agents, ciphers, reviewed works and genre - and opens the resolved
+destination page. The entry always has a visible sticky note with that
+description, even when no destination page was resolved. When the destination
+page has geometry for the part's title, or else its reviewed-work title or part
+number, that rectangle carries the same description, links back to the TOC
+entry, and has a visible sticky note too.
 
 ### Annotations
 
