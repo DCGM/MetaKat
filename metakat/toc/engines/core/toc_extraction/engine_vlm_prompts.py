@@ -91,7 +91,6 @@ from pathlib import Path
 from typing import Any, Optional, Sequence
 from urllib.parse import urlsplit
 
-from metakat.toc.engines.core.article_metadata import reviewed_work_title
 from metakat.toc.engines.core.toc_extraction.openrouter_guard import openrouter_toc_client
 from metakat.toc.engines.core.toc_page_number_parsers import (
     ArabicRomanTocPageNumberParser,
@@ -103,6 +102,7 @@ from metakat.toc.engines.core.models import (
     TocPageNumberEvidence,
     TocPageNumberKind,
     TocPageRun,
+    TocReviewedWork,
     TocTitleVersion,
     TocBase,
 )
@@ -304,17 +304,15 @@ def build_hierarchy(entries: Sequence[Mapping[str, Any]], evidence, page_keys: S
         title_info = _first_title_info(entry)
         lang = title_info.get("lang")
         title = _own_title(entry)
-        reviewed_title, reviewed_lang = reviewed_work_title(entry) if title is None else (None, None)
         node = {
             "chapter": dict(
-                alignment_fallback_toc_page=evidence(index, "reviewedWorkTitle", reviewed_title, lang=reviewed_lang)
-                if reviewed_title else None,
                 toc_page_key=page_keys[_page_index(entry, len(page_keys))],
                 title_toc_page=evidence(index, "title", title, lang=lang),
                 subtitle_toc_page=evidence(index, "subTitle", title_info.get("subTitle"), lang=lang),
                 description_toc_page=evidence(index, "description", title_info.get("description"), lang=lang),
                 agents_toc_page=_toc_agents(index, entry, evidence),
                 etal_toc_page=evidence(index, "etal", entry.get("etal")),
+                author_cipher_toc_page=evidence(index, "authorCipher", entry.get("authorCipher")),
                 parallel_titles_toc_page=_parallel_titles(index, entry, evidence),
                 title_translated_toc_page=(title_info.get("translated")
                                            if isinstance(title_info.get("translated"), bool) else None),
@@ -325,6 +323,7 @@ def build_hierarchy(entries: Sequence[Mapping[str, Any]], evidence, page_keys: S
                 page_runs_toc_page=runs,
                 kind_toc_page=(ClassifiedValue[TocEntryKind](text=TocEntryKind(kind), confidence=confidence)
                                if kind in TocEntryKind._value2member_map_ else None),
+                reviewed_works_toc_page=_reviewed_works(index, entry, evidence),
             ),
             "children": [],
         }
@@ -472,13 +471,54 @@ def _parallel_titles(index: int, entry: Mapping[str, Any], evidence) -> tuple[To
     return tuple(versions)
 
 
+def _reviewed_work_entries(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [work for work in entry.get("reviewedWorks") or () if isinstance(work, Mapping)]
+
+
+def _reviewed_works(index: int, entry: Mapping[str, Any], evidence) -> tuple[TocReviewedWork, ...]:
+    works: list[TocReviewedWork] = []
+    for work_index, work in enumerate(_reviewed_work_entries(entry)):
+        title_info = _first_title_info(work)
+        lang = title_info.get("lang")
+        work_agents: list[TocAgent] = []
+        for agent_index, agent in enumerate(_agents(work)):
+            label = agent.get("type")
+            work_agents.append(TocAgent(
+                role=_ROLES[agent["role"]],
+                name=evidence(index, "reviewedWorks", agent["name"], (work_index, "agents", agent_index, "name")),
+                type=NameType(label) if isinstance(label, str) and label in NameType._value2member_map_ else None,
+            ))
+        built = TocReviewedWork(
+            title=evidence(index, "reviewedWorks", title_info.get("title"), (work_index, "title"), lang=lang),
+            subtitle=evidence(index, "reviewedWorks", title_info.get("subTitle"), (work_index, "subTitle"), lang=lang),
+            agents=tuple(work_agents),
+            citation=evidence(index, "reviewedWorks", work.get("citation"), (work_index, "citation")),
+            etal=evidence(index, "reviewedWorks", work.get("etal"), (work_index, "etal")),
+        )
+        if built != TocReviewedWork():
+            works.append(built)
+    return tuple(works)
+
+
 def _entry_texts(entry: Mapping[str, Any]) -> dict:
     # The values of an entry the stage reads, by field: only they are
     # looked for in the ALTO, so no other text takes their words.
     title = _own_title(entry)
+    reviewed_texts = []
+    for work in _reviewed_work_entries(entry):
+        info = _first_title_info(work)
+        work_text = {
+            "citation": work.get("citation"),
+            "title": info.get("title"),
+            "subTitle": info.get("subTitle"),
+            "agents": [{"name": agent["name"]} for agent in _agents(work)],
+            "etal": work.get("etal"),
+        }
+        cleaned = {k: v for k, v in work_text.items() if _has_text(v) or (isinstance(v, list) and v)}
+        if cleaned:
+            reviewed_texts.append(cleaned)
     texts = {
         "title": title,
-        "reviewedWorkTitle": reviewed_work_title(entry)[0] if title is None else None,
         "subTitle": _first_title_info(entry).get("subTitle"),
         "description": _first_title_info(entry).get("description"),
         **{f"{field}.{number}": item.get(field)
@@ -488,9 +528,11 @@ def _entry_texts(entry: Mapping[str, Any]) -> dict:
                     "descriptions": _descriptions(agent), "affiliations": _affiliations(agent)}
                    for agent in _agents(entry)],
         "etal": entry.get("etal"),
+        "authorCipher": entry.get("authorCipher"),
         "designation": entry.get("designation"),
         "partNumber": entry.get("partNumber"),
         "pageReference": entry.get("pageReference"),
+        "reviewedWorks": reviewed_texts,
     }
     return {field: text for field, text in texts.items() if _has_text(text) or (isinstance(text, list) and text)}
 
@@ -533,6 +575,9 @@ _INSIDE_PATHS = {
     "entries[i].partNumber": "entries[i].designation",
     "entries[i].agents[*].name": ["entries[i].title", "entries[i].subTitle"],
     "entries[i].agents[a].affiliations[*]": "entries[i].agents[a].descriptions[*]",
+    "entries[i].reviewedWorks[w].title": "entries[i].reviewedWorks[w].citation",
+    "entries[i].reviewedWorks[w].subTitle": "entries[i].reviewedWorks[w].citation",
+    "entries[i].reviewedWorks[w].agents[*].name": "entries[i].reviewedWorks[w].citation",
 }
 
 

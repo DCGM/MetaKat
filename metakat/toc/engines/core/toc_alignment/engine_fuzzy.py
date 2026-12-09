@@ -253,7 +253,7 @@ class TocAlignmentEngineFuzzy:
             sorted(
                 destination_chapters,
                 key=lambda item: position_by_key.get(
-                    item.title.page_key,
+                    item.resolved_page_key(),
                     len(ordered_pages),
                 ),
             )
@@ -261,7 +261,7 @@ class TocAlignmentEngineFuzzy:
         destination_indices_by_page: dict[str, list[int]] = defaultdict(list)
         for index, destination in enumerate(destinations):
             destination_indices_by_page[
-                destination.title.page_key
+                destination.resolved_page_key()
             ].append(index)
 
         logger.info(
@@ -424,11 +424,11 @@ class TocAlignmentEngineFuzzy:
             resolved_by_identity[id(entry)] = TocEntryResult(
                 toc_page_key=entry.toc_page_key,
                 title_toc_page=entry.title_toc_page,
-                alignment_fallback_toc_page=entry.alignment_fallback_toc_page,
                 subtitle_toc_page=entry.subtitle_toc_page,
                 description_toc_page=entry.description_toc_page,
                 agents_toc_page=entry.agents_toc_page,
                 etal_toc_page=entry.etal_toc_page,
+                author_cipher_toc_page=entry.author_cipher_toc_page,
                 parallel_titles_toc_page=entry.parallel_titles_toc_page,
                 title_translated_toc_page=entry.title_translated_toc_page,
                 part_number_toc_page=entry.part_number_toc_page,
@@ -437,9 +437,8 @@ class TocAlignmentEngineFuzzy:
                 page_reference_toc_page=entry.page_reference_toc_page,
                 page_runs_toc_page=entry.page_runs_toc_page,
                 kind_toc_page=entry.kind_toc_page,
-                title=(
-                    None if destination is None else destination.title
-                ),
+                reviewed_works_toc_page=entry.reviewed_works_toc_page,
+                destination=destination,
                 page_start_key=page_start_key,
                 page_end_key=page_end_key,
             )
@@ -869,12 +868,12 @@ class TocAlignmentEngineFuzzy:
     ) -> _AnchorOption:
         confidence = toc_number.confidence + physical_number.confidence
         title_supported = (
-            entry.alignment_evidence() is not None and destination_index is not None
+            _entry_has_matchable_attributes(entry) and destination_index is not None
         )
         if title_supported:
             confidence += (
-                entry.alignment_evidence().confidence
-                + destinations[destination_index].title.confidence
+                _entry_match_confidence(entry)
+                + _destination_confidence(destinations[destination_index])
             )
         return {
             "entry_index": entry_index,
@@ -1012,10 +1011,10 @@ class TocAlignmentEngineFuzzy:
             len(assignment),
             sum(item["title_score"] for item in assignment),
             sum(
-                entry_by_index[item["entry_index"]].alignment_evidence().confidence
-                + destinations[item["destination_index"]].title.confidence
+                _entry_match_confidence(entry_by_index[item["entry_index"]])
+                + _destination_confidence(destinations[item["destination_index"]])
                 for item in assignment
-                if entry_by_index[item["entry_index"]].alignment_evidence() is not None
+                if _entry_has_matchable_attributes(entry_by_index[item["entry_index"]])
             ),
         )
 
@@ -1399,10 +1398,10 @@ class TocAlignmentEngineFuzzy:
                         if destination_index in used_destinations:
                             diagnostics["already_used"] += 1
                             continue
-                        if entry.alignment_evidence() is None:
+                        if not _entry_has_matchable_attributes(entry):
                             continue
-                        title_score = _title_score(
-                            destinations[destination_index].alignment_text(),
+                        title_score = _match_score(
+                            destinations[destination_index],
                             entry,
                         )
                         if (
@@ -1443,12 +1442,13 @@ class TocAlignmentEngineFuzzy:
                         )
                 continue
 
-            if entry.alignment_evidence() is not None:
+            if _entry_has_matchable_attributes(entry):
                 for destination_index, destination in enumerate(destinations):
                     if destination_index in used_destinations:
                         diagnostics["already_used"] += 1
                         continue
-                    position = position_by_key.get(destination.title.page_key)
+                    dest_page_key = destination.resolved_page_key()
+                    position = position_by_key.get(dest_page_key)
                     if position is None:
                         diagnostics["missing_page_position"] += 1
                         continue
@@ -1461,8 +1461,8 @@ class TocAlignmentEngineFuzzy:
                     ):
                         diagnostics["outside_anchor_bounds"] += 1
                         continue
-                    title_score = _title_score(
-                        destination.alignment_text(),
+                    title_score = _match_score(
+                        destination,
                         entry,
                     )
                     if title_score < self.minimum_title_substring_similarity:
@@ -1479,7 +1479,7 @@ class TocAlignmentEngineFuzzy:
                         enforce_toc_monotonic_order
                         and not parsed_number
                         and not self._physical_number_is_consistent(
-                            destination.title.page_key,
+                            dest_page_key,
                             physical_by_page,
                             preceding,
                             following,
@@ -1845,10 +1845,10 @@ class TocAlignmentEngineFuzzy:
                     lambda candidate: candidate["destination_index"]
                     is not None,
                     lambda candidate: _solver_float(
-                        entries[candidate["entry_index"]].alignment_evidence().confidence
-                        + destinations[
-                            candidate["destination_index"]
-                        ].title.confidence,
+                        _entry_match_confidence(entries[candidate["entry_index"]])
+                        + _destination_confidence(
+                            destinations[candidate["destination_index"]]
+                        ),
                         "combined title confidence",
                     ),
                 ),
@@ -2227,7 +2227,7 @@ class TocAlignmentEngineFuzzy:
         *,
         used: set[int] | None = None,
     ) -> list[tuple[int, float]]:
-        if entry.alignment_evidence() is None:
+        if not _entry_has_matchable_attributes(entry):
             return []
         used = used or set()
         matches = []
@@ -2235,8 +2235,8 @@ class TocAlignmentEngineFuzzy:
             if destination_index in used:
                 continue
             destination = destinations[destination_index]
-            score = _title_score(
-                destination.alignment_text(),
+            score = _match_score(
+                destination,
                 entry,
             )
             if score >= self.minimum_title_substring_similarity:
@@ -2245,26 +2245,38 @@ class TocAlignmentEngineFuzzy:
             key=lambda item: (
                 -item[1],
                 -_bbox_height(destinations[item[0]]),
-                -destinations[item[0]].title.confidence,
+                -_destination_confidence(destinations[item[0]]),
             )
         )
         return matches
+
+
+def _destination_bbox(destination: DestinationPageEvidence):
+    anchor = destination.anchor_evidence()
+    return None if anchor is None else anchor.bbox
+
+
+def _destination_confidence(destination: DestinationPageEvidence) -> float:
+    anchor = destination.anchor_evidence()
+    return 0.0 if anchor is None else anchor.confidence
 
 
 def _destination_reading_order_key(
     destination_index: int,
     destinations: Sequence[DestinationPageEvidence],
 ) -> tuple[float, float, int]:
-    bbox = destinations[destination_index].title.bbox
+    bbox = _destination_bbox(destinations[destination_index])
     return (math.inf, math.inf, destination_index) if bbox is None else (bbox.y, bbox.x, destination_index)
 
 
 def _bbox_height(destination: DestinationPageEvidence) -> float:
-    return destination.title.bbox.height if destination.title.bbox is not None else 0.0
+    bbox = _destination_bbox(destination)
+    return bbox.height if bbox is not None else 0.0
 
 
 def _bbox_width(destination: DestinationPageEvidence) -> float:
-    return destination.title.bbox.width if destination.title.bbox is not None else 0.0
+    bbox = _destination_bbox(destination)
+    return bbox.width if bbox is not None else 0.0
 
 
 def _solver_float(value: float, label: str) -> int:
@@ -2278,19 +2290,142 @@ def _solver_float(value: float, label: str) -> int:
 
 def _entry_title(entry: TocEntryBase) -> str | None:
     # The whole printed title: a subtitle read apart from the title follows it.
-    if entry.title_toc_page is None:
-        fallback = entry.alignment_fallback_toc_page
-        return None if fallback is None else fallback.text
-    if entry.subtitle_toc_page is None:
-        return entry.title_toc_page.text
-    return f"{entry.title_toc_page.text} {entry.subtitle_toc_page.text}"
+    if entry.title_toc_page is not None:
+        if entry.subtitle_toc_page is None:
+            return entry.title_toc_page.text
+        return f"{entry.title_toc_page.text} {entry.subtitle_toc_page.text}"
+    for work in entry.reviewed_works_toc_page:
+        if work.title is not None:
+            return work.title.text
+        if work.citation is not None:
+            return work.citation.text
+    if entry.designation_toc_page is not None:
+        return entry.designation_toc_page.text
+    if entry.part_number_toc_page is not None:
+        return entry.part_number_toc_page.text
+    return None
 
 
-def _title_score(candidate: str, entry: TocEntryBase) -> float:
-    # A destination heading may print the title with its subtitle or the title
-    # alone, so an entry with a subtitle is matched by the better of the two.
-    titles = {_entry_title(entry), entry.alignment_evidence().text}
-    return max(title_similarity(candidate, title) for title in titles)
+def _entry_has_matchable_attributes(entry: TocEntryBase) -> bool:
+    return bool(
+        entry.title_toc_page is not None
+        or any(v.title is not None for v in entry.parallel_titles_toc_page)
+        or any(w.title is not None or w.citation is not None for w in entry.reviewed_works_toc_page)
+        or entry.designation_toc_page is not None
+        or entry.part_number_toc_page is not None
+    )
+
+
+def _entry_match_confidence(entry: TocEntryBase) -> float:
+    for item in (
+        entry.title_toc_page,
+        *(v.title for v in entry.parallel_titles_toc_page),
+        *(w.title for w in entry.reviewed_works_toc_page),
+        *(w.citation for w in entry.reviewed_works_toc_page),
+        entry.designation_toc_page,
+        entry.part_number_toc_page,
+    ):
+        if item is not None:
+            return item.confidence
+    return 0.0
+
+
+def _toc_title_strings(entry: TocEntryBase) -> list[str]:
+    texts: list[str] = []
+    if entry.title_toc_page is not None:
+        texts.append(entry.title_toc_page.text)
+        if entry.subtitle_toc_page is not None:
+            texts.append(f"{entry.title_toc_page.text} {entry.subtitle_toc_page.text}")
+    for version in entry.parallel_titles_toc_page:
+        if version.title is not None:
+            texts.append(version.title.text)
+            if version.subtitle is not None:
+                texts.append(f"{version.title.text} {version.subtitle.text}")
+    return texts
+
+
+def _destination_title_strings(destination: DestinationPageEvidence) -> list[str]:
+    texts: list[str] = []
+    if destination.title is not None:
+        texts.append(destination.title.text)
+        if destination.subtitle is not None:
+            texts.append(f"{destination.title.text} {destination.subtitle.text}")
+    for version in destination.parallel_titles:
+        if version.title is not None:
+            texts.append(version.title.text)
+            if version.subtitle is not None:
+                texts.append(f"{version.title.text} {version.subtitle.text}")
+    return texts
+
+
+def _reviewed_work_strings(works) -> list[str]:
+    texts: list[str] = []
+    for work in works:
+        if work.title is not None:
+            texts.append(work.title.text)
+            if work.subtitle is not None:
+                texts.append(f"{work.title.text}: {work.subtitle.text}")
+                texts.append(f"{work.title.text} {work.subtitle.text}")
+        if work.citation is not None:
+            texts.append(work.citation.text)
+    return texts
+
+
+def _agent_strings(agents, cipher, reviewed_works) -> list[str]:
+    texts = [agent.name.text for agent in agents if agent.name is not None]
+    if cipher is not None:
+        texts.append(cipher.text)
+    for work in reviewed_works:
+        texts.extend(agent.name.text for agent in work.agents if agent.name is not None)
+    return texts
+
+
+def _best_similarity(left: Sequence[str], right: Sequence[str]) -> float:
+    if not left or not right:
+        return 0.0
+    return max(title_similarity(a, b) for a in left for b in right)
+
+
+def _match_score(destination: DestinationPageEvidence, entry: TocEntryBase) -> float:
+    """Attribute-based matching with preference rules:
+    1. Title (+ subtitle, parallel titles) when both sides have titles.
+    2. Reviewed works (primary when either side has no own title; also reinforces titled reviews,
+       and falls back to matching destination title text when destination has no parsed reviewed_works).
+    3. Designation / part number fallback when TOC entry has no title or reviewed works.
+    4. Small bounded tie-breaker boost when agents / author ciphers agree on both sides.
+    """
+    toc_titles = _toc_title_strings(entry)
+    dest_titles = _destination_title_strings(destination)
+    toc_reviews = _reviewed_work_strings(entry.reviewed_works_toc_page)
+    dest_reviews = _reviewed_work_strings(destination.reviewed_works)
+
+    base = 0.0
+    if toc_titles and dest_titles:
+        base = _best_similarity(dest_titles, toc_titles)
+
+    if toc_reviews:
+        if dest_reviews:
+            base = max(base, _best_similarity(dest_reviews, toc_reviews))
+        elif not toc_titles and dest_titles:
+            base = max(base, _best_similarity(dest_titles, toc_reviews))
+
+    if not toc_titles and not toc_reviews:
+        toc_markers = [
+            ev.text for ev in (entry.designation_toc_page, entry.part_number_toc_page) if ev is not None
+        ]
+        dest_markers = [
+            ev.text for ev in (destination.part_number, destination.title) if ev is not None
+        ]
+        base = max(base, _best_similarity(dest_markers, toc_markers))
+
+    if base > 0.0:
+        toc_agents = _agent_strings(entry.agents_toc_page, entry.author_cipher_toc_page, entry.reviewed_works_toc_page)
+        dest_agents = _agent_strings(destination.agents, destination.author_cipher, destination.reviewed_works)
+        agent_sim = _best_similarity(dest_agents, toc_agents)
+        if agent_sim >= 0.7:
+            base = base + 0.05 * agent_sim
+
+    return base
 
 
 def _entry_page_number(entry: TocEntryBase) -> str | None:

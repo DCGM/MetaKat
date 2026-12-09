@@ -743,6 +743,10 @@ class _MetakatInternalPartFields(MetakatBaseModel):
     # The phrase printed with them saying there are more than named ("a kol."),
     # a <name><etal> of its own, as `etal` (MetakatAgents).
     etalTocPage: Optional[List[Value]] = None
+    # Author/reviewer cipher or initials printed apart from a full name
+    # ("J. N.", "-ek-"), separated by provenance.
+    authorCipher: Optional[List[Value]] = None
+    authorCipherTocPage: Optional[List[Value]] = None
 
     # <genre type="...">. A typed classifier value; in practice only articles
     # carry a meaningful genre
@@ -772,9 +776,14 @@ class _MetakatInternalPartFields(MetakatBaseModel):
     # mapping's own example keeps place, publisher and year together in a
     # single <publisher> element - identifying someone else's book, not
     # cataloguing it - and because a review header prints it as one line.
+    # Unparsed citations keep the full printed review header/line by provenance.
     reviewedWorkTitle: Optional[List[Value]] = None
+    reviewedWorkTitleTocPage: Optional[List[Value]] = None
     reviewedWorkAuthor: Optional[List[Value]] = None
+    reviewedWorkAuthorTocPage: Optional[List[Value]] = None
     reviewedWorkImprint: Optional[List[Value]] = None
+    reviewedWorkCitation: Optional[List[Value]] = None
+    reviewedWorkCitationTocPage: Optional[List[Value]] = None
 
     # The page reference printed in the TOC entry, as printed, unparsed
     # ("125., 138., 286", "3—98", "mapa za titulem"); the page numbers below

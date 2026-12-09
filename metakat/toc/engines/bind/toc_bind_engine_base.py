@@ -20,6 +20,7 @@ from metakat.toc.engines.core.models import (
     TocResult,
 )
 from metakat.common.models import (
+    AgentRole,
     BoundingBox,
     DetectionEvidence,
     PageDimensions,
@@ -54,7 +55,7 @@ class TocBindEngineBase(TocBindEngine):
     use_page_numbers_without_geometry = False
 
     def _destination_title(self, resolved: TocEntryResult):
-        return resolved.title
+        return None if resolved.destination is None else resolved.destination.title
 
     def _destination_fields(self, resolved: TocEntryResult, new_value):
         return {}, []
@@ -447,6 +448,31 @@ class TocBindEngineBase(TocBindEngine):
                 return [(new_value(evidence, evidence.normalized_start()), None)]
             return [(new_value(evidence, evidence.output_text()), None)]
 
+        def bind_toc_reviewed_works(works) -> tuple[dict[str, list[Value]], list[MetakatGroup]]:
+            fields: dict[str, list[Value]] = {}
+            groups: list[MetakatGroup] = []
+            for work in works:
+                members: list[UUID] = []
+                if work.title is not None:
+                    title_text = work.title.text
+                    if work.subtitle is not None:
+                        title_text = f"{title_text}: {work.subtitle.text}"
+                    value = new_value(work.title, title_text)
+                    fields.setdefault("reviewedWorkTitleTocPage", []).append(value)
+                    members.append(value.id)
+                for agent in work.agents:
+                    if agent.role is AgentRole.AUTHOR and agent.name is not None:
+                        value = new_value(agent.name, agent.name.text)
+                        fields.setdefault("reviewedWorkAuthorTocPage", []).append(value)
+                        members.append(value.id)
+                if work.citation is not None:
+                    value = new_value(work.citation, work.citation.text)
+                    fields.setdefault("reviewedWorkCitationTocPage", []).append(value)
+                    members.append(value.id)
+                if len(members) > 1:
+                    groups.append(MetakatGroup(type=GroupType.REVIEWED_WORK, members=members))
+            return fields, groups
+
         def bind_chapter(
             resolved: TocEntryResult,
             *,
@@ -507,6 +533,7 @@ class TocBindEngineBase(TocBindEngine):
             subtitle_toc_page = bind_title(resolved.subtitle_toc_page, resolved.title_translated_toc_page)
             description_toc_page = bind_evidence(resolved.description_toc_page)
             agents_toc_page, agent_groups = bind_agents(resolved.agents_toc_page)
+            reviewed_toc_page, reviewed_toc_groups = bind_toc_reviewed_works(resolved.reviewed_works_toc_page)
             # Each parallel version of the title is a titleInfo of its own,
             # after the first version; its synopsis an abstract in its language.
             versions = [(bind_title(version.title, True), bind_title(version.subtitle, True),
@@ -553,13 +580,15 @@ class TocBindEngineBase(TocBindEngine):
                 partNumberTocPage=part_number_toc_page,
                 designationTocPage=bind_evidence(resolved.designation_toc_page),
                 **agents_toc_page,
+                **reviewed_toc_page,
                 **destination_fields,
                 etalTocPage=bind_evidence(resolved.etal_toc_page),
+                authorCipherTocPage=bind_evidence(resolved.author_cipher_toc_page),
                 pageReferenceTocPage=page_reference_toc_page,
                 pageNumberStartTocPage=page_number_start,
                 pageNumberEndTocPage=page_number_end,
                 abstractTocPage=with_versions(description_toc_page, 2),
-                groups=[*(groups or ()), *destination_groups] or None,
+                groups=[*(groups or ()), *reviewed_toc_groups, *destination_groups] or None,
             )
             logger.debug(
                 "Binding chapter depth=%d, label=%r, toc_page=%r, "
@@ -628,10 +657,16 @@ class TocBindEngineBase(TocBindEngine):
 
     @staticmethod
     def _resolved_chapter_label(resolved: TocEntryResult) -> str:
+        destination_title = None if resolved.destination is None else resolved.destination.title
+        reviewed_title = next(
+            (work.title for work in resolved.reviewed_works_toc_page if work.title is not None),
+            None,
+        )
         for evidence in (
             resolved.title_toc_page,
             resolved.subtitle_toc_page,
-            resolved.title,
+            reviewed_title,
+            destination_title,
             resolved.page_number_toc_page,
         ):
             if evidence is not None:

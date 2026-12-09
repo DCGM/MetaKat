@@ -13,7 +13,14 @@ from metakat.toc.engines.bind.toc_bind_engine_base import (
 from metakat.toc.engines.core.toc_page_number_parsers import (
     ArabicRomanTocPageNumberParser,
 )
-from metakat.toc.engines.core.models import TocAgent, TocPageRun, TocEntryResult, TocTitleVersion, TocResult
+from metakat.toc.engines.core.models import (
+    DestinationPageEvidence,
+    TocAgent,
+    TocEntryResult,
+    TocPageRun,
+    TocResult,
+    TocTitleVersion,
+)
 from metakat.common.models import AgentRole, AltoRefs, BoundingBox, PageDimensions
 from metakat.common.vlm import VLMCallReport
 from metakat.toc.engines.core.physical_page_numbers.parsers import (
@@ -614,7 +621,7 @@ def test_recursive_result_binds_schema_and_detection_provenance(
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     evidence("10", "toc", x=500)
                 ),
-                title=evidence("CHAPTER", "destination"),
+                destination=DestinationPageEvidence(evidence("CHAPTER", "destination")),
                 page_start_key="destination",
                 page_end_key="last",
                 children=(
@@ -741,9 +748,11 @@ def test_titleless_chapter_uses_destination_title_evidence(bind_engine, evidence
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     evidence("10", "page")
                 ),
-                title=evidence(
-                    "Destination title",
-                    "page",
+                destination=DestinationPageEvidence(
+                    evidence(
+                        "Destination title",
+                        "page",
+                    )
                 ),
                 page_start_key="page",
             ),
@@ -789,7 +798,7 @@ def _bind_one_chapter(bind_engine, evidence, printed_pages, *, end_key="last"):
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     evidence(printed_pages, "toc", x=500)
                 ),
-                title=evidence("CHAPTER", "destination"),
+                destination=DestinationPageEvidence(evidence("CHAPTER", "destination")),
                 page_start_key="destination",
                 page_end_key=end_key,
             ),
@@ -898,7 +907,7 @@ def test_values_carry_the_alto_ids_of_the_evidence_they_were_read_from(bind_engi
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     dataclasses.replace(evidence("12-15", "toc", x=500), alto=AltoRefs(lines=("TL2",)))
                 ),
-                title=evidence("CHAPTER", "destination"),
+                destination=DestinationPageEvidence(evidence("CHAPTER", "destination")),
                 page_start_key="destination",
                 page_end_key="last",
             ),

@@ -258,8 +258,9 @@ def test_multipage_windowed_extraction_stitches_carries_context_and_grounds_alto
 
     assert review.toc_page_key == "0008"
     assert review.title_toc_page is None
-    assert review.alignment_fallback_toc_page is not None
-    assert review.alignment_fallback_toc_page.text == "R.U.R."
+    assert len(review.reviewed_works_toc_page) == 1
+    assert review.reviewed_works_toc_page[0].title is not None
+    assert review.reviewed_works_toc_page[0].title.text == "R.U.R."
 
     assert len(result.reports) == 3
     assert [report.core_engine for report in result.reports] == ["toc_extraction_engine_vlm_windowed"] * 3

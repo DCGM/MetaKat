@@ -3,19 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Protocol, Sequence
 
-from metakat.toc.engines.core.models import TocPageInput
-from metakat.common.models import DetectionEvidence
+from metakat.toc.engines.core.models import DestinationPageEvidence, TocPageInput
 from metakat.common.vlm.report import VLMCallReport
 from metakat.toc.engines.core.physical_page_numbers.models import (
     PhysicalPageNumberEvidence,
 )
-
-@dataclass(frozen=True)
-class DestinationPageEvidence:
-    title: DetectionEvidence
-
-    def alignment_text(self) -> str:
-        return self.title.text
 
 
 @dataclass(frozen=True)

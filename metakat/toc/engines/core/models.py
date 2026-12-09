@@ -6,7 +6,7 @@ from pathlib import Path
 
 from metakat.common.models import AgentRole, DetectionEvidence, PageDimensions
 from metakat.common.vlm.report import VLMCallReport
-from metakat.schemas.base_objects import ClassifiedValue, NameType, TocEntryKind
+from metakat.schemas.base_objects import ArticleGenre, ClassifiedValue, NameType, TocEntryKind
 from metakat.toc.engines.core.physical_page_numbers.models import (
     PageNumberNumeralSystem,
     PageNumberTextCase,
@@ -125,6 +125,7 @@ class TocAgent:
     terms_of_address: tuple[DetectionEvidence, ...] = ()
     dates: DetectionEvidence | None = None
     descriptions: tuple[DetectionEvidence, ...] = ()
+    emails: tuple[DetectionEvidence, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,79 @@ class TocTitleVersion:
     title: DetectionEvidence | None = None
     subtitle: DetectionEvidence | None = None
     description: DetectionEvidence | None = None
+    part_number: DetectionEvidence | None = None
+
+
+@dataclass(frozen=True)
+class TocReviewedWork:
+    """A work reviewed by an article, read either in a TOC entry or on the
+    article's own opening page."""
+
+    title: DetectionEvidence | None = None
+    subtitle: DetectionEvidence | None = None
+    agents: tuple[TocAgent, ...] = ()
+    citation: DetectionEvidence | None = None
+    imprint: DetectionEvidence | None = None
+    etal: DetectionEvidence | None = None
+
+
+@dataclass(frozen=True)
+class DestinationPageEvidence:
+    """Structured metadata read on a candidate chapter/article opening page."""
+
+    title: DetectionEvidence | None = None
+    page_key: str | None = field(default=None, kw_only=True)
+    subtitle: DetectionEvidence | None = field(default=None, kw_only=True)
+    parallel_titles: tuple[TocTitleVersion, ...] = field(default=(), kw_only=True)
+    part_number: DetectionEvidence | None = field(default=None, kw_only=True)
+    agents: tuple[TocAgent, ...] = field(default=(), kw_only=True)
+    author_cipher: DetectionEvidence | None = field(default=None, kw_only=True)
+    reviewed_works: tuple[TocReviewedWork, ...] = field(default=(), kw_only=True)
+    article_genre: ClassifiedValue[ArticleGenre] | None = field(default=None, kw_only=True)
+    date_issued: DetectionEvidence | None = field(default=None, kw_only=True)
+    language: tuple[ClassifiedValue[str], ...] = field(default=(), kw_only=True)
+    abstracts: tuple[DetectionEvidence, ...] = field(default=(), kw_only=True)
+    keywords: tuple[DetectionEvidence, ...] = field(default=(), kw_only=True)
+
+    def resolved_page_key(self) -> str:
+        if self.page_key is not None:
+            return self.page_key
+        anchor = self.anchor_evidence()
+        if anchor is not None:
+            return anchor.page_key
+        raise ValueError("DestinationPageEvidence has neither page_key nor detection evidence")
+
+    def anchor_evidence(self) -> DetectionEvidence | None:
+        candidates = [
+            self.title,
+            self.subtitle,
+            self.part_number,
+            *(v.title for v in self.parallel_titles),
+            *(v.subtitle for v in self.parallel_titles),
+            *(w.title for w in self.reviewed_works),
+            *(w.citation for w in self.reviewed_works),
+            *(a.name for a in self.agents),
+            self.author_cipher,
+        ]
+        for item in candidates:
+            if item is not None and item.bbox is not None:
+                return item
+        for item in candidates:
+            if item is not None:
+                return item
+        return None
+
+    def alignment_text(self) -> str:
+        if self.title is not None:
+            return self.title.text
+        for work in self.reviewed_works:
+            if work.title is not None:
+                return work.title.text
+            if work.citation is not None:
+                return work.citation.text
+        if self.part_number is not None:
+            return self.part_number.text
+        return ""
 
 
 # Field names follow the MetaKat schema (MetakatChapter): a `_toc_page` field
@@ -153,6 +227,8 @@ class TocEntryBase:
     agents_toc_page: tuple[TocAgent, ...] = field(default=(), kw_only=True)
     # The phrase printed with them saying there are more than named ("a kol.").
     etal_toc_page: DetectionEvidence | None = field(default=None, kw_only=True)
+    # Author/reviewer cipher or initials printed apart from a full name.
+    author_cipher_toc_page: DetectionEvidence | None = field(default=None, kw_only=True)
     # The entry's title in other languages, after the version above.
     parallel_titles_toc_page: tuple[TocTitleVersion, ...] = field(default=(), kw_only=True)
     # Whether the title and subtitle above are a parallel version: false when
@@ -175,11 +251,9 @@ class TocEntryBase:
     page_runs_toc_page: tuple[TocPageRun, ...] | None = field(default=None, kw_only=True)
     # Whether the entry is a heading or an item, when the reader tells it.
     kind_toc_page: ClassifiedValue[TocEntryKind] | None = field(default=None, kw_only=True)
-    alignment_fallback_toc_page: DetectionEvidence | None = field(default=None, kw_only=True)
+    # Works reviewed by this entry, as printed in the TOC.
+    reviewed_works_toc_page: tuple[TocReviewedWork, ...] = field(default=(), kw_only=True)
     children: tuple[TocEntryBase, ...] = ()
-
-    def alignment_evidence(self) -> DetectionEvidence | None:
-        return self.title_toc_page or self.alignment_fallback_toc_page
 
 
 @dataclass(frozen=True)
@@ -192,7 +266,7 @@ class TocBase:
 
 @dataclass(frozen=True)
 class TocEntryResult(TocEntryBase):
-    title: DetectionEvidence | None = None
+    destination: DestinationPageEvidence | None = None
     page_start_key: str | None = None
     page_end_key: str | None = None
     children: tuple[TocEntryResult, ...] = ()

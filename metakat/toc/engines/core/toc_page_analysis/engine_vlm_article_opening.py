@@ -6,16 +6,21 @@ import math
 from dataclasses import replace
 from xml.etree import ElementTree
 
-from metakat.toc.engines.core.article_metadata import ArticleTitleEvidence, objects, reviewed_work_title
-from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import _text_aligner
-from metakat.toc.engines.core.toc_page_analysis.models import (
-    TocPageAnalysisResult, DestinationPageEvidence,
+from metakat.toc.engines.core.article_metadata import objects, strings
+from metakat.toc.engines.core.models import (
+    DestinationPageEvidence,
+    TocAgent,
+    TocReviewedWork,
+    TocTitleVersion,
 )
+from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import _text_aligner
+from metakat.toc.engines.core.toc_page_analysis.models import TocPageAnalysisResult
 from metakat.toc.engines.core.toc_page_analysis.toc_pages import toc_pages_from_page_types
-from metakat.common.models import AltoRefs, BoundingBox
+from metakat.common.models import AgentRole, AltoRefs, BoundingBox, DetectionEvidence
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
 from metakat.common.vlm.local_server import LocalModelConfig, serve
 from metakat.common.vlm.report import VLMImageSize
+from metakat.schemas.base_objects import ArticleGenre, ClassifiedValue, NameType
 
 logger = logging.getLogger(__name__)
 
@@ -120,28 +125,68 @@ class TocPageAnalysisEngineVLMArticleOpening:
     def _proposals(page, items):
         from text_geometry_aligner import ALTOReader
 
-        titles = []
+        def clean_text(value):
+            if isinstance(value, bool) or not isinstance(value, (str, int)):
+                return None
+            text = str(value).strip()
+            return text or None
+
+        def make_ev(text, *, lang=None, bbox=None, alto=None):
+            cleaned = clean_text(text)
+            if cleaned is None:
+                return None
+            return DetectionEvidence(
+                cleaned,
+                0.9,
+                bbox,
+                page.page_key,
+                alto=AltoRefs() if alto is None else alto,
+                lang=lang if isinstance(lang, str) else None,
+            )
+
+        candidates = []
         for item in items:
-            for index, info in enumerate(objects(item.get("titleInfo"))):
-                title = info.get("title") or info.get("subTitle")
-                if isinstance(title, str) and title.strip():
-                    titles.append((title.strip(), index, item, info.get("lang")))
-                    break
-            else:
-                if item.get("genre") == "review":
-                    title, lang = reviewed_work_title(item)
-                    if title:
-                        titles.append((title, None, item, lang))
-        if not titles:
+            title_infos = objects(item.get("titleInfo"))
+            main_index = next(
+                (i for i, info in enumerate(title_infos) if clean_text(info.get("title") or info.get("subTitle"))),
+                None,
+            )
+            if main_index is not None:
+                info = title_infos[main_index]
+                anchor_text = clean_text(info.get("title") or info.get("subTitle"))
+                candidates.append(("title", anchor_text, main_index, item))
+                continue
+            works = objects(item.get("reviewedWorks"))
+            if item.get("genre") == "review" and works:
+                anchor_text = None
+                for work in works:
+                    for info in objects(work.get("titleInfo")):
+                        anchor_text = clean_text(info.get("title"))
+                        if anchor_text:
+                            subtitle = clean_text(info.get("subTitle"))
+                            if subtitle:
+                                anchor_text = f"{anchor_text}: {subtitle}"
+                            break
+                    if anchor_text:
+                        break
+                    anchor_text = clean_text(work.get("citation"))
+                    if anchor_text:
+                        break
+                if anchor_text:
+                    candidates.append(("review", anchor_text, None, item))
+
+        if not candidates:
             return ()
+
         alto = ALTOReader().read(str(page.alto_path))
         aligned = _text_aligner(reorder_columns=False).align_pages(
-            [alto], {"titles": [title for title, _, _, _ in titles]},
+            [alto], {"titles": [anchor_text for _, anchor_text, _, _ in candidates]},
         )
         regions = {region.json_text_path[-1]: region for region in aligned.pages[0].regions
                    if region.json_text_path and region.alto_geometry is not None}
+
         proposals = []
-        for ordinal, (title, index, item, lang) in enumerate(titles):
+        for ordinal, (anchor_kind, anchor_text, main_index, item) in enumerate(candidates):
             region = regions.get(ordinal)
             geometry = None if region is None else region.alto_geometry
             bbox = None
@@ -151,10 +196,155 @@ class TocPageAnalysisEngineVLMArticleOpening:
                     sx = page.image_dimensions.width / page.alto_dimensions.width
                     sy = page.image_dimensions.height / page.alto_dimensions.height
                 bbox = BoundingBox(geometry.x * sx, geometry.y * sy, geometry.width * sx, geometry.height * sy)
-            proposals.append(DestinationPageEvidence(ArticleTitleEvidence(
-                title, 0.9, bbox, page.page_key,
-                alto=AltoRefs.from_words(None if region is None else region.words),
-                lang=lang if isinstance(lang, str) else None,
-                item=item, title_index=index,
-            )))
+            anchor_alto = AltoRefs.from_words(None if region is None else region.words)
+
+            title_infos = objects(item.get("titleInfo"))
+            title_ev = subtitle_ev = part_number_ev = None
+            parallel_titles = []
+            if main_index is not None:
+                main_info = title_infos[main_index]
+                main_lang = main_info.get("lang")
+                if clean_text(main_info.get("title")):
+                    title_ev = make_ev(main_info.get("title"), lang=main_lang, bbox=bbox, alto=anchor_alto)
+                    subtitle_ev = make_ev(main_info.get("subTitle"), lang=main_lang)
+                else:
+                    title_ev = make_ev(main_info.get("subTitle"), lang=main_lang, bbox=bbox, alto=anchor_alto)
+                part_number_ev = make_ev(main_info.get("partNumber"), lang=main_lang)
+                for index, info in enumerate(title_infos):
+                    if index == main_index:
+                        continue
+                    lang = info.get("lang")
+                    version = TocTitleVersion(
+                        title=make_ev(info.get("title"), lang=lang),
+                        subtitle=make_ev(info.get("subTitle"), lang=lang),
+                        part_number=make_ev(info.get("partNumber"), lang=lang),
+                    )
+                    if version != TocTitleVersion():
+                        parallel_titles.append(version)
+
+            agents = []
+            for agent in objects(item.get("agents")):
+                name_ev = make_ev(agent.get("name"))
+                if name_ev is None:
+                    continue
+                role_raw = agent.get("role")
+                role = (
+                    AgentRole(role_raw)
+                    if isinstance(role_raw, str) and role_raw in AgentRole._value2member_map_
+                    else AgentRole.OTHER
+                )
+                type_raw = agent.get("type")
+                name_type = (
+                    NameType(type_raw)
+                    if isinstance(type_raw, str) and type_raw in NameType._value2member_map_
+                    else None
+                )
+                agents.append(TocAgent(
+                    role=role,
+                    name=name_ev,
+                    type=name_type,
+                    affiliations=tuple(ev for value in strings(agent.get("affiliation")) if (ev := make_ev(value))),
+                    terms_of_address=tuple(
+                        ev for value in strings(agent.get("termsOfAddress")) if (ev := make_ev(value))
+                    ),
+                    emails=tuple(ev for value in strings(agent.get("email")) if (ev := make_ev(value))),
+                ))
+
+            reviewed_works = []
+            used_review_anchor = False
+            for work in objects(item.get("reviewedWorks")):
+                work_infos = objects(work.get("titleInfo"))
+                work_info = work_infos[0] if work_infos else {}
+                work_lang = work_info.get("lang")
+                work_title_text = clean_text(work_info.get("title"))
+                work_sub_text = clean_text(work_info.get("subTitle"))
+                attach_title_bbox = anchor_kind == "review" and not used_review_anchor and work_title_text is not None
+                attach_citation_bbox = (
+                    anchor_kind == "review" and not used_review_anchor and not attach_title_bbox
+                    and clean_text(work.get("citation")) is not None
+                )
+                if attach_title_bbox or attach_citation_bbox:
+                    used_review_anchor = True
+
+                work_agents = []
+                for person in objects(work.get("agents")):
+                    person_name = make_ev(person.get("name"))
+                    if person_name is None:
+                        continue
+                    role_raw = person.get("role")
+                    role = (
+                        AgentRole(role_raw)
+                        if isinstance(role_raw, str) and role_raw in AgentRole._value2member_map_
+                        else AgentRole.OTHER
+                    )
+                    type_raw = person.get("type")
+                    name_type = (
+                        NameType(type_raw)
+                        if isinstance(type_raw, str) and type_raw in NameType._value2member_map_
+                        else None
+                    )
+                    work_agents.append(TocAgent(role=role, name=person_name, type=name_type))
+
+                publication = work.get("publication")
+                imprint_text = None
+                if isinstance(publication, dict):
+                    imprint_text = ", ".join(
+                        str(publication[key]).strip()
+                        for key in ("placeTerm", "publisher", "dateIssued")
+                        if clean_text(publication.get(key))
+                    ) or None
+
+                built_work = TocReviewedWork(
+                    title=make_ev(
+                        work_title_text,
+                        lang=work_lang,
+                        bbox=bbox if attach_title_bbox else None,
+                        alto=anchor_alto if attach_title_bbox else None,
+                    ),
+                    subtitle=make_ev(work_sub_text, lang=work_lang),
+                    agents=tuple(work_agents),
+                    citation=make_ev(
+                        work.get("citation"),
+                        bbox=bbox if attach_citation_bbox else None,
+                        alto=anchor_alto if attach_citation_bbox else None,
+                    ),
+                    imprint=make_ev(imprint_text),
+                    etal=make_ev(work.get("etal")),
+                )
+                if built_work != TocReviewedWork():
+                    reviewed_works.append(built_work)
+
+            genre_raw = item.get("genre")
+            article_genre = (
+                ClassifiedValue(text=ArticleGenre(genre_raw), confidence=0.9)
+                if isinstance(genre_raw, str) and genre_raw in ArticleGenre._value2member_map_
+                else None
+            )
+            languages = tuple(ClassifiedValue(text=lang, confidence=0.9) for lang in strings(item.get("language")))
+            abstracts = tuple(
+                ev for abstract in objects(item.get("abstracts"))
+                if (ev := make_ev(abstract.get("text"), lang=abstract.get("lang")))
+            )
+            keywords = tuple(
+                ev
+                for kw_group in objects(item.get("keywords"))
+                for word in strings(kw_group.get("values"))
+                if (ev := make_ev(word, lang=kw_group.get("lang")))
+            )
+
+            proposals.append(DestinationPageEvidence(
+                title=title_ev,
+                page_key=page.page_key,
+                subtitle=subtitle_ev,
+                parallel_titles=tuple(parallel_titles),
+                part_number=part_number_ev,
+                agents=tuple(agents),
+                author_cipher=make_ev(item.get("authorCipher")),
+                reviewed_works=tuple(reviewed_works),
+                article_genre=article_genre,
+                date_issued=make_ev(item.get("dateIssued")),
+                language=languages,
+                abstracts=abstracts,
+                keywords=keywords,
+            ))
         return proposals

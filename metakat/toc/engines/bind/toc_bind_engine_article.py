@@ -1,10 +1,9 @@
-"""Bind aligned journal entries as articles under periodical issues."""
-from metakat.toc.engines.core.article_metadata import ArticleTitleEvidence, objects, strings
-from metakat.toc.engines.bind.toc_bind_engine_base import TocBindEngineBase
-from metakat.common.models import AgentRole, DetectionEvidence
+"""Bind aligned periodical entries as articles under periodical issues."""
+from metakat.common.models import AgentRole
 from metakat.schemas.base_objects import (
-    AgentValue, ArticleGenre, ClassifiedValue, DocumentType, GroupType, MetakatArticle, MetakatGroup, NameType, TitleValue,
+    AgentValue, DocumentType, GroupType, MetakatArticle, MetakatGroup, TitleValue,
 )
+from metakat.toc.engines.bind.toc_bind_engine_base import TocBindEngineBase
 
 
 class TocBindEngineArticle(TocBindEngineBase):
@@ -18,34 +17,17 @@ class TocBindEngineArticle(TocBindEngineBase):
         return [group for group in TocBindEngineBase._document_groups(metakat_io)
                 if group.container.type == "issue"]
 
-    def _destination_title(self, resolved):
-        title = resolved.title
-        if isinstance(title, ArticleTitleEvidence) and title.title_index is None:
-            return None
-        return title
-
     def _destination_fields(self, resolved, new_value):
-        fields, groups = self._opening_fields(resolved, new_value)
-        fallback = resolved.alignment_fallback_toc_page
-        if fallback is not None:
-            if "reviewedWorkTitle" not in fields:
-                fields["reviewedWorkTitle"] = [new_value(fallback, fallback.text)]
-            fields.setdefault("articleGenre", ClassifiedValue(text=ArticleGenre.REVIEW, confidence=fallback.confidence))
-        return fields, groups
-
-    def _opening_fields(self, resolved, new_value):
-        title = resolved.title
-        if not isinstance(title, ArticleTitleEvidence):
+        destination = resolved.destination
+        if destination is None:
             return {}, []
 
         fields = {}
         groups = []
 
-        def add(field, text, lang=None, value_type=None, **attributes):
-            if isinstance(text, bool) or not isinstance(text, (str, int)) or not str(text).strip():
+        def add(field, evidence, value_type=None, **attributes):
+            if evidence is None:
                 return None
-            evidence = DetectionEvidence(str(text).strip(), title.confidence, None, title.page_key,
-                                         lang=lang if isinstance(lang, str) else None)
             args = (value_type,) if value_type is not None else ()
             value = new_value(evidence, evidence.text, *args, **attributes)
             fields.setdefault(field, []).append(value)
@@ -56,50 +38,54 @@ class TocBindEngineArticle(TocBindEngineBase):
             if len(ids) > 1:
                 groups.append(MetakatGroup(type=kind, members=ids))
 
-        item = title.item
-        title_infos = objects(item.get("titleInfo")) if title.title_index is not None else []
-        for index, info in enumerate(title_infos):
-            lang = info.get("lang")
-            translated = index != title.title_index
-            members = [add("title", info.get("title"), lang, TitleValue, translated=True)] if translated else []
-            if translated or info.get("title"):
-                members.append(add("subTitle", info.get("subTitle"), lang, TitleValue, translated=translated))
-            members.append(add("partNumber", info.get("partNumber"), lang))
-            if translated:
-                group(GroupType.TITLE_INFO, members)
+        if destination.title is not None:
+            add("subTitle", destination.subtitle, TitleValue, translated=False)
+        add("partNumber", destination.part_number)
 
-        for agent in objects(item.get("agents")):
-            role = agent.get("role")
-            role = role if isinstance(role, str) and role in AgentRole._value2member_map_ else AgentRole.OTHER.value
-            kind = agent.get("type")
-            kind = NameType(kind) if isinstance(kind, str) and kind in NameType._value2member_map_ else None
-            members = [add(role, agent.get("name"), value_type=AgentValue, type=kind)]
-            for key, field in (("affiliation", "affiliation"), ("termsOfAddress", "termsOfAddress"), ("email", "email")):
-                for value in strings(agent.get(key)):
-                    members.append(add(field, value))
+        for version in destination.parallel_titles:
+            members = [
+                add("title", version.title, TitleValue, translated=True),
+                add("subTitle", version.subtitle, TitleValue, translated=True),
+                add("partNumber", version.part_number),
+            ]
+            group(GroupType.TITLE_INFO, members)
+
+        for agent in destination.agents:
+            members = [add(agent.role.value, agent.name, AgentValue, type=agent.type)]
+            for value in agent.affiliations:
+                members.append(add("affiliation", value))
+            for value in agent.terms_of_address:
+                members.append(add("termsOfAddress", value))
+            for value in agent.emails:
+                members.append(add("email", value))
             group(GroupType.AGENT, members)
 
-        add("dateIssued", item.get("dateIssued"))
-        genre = item.get("genre")
-        if isinstance(genre, str) and genre in ArticleGenre._value2member_map_:
-            fields["articleGenre"] = ClassifiedValue(text=ArticleGenre(genre), confidence=title.confidence)
-        languages = strings(item.get("language"))
-        if languages:
-            fields["language"] = [ClassifiedValue(text=lang, confidence=title.confidence) for lang in languages]
-        for abstract in objects(item.get("abstracts")):
-            add("abstract", abstract.get("text"), abstract.get("lang"))
-        for keywords in objects(item.get("keywords")):
-            for word in strings(keywords.get("values")):
-                add("keywords", word, keywords.get("lang"))
-        for work in objects(item.get("reviewedWorks")):
-            for info in objects(work.get("titleInfo")):
-                add("reviewedWorkTitle", info.get("title"), info.get("lang"))
-            for person in objects(work.get("agents")):
-                if person.get("role") == "author":
-                    add("reviewedWorkAuthor", person.get("name"))
-            publication = work.get("publication")
-            if isinstance(publication, dict):
-                imprint = ", ".join(str(publication[key]) for key in ("placeTerm", "publisher", "dateIssued")
-                                    if publication.get(key))
-                add("reviewedWorkImprint", imprint)
+        add("authorCipher", destination.author_cipher)
+        add("dateIssued", destination.date_issued)
+
+        if destination.article_genre is not None:
+            fields["articleGenre"] = destination.article_genre
+        if destination.language:
+            fields["language"] = list(destination.language)
+        for abstract in destination.abstracts:
+            add("abstract", abstract)
+        for keyword in destination.keywords:
+            add("keywords", keyword)
+
+        for work in destination.reviewed_works:
+            members = []
+            if work.title is not None:
+                title_text = work.title.text
+                if work.subtitle is not None:
+                    title_text = f"{title_text}: {work.subtitle.text}"
+                value = new_value(work.title, title_text)
+                fields.setdefault("reviewedWorkTitle", []).append(value)
+                members.append(value.id)
+            for person in work.agents:
+                if person.role is AgentRole.AUTHOR and person.name is not None:
+                    members.append(add("reviewedWorkAuthor", person.name))
+            members.append(add("reviewedWorkImprint", work.imprint))
+            members.append(add("reviewedWorkCitation", work.citation))
+            group(GroupType.REVIEWED_WORK, members)
+
         return fields, groups

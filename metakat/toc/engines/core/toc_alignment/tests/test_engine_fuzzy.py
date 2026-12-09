@@ -7,7 +7,7 @@ import pytest
 from metakat.toc.engines.core.toc_alignment.engine_fuzzy import (
     TocAlignmentEngineFuzzy,
     _entry_title,
-    _title_score,
+    _match_score,
     _toc_monotonicity_score,
     title_similarity,
 )
@@ -343,7 +343,7 @@ def test_unordered_exact_match_ignores_anchor_bounds(
 
     assert result.chapters[0].page_start_key == "page-8"
     assert result.chapters[1].page_start_key == "page-4"
-    assert result.chapters[1].title is None
+    assert result.chapters[1].destination is None
 
 
 def test_unordered_many_to_one_does_not_require_title_order(
@@ -378,7 +378,7 @@ def test_unordered_many_to_one_does_not_require_title_order(
         "page-5",
     )
     assert tuple(
-        chapter.title.text for chapter in result.chapters
+        chapter.destination.title.text for chapter in result.chapters
     ) == ("A", "B")
 
 
@@ -414,7 +414,7 @@ def test_unordered_many_to_one_canonicalizes_equal_title_pairings(
         "page-5",
     )
     assert tuple(
-        chapter.title.bbox.y for chapter in result.chapters
+        chapter.destination.title.bbox.y for chapter in result.chapters
     ) == (10, 50)
 
 
@@ -682,7 +682,7 @@ def test_alignment_preserves_raw_toc_evidence(
     assert chapter.subtitle_toc_page.text == "Background"
     assert chapter.page_number_toc_page.text == "XIV"
     assert chapter.page_start_key == "page-15"
-    assert chapter.title.page_key == "page-15"
+    assert chapter.destination.title.page_key == "page-15"
 
 
 def test_an_entry_with_a_subtitle_matches_a_heading_with_or_without_it(evidence):
@@ -695,10 +695,10 @@ def test_an_entry_with_a_subtitle_matches_a_heading_with_or_without_it(evidence)
     )
 
     assert _entry_title(entry) == "Introduction Background"
-    assert _title_score("INTRODUCTION", entry) == title_similarity("INTRODUCTION", "Introduction") == 1.0
-    assert _title_score("INTR. BACKGROUND", entry) == pytest.approx(
+    assert _match_score(DestinationPageEvidence(evidence("INTRODUCTION", "page-1")), entry) == title_similarity("INTRODUCTION", "Introduction") == 1.0
+    assert _match_score(DestinationPageEvidence(evidence("INTR. BACKGROUND", "page-1")), entry) == pytest.approx(
         title_similarity("INTR. BACKGROUND", "Introduction Background"))
-    assert _title_score("INTR. BACKGROUND", entry) > title_similarity("INTR. BACKGROUND", "Introduction")
+    assert _match_score(DestinationPageEvidence(evidence("INTR. BACKGROUND", "page-1")), entry) > title_similarity("INTR. BACKGROUND", "Introduction")
 
 
 def test_alignment_preserves_normalized_toc_page_number_evidence(
@@ -805,7 +805,7 @@ def test_one_to_many_multiple_title_matches_do_not_create_anchor(
         "anchors were selected" in _log_output(caplog)
     )
     assert result.chapters[0].page_start_key == "page-4"
-    assert result.chapters[0].title.page_key == "page-4"
+    assert result.chapters[0].destination.title.page_key == "page-4"
 
 
 def test_one_to_many_ideal_position_precedes_better_title_match(
@@ -845,7 +845,7 @@ def test_one_to_many_ideal_position_precedes_better_title_match(
     )
 
     assert result.chapters[1].page_start_key == "page-25"
-    assert result.chapters[1].title.page_key == "page-25"
+    assert result.chapters[1].destination.title.page_key == "page-25"
 
 
 def test_exact_one_to_many_does_not_fall_through_to_off_number_title(
@@ -874,7 +874,7 @@ def test_exact_one_to_many_does_not_fall_through_to_off_number_title(
     )
 
     assert result.chapters[0].page_start_key is None
-    assert result.chapters[0].title is None
+    assert result.chapters[0].destination is None
 
 
 def test_many_to_many_number_group_does_not_create_anchors(
@@ -1008,7 +1008,7 @@ def test_many_to_many_equal_assignments_use_canonical_order(
         "page-4",
     )
     assert tuple(
-        chapter.title.bbox.y for chapter in result.chapters
+        chapter.destination.title.bbox.y for chapter in result.chapters
     ) == (10, 50)
 
 
@@ -1045,8 +1045,8 @@ def test_many_to_one_non_anchors_all_resolve_without_title_matches(
 
     assert result.chapters[0].page_start_key == "page-5"
     assert result.chapters[1].page_start_key == "page-5"
-    assert result.chapters[0].title is None
-    assert result.chapters[1].title is None
+    assert result.chapters[0].destination is None
+    assert result.chapters[1].destination is None
 
 
 def test_ordered_assignment_maximizes_anchor_count_before_similarity(
@@ -1225,7 +1225,7 @@ def test_unique_page_number_aligns_without_destination_titles(
 
     chapter = result.chapters[0]
     assert chapter.page_start_key == "page-3"
-    assert chapter.title is None
+    assert chapter.destination is None
 
 
 # Subsumes the former test_unique_page_number_resolves_non_anchor_when_title_
@@ -1261,7 +1261,7 @@ def test_unique_exact_number_precedes_off_number_title_match(
 
     chapter = result.chapters[0]
     assert chapter.page_start_key == "page-3"
-    assert chapter.title is None
+    assert chapter.destination is None
 
 
 def test_exact_one_to_one_title_prefers_width_then_reading_order(
@@ -1302,9 +1302,9 @@ def test_exact_one_to_one_title_prefers_width_then_reading_order(
 
     chapter = result.chapters[0]
     assert chapter.page_start_key == "page-3"
-    assert chapter.title.text == "Chapter"
-    assert chapter.title.bbox.width == 140
-    assert chapter.title.bbox.y == 30
+    assert chapter.destination.title.text == "Chapter"
+    assert chapter.destination.title.bbox.width == 140
+    assert chapter.destination.title.bbox.y == 30
     assert (
         "Anchor support is enabled, but no consistent page-number "
         "anchors were selected" in _log_output(caplog)
@@ -1407,8 +1407,8 @@ def test_chapters_may_share_a_page_but_not_a_heading_detection(
     root = result.chapters[0]
     assert root.page_start_key == "page-5"
     assert root.children[0].page_start_key == "page-5"
-    assert root.title.text == "VOLUME HEADING"
-    assert root.children[0].title.text == "SECTION HEADING"
+    assert root.destination.title.text == "VOLUME HEADING"
+    assert root.children[0].destination.title.text == "SECTION HEADING"
 
 
 def test_anchor_chain_prefers_title_supported_monotonic_solution(
@@ -1600,7 +1600,7 @@ def test_anchor_derived_position_resolves_without_title_match(
 
     middle = result.chapters[1]
     assert middle.page_start_key == "page-25"
-    assert middle.title is None
+    assert middle.destination is None
     log_output = _log_output(caplog)
     assert "Generating unified resolution candidates: entry=1" in log_output
     assert (
@@ -1730,7 +1730,7 @@ def test_distant_title_keeps_anchor_derived_position(
 
     middle = result.chapters[1]
     assert middle.page_start_key == "page-25"
-    assert middle.title is None
+    assert middle.destination is None
 
 
 def test_title_within_tolerance_precedes_anchor_position_fallback(
@@ -1768,7 +1768,7 @@ def test_title_within_tolerance_precedes_anchor_position_fallback(
 
     middle = result.chapters[1]
     assert middle.page_start_key == "page-26"
-    assert middle.title.page_key == "page-26"
+    assert middle.destination.title.page_key == "page-26"
 
 
 def test_failed_title_fallback_logs_final_reason(
@@ -2391,7 +2391,7 @@ def test_titleless_unique_number_resolves_without_destination_title(
 
     assert len(result.chapters) == 1
     assert result.chapters[0].title_toc_page is None
-    assert result.chapters[0].title is None
+    assert result.chapters[0].destination is None
     assert result.chapters[0].page_start_key == "page-5"
 
 
@@ -2427,9 +2427,9 @@ def test_numberless_title_match_can_share_exact_number_page(
 
     titleless_anchor, titled_entry = result.chapters
     assert titleless_anchor.page_start_key == "page-5"
-    assert titleless_anchor.title is None
+    assert titleless_anchor.destination is None
     assert titled_entry.page_start_key == "page-5"
-    assert titled_entry.title.text == "Detected title"
+    assert titled_entry.destination.title.text == "Detected title"
 
 
 def test_titleless_entry_is_returned_for_wrapper_pruning(
@@ -2466,7 +2466,7 @@ def test_titleless_entry_is_returned_for_wrapper_pruning(
 
     assert len(result.chapters) == 1
     assert result.chapters[0].title_toc_page is None
-    assert result.chapters[0].title is None
+    assert result.chapters[0].destination is None
     assert result.chapters[0].page_start_key == "page-5"
     assert len(result.chapters[0].children) == 1
     assert result.chapters[0].children[0].title_toc_page.text == "Child"
@@ -2503,7 +2503,7 @@ def test_without_anchors_title_matching_uses_the_whole_document(
     )
 
     assert result.chapters[0].page_start_key == "page-3"
-    assert result.chapters[0].title.page_key == "page-3"
+    assert result.chapters[0].destination.title.page_key == "page-3"
 
 
 def test_title_fallback_globally_maximizes_monotonic_matches(
@@ -2542,7 +2542,7 @@ def test_title_fallback_globally_maximizes_monotonic_matches(
         )
 
     assert tuple(
-        chapter.title.text for chapter in result.chapters
+        chapter.destination.title.text for chapter in result.chapters
     ) == ("destination-0", "destination-1")
 
 
@@ -2581,8 +2581,8 @@ def test_title_fallback_global_assignment_enforces_monotonicity(
             destination_chapters=destinations,
         )
 
-    assert result.chapters[0].title.text == "lower"
-    assert result.chapters[1].title is None
+    assert result.chapters[0].destination.title.text == "lower"
+    assert result.chapters[1].destination is None
 
 
 def test_unordered_title_fallback_does_not_enforce_monotonicity(
@@ -2621,7 +2621,7 @@ def test_unordered_title_fallback_does_not_enforce_monotonicity(
         )
 
     assert tuple(
-        chapter.title.text for chapter in result.chapters
+        chapter.destination.title.text for chapter in result.chapters
     ) == ("lower", "upper")
 
 
@@ -2649,7 +2649,7 @@ def test_title_fallback_uses_reading_order_as_final_tie_break(
         ),
     )
 
-    selected = result.chapters[0].title
+    selected = result.chapters[0].destination.title
     assert selected.page_key == "page-2"
     assert selected.bbox.y == 10
 
@@ -2748,3 +2748,52 @@ def test_rejected_numeric_fragment_cannot_anchor_but_is_preserved(
     chapter = result.chapters[0]
     assert chapter.page_start_key == "page-2"
     assert chapter.page_number_toc_page.text == "-45"
+
+
+def test_attribute_alignment_disambiguates_generic_titles_by_agent(evidence):
+    from metakat.common.models import AgentRole
+    from metakat.toc.engines.core.models import TocAgent
+
+    entry = TocEntryBase(
+        toc_page_key="toc",
+        title_toc_page=evidence("Recenze", "toc"),
+        agents_toc_page=(TocAgent(role=AgentRole.AUTHOR, name=evidence("Eva Malá", "toc")),),
+    )
+    wrong_author = DestinationPageEvidence(
+        title=evidence("Recenze", "page-1"),
+        agents=(TocAgent(role=AgentRole.AUTHOR, name=evidence("Jan Novák", "page-1")),),
+    )
+    right_author = DestinationPageEvidence(
+        title=evidence("Recenze", "page-2"),
+        agents=(TocAgent(role=AgentRole.AUTHOR, name=evidence("Eva Malá", "page-2")),),
+    )
+    assert _match_score(right_author, entry) > _match_score(wrong_author, entry)
+
+
+def test_attribute_alignment_matches_untitled_review_and_designation_fallback(evidence):
+    from metakat.toc.engines.core.models import TocReviewedWork
+
+    review_entry = TocEntryBase(
+        toc_page_key="toc",
+        title_toc_page=None,
+        reviewed_works_toc_page=(TocReviewedWork(title=evidence("Modernita a holocaust", "toc")),),
+    )
+    dest_review = DestinationPageEvidence(
+        title=None,
+        page_key="page-5",
+        reviewed_works=(TocReviewedWork(title=evidence("Modernita a holocaust", "page-5")),),
+    )
+    dest_heading_only = DestinationPageEvidence(
+        title=evidence("Modernita a holocaust", "page-5"),
+    )
+    assert _match_score(dest_review, review_entry) == 1.0
+    assert _match_score(dest_heading_only, review_entry) == 1.0
+
+    designation_entry = TocEntryBase(
+        toc_page_key="toc",
+        title_toc_page=None,
+        designation_toc_page=evidence("Kapitola III", "toc"),
+    )
+    dest_chapter = DestinationPageEvidence(title=evidence("Kapitola III", "page-6"))
+    assert _match_score(dest_chapter, designation_entry) == 1.0
+

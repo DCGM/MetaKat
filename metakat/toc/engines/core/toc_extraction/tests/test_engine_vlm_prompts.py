@@ -198,7 +198,8 @@ def test_article_profile_uses_shared_extraction_for_an_untitled_review(toc_pages
     [entry] = engine.process(toc_pages).chapters
 
     assert entry.title_toc_page is None
-    assert entry.alignment_evidence().text == "Pramen: u cesty"
+    [work] = entry.reviewed_works_toc_page
+    assert (work.title.text, work.subtitle.text) == ("Pramen", "u cesty")
     [reviewer] = entry.agents_toc_page
     assert (reviewer.role, reviewer.name.text) == (AgentRole.REVIEWER, "Jan Novák")
     [request] = endpoint.requests

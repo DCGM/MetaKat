@@ -64,9 +64,11 @@ def test_wrapper_prunes_titleless_results_and_splices_children(evidence, caplog)
     destination_titled = TocEntryResult(
         toc_page_key="toc",
         title_toc_page=None,
-        title=evidence(
-            "Destination title",
-            "page-3",
+        destination=DestinationPageEvidence(
+            evidence(
+                "Destination title",
+                "page-3",
+            )
         ),
         page_start_key="page-3",
     )

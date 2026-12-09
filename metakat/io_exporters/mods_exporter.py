@@ -87,6 +87,7 @@ AGENT_FIELDS = (*ROLE_CODES, "termsOfAddress", "nameDate", "nameDescription", "a
 TOC_AGENT_FIELDS = tuple(f"{field_name}TocPage" for field_name in AGENT_FIELDS)
 ROLE_CODES |= {f"{field_name}TocPage": code for field_name, code in ROLE_CODES.items()}
 ROLE_CODES["reviewedWorkAuthor"] = "aut"
+ROLE_CODES["reviewedWorkAuthorTocPage"] = "aut"
 ROLE_CODES["seriesEditor"] = "edt"
 _AFFILIATION_FIELDS = ("affiliation", "affiliationTocPage")
 _TERMS_FIELDS = ("termsOfAddress", "termsOfAddressTocPage")
@@ -278,6 +279,8 @@ def _mark_toc_readings(record: _Record) -> None:
         return True
 
     for own, toc in (("abstract", "abstractTocPage"), ("etal", "etalTocPage"),
+                     ("reviewedWorkTitle", "reviewedWorkTitleTocPage"),
+                     ("reviewedWorkAuthor", "reviewedWorkAuthorTocPage"),
                      *((toc.removesuffix("TocPage"), toc) for toc in TOC_AGENT_FIELDS
                        if toc not in _NAME_DETAIL_FIELDS)):
         own_values = _values(record.element, own)
@@ -540,13 +543,16 @@ _INTERNAL_PART_SECTIONS = {
     # The normalization makes a title of it; MODS has no place for the marker itself.
     "designationTocPage": None,
     **{field_name: "name" for field_name in TOC_AGENT_FIELDS}, "etalTocPage": "name",
+    "authorCipher": None, "authorCipherTocPage": None,
     "articleGenre": "genre",
     # An internal part has no <originInfo>; its date is written to provenance only.
     "dateIssued": "provenance:dateIssued",
     "abstract": "abstract", "abstractTocPage": "abstract",
     "keywords": "subject",
-    "reviewedWorkTitle": "relatedItem:reviewOf", "reviewedWorkAuthor": "relatedItem:reviewOf",
+    "reviewedWorkTitle": "relatedItem:reviewOf", "reviewedWorkTitleTocPage": "relatedItem:reviewOf",
+    "reviewedWorkAuthor": "relatedItem:reviewOf", "reviewedWorkAuthorTocPage": "relatedItem:reviewOf",
     "reviewedWorkImprint": "relatedItem:reviewOf",
+    "reviewedWorkCitation": None, "reviewedWorkCitationTocPage": None,
     "pageReferenceTocPage": None,
     "pageNumberStartTocPage": "part:pageNumber", "pageNumberEndTocPage": "part:pageNumber",
     "pageIndexStart": "part:pageIndex", "pageIndexEnd": "part:pageIndex",
@@ -673,7 +679,9 @@ _SECTION_WRITERS = {
         "seriesIssn": "identifier", "seriesEditor": "name",
     }),
     "relatedItem:reviewOf": lambda record: _related_items(record, GroupType.REVIEWED_WORK.value, "reviewOf", {
-        "reviewedWorkTitle": "title", "reviewedWorkAuthor": "name", "reviewedWorkImprint": "imprint",
+        "reviewedWorkTitle": "title", "reviewedWorkTitleTocPage": "title",
+        "reviewedWorkAuthor": "name", "reviewedWorkAuthorTocPage": "name",
+        "reviewedWorkImprint": "imprint",
     }),
     "part:pageNumber": lambda record: _page_runs(
         record, "pageNumberStartTocPage", "pageNumberEndTocPage", "pageNumber"),

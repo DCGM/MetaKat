@@ -291,8 +291,15 @@ class TocPipelineCoreEngine(TocCoreEngine):
             for chapter in chapters:
                 children = prune(chapter.children)
                 if (
-                    chapter.alignment_evidence() is None
-                    and chapter.title is None
+                    chapter.title_toc_page is None
+                    and not chapter.reviewed_works_toc_page
+                    and (
+                        chapter.destination is None
+                        or (
+                            chapter.destination.title is None
+                            and not chapter.destination.reviewed_works
+                        )
+                    )
                 ):
                     pruned_count += 1
                     retained.extend(children)
@@ -494,7 +501,7 @@ def _filter_destination_chapters(
     known_page_keys = {page.page_key for page in pages}
     filtered = []
     for item in evidence:
-        page_key = item.title.page_key
+        page_key = item.resolved_page_key()
         if page_key not in known_page_keys:
             raise ValueError(
                 "Destination title evidence refers to an unknown page_key: "
