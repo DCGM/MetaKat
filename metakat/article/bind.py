@@ -95,6 +95,8 @@ class ArticleBindEngine(ChapterBindEngineBase):
         languages = strings(item.get("language"))
         if languages:
             fields["language"] = [ClassifiedValue(text=lang, confidence=title.confidence) for lang in languages]
+        for abstract in objects(item.get("abstracts")):
+            add("abstract", abstract.get("text"), abstract.get("lang"))
         for keywords in objects(item.get("keywords")):
             for word in strings(keywords.get("values")):
                 add("keywords", word, keywords.get("lang"))

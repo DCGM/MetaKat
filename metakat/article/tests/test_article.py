@@ -56,6 +56,7 @@ def test_article_binding_keeps_destination_metadata_and_page_provenance():
                       {"title": "New text", "lang": "eng"}],
         "agents": [{"name": "Alena Nová", "role": "author", "affiliation": ["Brno"]}],
         "genre": "review",
+        "abstracts": [{"text": "A short summary.", "lang": "eng"}],
     })
     result = TocResult((ChapterResult("toc", DetectionEvidence("Nový text", 0.9, None, "toc"),
                                       title=title, page_start_key="opening"),))
@@ -68,6 +69,9 @@ def test_article_binding_keeps_destination_metadata_and_page_provenance():
     assert article.title[1].translated
     assert article.author[0].text == "Alena Nová"
     assert article.articleGenre.text == "review"
+    assert article.abstract[0].text == "A short summary."
+    assert article.abstract[0].lang == "eng"
+    assert mapping[article.abstract[0].id] == pages["opening"].id
     assert mapping[article.author[0].id] == pages["opening"].id
     assert mapping[article.titleTocPage[0].id] == pages["toc"].id
     assert not boxes
