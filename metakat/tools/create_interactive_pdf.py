@@ -798,6 +798,30 @@ def _build_outline(
     ancestors = {group.container.id: _ancestors(group.container, elements_by_id) for group in groups}
     include_document_level = len(groups) > 1 or any(ancestors.values())
 
+    def heading_fallback_destination(
+        chapter: MetakatChapter,
+        group: LowestDocumentGroup,
+        seen: set[UUID],
+    ) -> _RenderedPage:
+        stack = list(reversed(children.get(chapter.id, [])))
+        visited_desc = set(seen)
+        while stack:
+            desc = stack.pop()
+            if desc.id in visited_desc:
+                continue
+            visited_desc.add(desc.id)
+            desc_start = _start_index(desc)
+            if desc_start is not None:
+                desc_dest = page_maps[group.container.id].get(desc_start)
+                if desc_dest is not None:
+                    return desc_dest
+            stack.extend(reversed(children.get(desc.id, [])))
+        if chapter.pageIndexTocPage is not None:
+            toc_dest = page_maps[group.container.id].get(chapter.pageIndexTocPage)
+            if toc_dest is not None:
+                return toc_dest
+        return _container_destination(group, rendered_by_page_id)
+
     def add_chapter(
         chapter: MetakatChapter,
         level: int,
@@ -814,8 +838,16 @@ def _build_outline(
             else page_maps[group.container.id].get(start_index)
         )
         label = _chapter_label(chapter)
-        included = destination is not None and label is not None
-        if start_index is None:
+        included = False
+        if destination is not None and label is not None:
+            outline.append([level, label, destination.pdf_index + 1])
+            destinations[chapter.id] = destination
+            included = True
+        elif start_index is None and _is_heading(chapter) and label is not None:
+            fallback = heading_fallback_destination(chapter, group, visiting)
+            outline.append([level, label, fallback.pdf_index + 1])
+            included = True
+        elif start_index is None:
             logger.warning(
                 "Chapter %s has no pageIndexStart; skipping bookmark",
                 chapter.id,
@@ -831,9 +863,6 @@ def _build_outline(
             )
         elif label is None:
             logger.warning("Chapter %s has no bookmark label; skipping", chapter.id)
-        else:
-            outline.append([level, label, destination.pdf_index + 1])
-            destinations[chapter.id] = destination
 
         child_level = level + 1 if included else level
         for child in children.get(chapter.id, []):
@@ -964,6 +993,15 @@ def _container_label(group: LowestDocumentGroup) -> str:
     return _element_label(group.container)
 
 
+def _is_heading(chapter: MetakatChapter) -> bool:
+    if chapter.entryKindTocPage is None:
+        return False
+    try:
+        return TocEntryKind(chapter.entryKindTocPage.text) == TocEntryKind.HEADING
+    except ValueError:
+        return False
+
+
 def _chapter_label(chapter: MetakatChapter) -> str | None:
     title = (
         _value_text(chapter.titleTocPage)
@@ -978,7 +1016,11 @@ def _chapter_label(chapter: MetakatChapter) -> str | None:
         _value_text(chapter.pageNumberStartTocPage),
     )
     label = " | ".join(part for part in parts if part is not None)
-    return label or None
+    if not label:
+        return None
+    if _is_heading(chapter):
+        return f"[heading] {label}"
+    return label
 
 
 def _insert_toc_links(

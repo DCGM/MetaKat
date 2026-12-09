@@ -932,3 +932,54 @@ def test_articles_get_outline_toc_links_and_full_metadata_tooltips(tmp_path, pag
         ]
         assert len(dest_notes) == 1
         assert document[0].get_links() and document[1].get_links()
+
+
+def test_toc_heading_entries_are_marked_and_preserve_hierarchy_without_page_start(tmp_path, page_image):
+    from metakat.schemas.base_objects import ClassifiedValue, MetakatArticle, TocEntryKind
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("Číslo 1", .9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    art_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    heading = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        entryKindTocPage=ClassifiedValue(text=TocEntryKind.HEADING, confidence=0.99),
+        titleTocPage=[_v("ČLÁNKY", 0.99)],
+        pageIndexTocPage=1,
+        pageIndexStart=None,
+    )
+    child = MetakatArticle(
+        id=uuid4(),
+        parent_id=heading.id,
+        entryKindTocPage=ClassifiedValue(text=TocEntryKind.ITEM, confidence=0.99),
+        titleTocPage=[_v("Únorové číslo", 0.95)],
+        pageNumberStartTocPage=[_v("2", 0.95)],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+    )
+    empty_heading = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        entryKindTocPage=ClassifiedValue(text=TocEntryKind.HEADING, confidence=0.95),
+        titleTocPage=[_v("RECENZE", 0.95)],
+        pageIndexTocPage=1,
+        pageIndexStart=None,
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, art_page, heading, child, empty_heading],
+        page_to_image_mapping={toc_page.id: "p0.jpg", art_page.id: "p1.jpg"},
+    )
+    output = tmp_path / "headings.pdf"
+
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as document:
+        assert document.get_toc() == [
+            [1, "[heading] ČLÁNKY", 2],
+            [2, "Únorové číslo | 2", 2],
+            [1, "[heading] RECENZE", 1],
+        ]
