@@ -58,7 +58,7 @@ selection and never refresh it automatically.
 
 The 2026-12-04 lock uses PyTorch 2.13.0+cu129 / CUDA 12.9, Transformers 5.0.0,
 NumPy 2.5.5, OpenCV 5.1.0.95 and PyMuPDF 2.2. Transformers is bounded to
-`>=4.57.6,<5.1`: 5.1 removes the ModernBERT attention-mask method used by our
+`>=4.49.0,<5.1`: 4.49.0 adds `Dinov2WithRegistersConfig`, 5.1 removes the ModernBERT attention-mask method used by our
 padding fix, and 5.18 also changes DINO attention checkpoint keys. The worker
 deliberately stays on the official CUDA 12.9 wheel channel; 2.13.0 is its newest
 available PyTorch release for this target. The two `--find-links`
