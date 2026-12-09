@@ -2152,35 +2152,28 @@ range, opening-page metadata, and the TOC reading with their own provenance.
 
 ## Article processing
 
-Both v1.9.0 article configurations extend periodical processing with
+Article configurations extend periodical processing with
 `toc_core_engine_pipeline`, `toc_destination_engine_vlm_article_opening`,
-`toc_alignment_engine_fuzzy`, and `toc_bind_engine_article`. The `article`
-configuration reads the TOC with `toc_extraction_engine_yolo_alto` (or with
-`toc_extraction_engine_vlm_windowed` when `--toc-checkpoint` is passed to
-`package_article_engine`). The `article.luna` configuration selects
-`toc_extraction_engine_vlm_prompts` with the `article` profile and a remote
-Luna endpoint. Both use the same local checkpoint for opening pages.
+`toc_alignment_engine_fuzzy`, and `toc_bind_engine_article`. The local
+`article` configuration reads the TOC with `toc_extraction_engine_vlm_windowed`
+(using the fine-tuned article TOC checkpoint), while the `article.luna`
+configuration selects `toc_extraction_engine_vlm_prompts` with the `article`
+profile and a remote Luna endpoint. Both use the local
+[BUT-FIT/metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen/tree/758846e80fe19cce30c10dfcc4efe515ff03cef9)
+checkpoint for opening pages.
 
-### Build and run in development
-
-Use the unpacked periodical and chapter v1.9.0 engine packages and the merged 16-bit export of checkpoint 600 from [BUT-FIT/metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen/tree/758846e80fe19cce30c10dfcc4efe515ff03cef9). The builder copies the weights once and writes both CLI configurations and both DocAPI definitions into the output directory.
+### Run in development
 
 ```bash
-python -m metakat.tools.package_article_engine \
-  --periodical /path/to/periodical.v1.9.0 \
-  --chapter /path/to/chapter.v1.9.0 \
-  --checkpoint /path/to/metakat-article-title-page-qwen \
-  --output /path/to/article.v1.9.0 --zip
-
 VLLM_EXECUTABLE=/path/to/vllm python -m metakat.process_batch \
   --batch-dir /path/to/issue \
-  --engine-config /path/to/article.v1.9.0/engine_config.json \
-  --engine-name article --engine-version v1.9.0 \
+  --engine-config /path/to/article/engine_config.json \
+  --engine-name article --engine-version v1.10.0 \
   --output-metakat-json /path/to/result.json \
   --output-mods-dir /path/to/mods
 ```
 
-For DocAPI, use the same ZIP with either generated engine definition. The definition selects the TOC reader. Both variants require a worker with vLLM installed. When running locally on input without ALTO, pass the shared OCR engine with `--ocr-engine-config`.
+Both variants require a worker with vLLM installed. When running locally on input without ALTO, pass the shared OCR engine with `--ocr-engine-config`.
 
 For Luna, use `engine_config.luna.json`, engine name `article.luna`, and the worker's `OPENROUTER_API_KEY`. It submits one attempt per TOC. A refusal, token limit, or deterministic request error blocks further paid requests for that model and run. Two other failures also block the run. The state survives retry and is shared by workers using the same guard directory. DocAPI workers can point `METAKAT_OPENROUTER_GUARDS_DIR` at shared storage. By default they use `.openrouter-guards` below the jobs directory. Local CLI runs keep the state in the batch directory. A blocked run requires a diagnosis before its guard is reset.
 
