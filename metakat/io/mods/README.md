@@ -175,3 +175,47 @@ admits no `version` of its own, and `type="metakatProvenance"` is a label, not
 a version. `PROVENANCE_NS` is set in `mapping.py`, the `version` written with
 the wrapper in `writer.py`; a change to the format updates them, the tests and
 this README together.
+
+## Reading MODS
+
+`read_mods_records(records)` in `reader.py` is the reverse of the export: it
+reads catalogue records into `MetakatTitle`, `MetakatVolume`, `MetakatIssue`
+and `MetakatSupplement` elements. It reads the fields where the export writes
+them, through the same tables in `mapping.py`. Every value read has
+`annotated: true` and confidence 1. Each MODS container becomes a group, as
+the export writes each group as one container.
+
+A record comes in as a `ModsRecord` (`record.py`): the element's `id`, type,
+`hierarchy` and `parent_id`, and the MODS XML. The `id` must come out of
+MetaKat unchanged, because the consumer maps the result back to its own
+records by it. An input turns its own format into these records:
+
+| Input | Module | Reads |
+|---|---|---|
+| ProArc package (`packageInfo.json`) | `inputs/proarc.py` | `type` and the `objects` in order; parents from the order (each object under the nearest one before it, one level up) |
+
+What reading adds to the export's mapping:
+
+- **Both publisher forms.** The MODS 3.8 `<originInfo><agent><namePart>` and
+  the older `<originInfo><publisher>` are both read. An `<originInfo>` without
+  `eventType` is a publication. An agent in it whose `roleTerm` is
+  `manufacturer` or `distributor` goes to that event.
+- **Names.** A personal name is read as "Family, Given", as Czech catalogues
+  write it. Its `date` part goes to `nameDate`. The marcrelator code decides
+  the field, with `red` as an editor. An unknown code is `other`. A name with
+  no role is the `author` when it is `usage="primary"`, otherwise `other`.
+- **Titles.** `nonSort` is prepended to the title. Only the item's own titles
+  are read: the untyped and `translated` ones, not `uniform`, `abbreviated`
+  or `alternative`.
+- **Dates.** A MARC-encoded `dateIssued` repeats the transcribed one, so it
+  is read only when there is no other date. A start and an end then become
+  one range.
+- **Clean-up.** Trailing ISBD punctuation (`:`, `;`, `/`, `=`, `,`) is
+  removed. Placeholders such as `[s.n.]` or `neuvedeno` are skipped: kept,
+  they would outrank what MetaKat reads.
+- **Not read.** Classification, subjects, locations, other identifiers and
+  most notes are left out. The archive keeps them, and nothing in the
+  pipeline uses them.
+
+A record whose MODS cannot be parsed is still read as an element with its
+identity and no fields.
