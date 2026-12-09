@@ -110,23 +110,16 @@ def test_process_batch_runs_page_number_before_and_after_page_type():
     assert order == ["page_number", "page_type", "page_number final", "biblio", "toc"]
 
 
-def test_a_given_proarc_json_is_dropped_with_a_warning(caplog):
-    # The ProArc integration is not supported yet: the batch is processed as
-    # if no ProArc JSON had been given.
+def test_a_given_proarc_json_reaches_init_io():
     initial = MetakatIO(batch_id=uuid4())
+    package = {"type": "monograph", "objects": []}
     with (
         mock.patch.object(process_batch_module, "init_io", return_value=initial) as init_io,
         mock.patch.object(process_batch_module, "_preflight_engine_requirements"),
-        caplog.at_level("WARNING", logger=process_batch_module.__name__),
     ):
-        process_batch_module.process_batch(
-            batch_dir="batch",
-            engine_config={},
-            proarc_data={"type": "monograph", "objects": []},
-        )
+        process_batch_module.process_batch(batch_dir="batch", engine_config={}, proarc_data=package)
 
-    assert "proarc_data" not in init_io.call_args.kwargs
-    assert "ProArc integration is not supported yet" in caplog.text
+    assert init_io.call_args.kwargs["proarc_data"] is package
 
 
 def _stage(category):

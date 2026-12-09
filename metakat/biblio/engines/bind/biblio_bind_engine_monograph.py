@@ -23,6 +23,7 @@ from typing import Any, List, Optional, Tuple
 from uuid import uuid4
 
 from metakat.biblio.engines.bind.bilbio_bind_engine import BiblioBindEngine
+from metakat.biblio.engines.bind.catalogue import Catalogue, adopt, fit_documents, take_catalogue, volume_affinity
 from metakat.biblio.engines.bind.biblio_binding import (
     Scan,
     TitleSpan,
@@ -221,8 +222,8 @@ class BiblioBindEngineMonograph(BiblioBindEngine):
 
     def process(self, batch_dir: str, metakat_io: MetakatIO) -> MetakatIO:
         scan = read_scan(self.core_engine, batch_dir, metakat_io)
-        elements = self.bind(scan)
-        return write_scan(scan, elements)
+        catalogue = take_catalogue(scan.metakat_io)
+        return write_scan(scan, self.bind(scan, catalogue))
 
     @staticmethod
     def is_multipart(scan: Scan) -> bool:
@@ -247,7 +248,7 @@ class BiblioBindEngineMonograph(BiblioBindEngine):
         parts = sum(any(volume_of_a_set(span) for span in document) for document in named)
         return parts / len(named) >= PART_MINIMUM_SHARE
 
-    def bind(self, scan: Scan) -> List[MetakatElement]:
+    def bind(self, scan: Scan, catalogue: Optional[Catalogue] = None) -> List[MetakatElement]:
         """One volume or supplement per document, named by its authoritative span; the parts of a multipart scan
         under one title.
 
@@ -263,8 +264,24 @@ class BiblioBindEngineMonograph(BiblioBindEngine):
         so its supplements are volumes. Returns the title, when there is one,
         then the volumes and supplements in document order. The title takes the
         ISBNs of the whole work; a monograph that is not multipart has no unit
-        they describe, so they are dropped."""
-        multipart = self.is_multipart(scan)
+        they describe, so they are dropped.
+
+        Supplied volumes (catalogue) are the scan's volumes, in their order:
+        the documents are cut to exactly as many (fit_documents), each keeps
+        its supplied element with what was read on it added (adopt), and a
+        supplied title makes the scan one multipart work under it. Supplied
+        periodical structure is no monograph's: it is returned as supplied."""
+        catalogue = catalogue or Catalogue()
+        records, title_record, passed = catalogue.volumes, catalogue.title, list(catalogue.supplements)
+        if catalogue.issues or any(element.hierarchy == HierarchyType.PERIODICAL.value
+                                   for element in (*records, *([title_record] if title_record else []))):
+            logger.warning("The batch comes with a periodical's structure, which the monograph binder does not "
+                           "place; returning it as supplied and binding the scan as read")
+            records, title_record, passed = [], None, list(catalogue.elements)
+        if records or title_record is not None:
+            multipart = title_record is not None
+        else:
+            multipart = self.is_multipart(scan)
         hierarchy = HierarchyType.MULTIPART if multipart else HierarchyType.MONOGRAPH
         documents = scan.documents
         if multipart:
@@ -279,22 +296,41 @@ class BiblioBindEngineMonograph(BiblioBindEngine):
                                         lambda first, second: not different_supplements(first, second),
                                         "supplement", opening_start, different_unit=different_supplements)
         winners = authoritative_spans(documents, scan.spans)
-        supplied = [winner is not None and winner.supplement for winner in winners]
-        if all(supplied):
-            supplied = [False] * len(winners)
-        logger.info(f"Binding {supplied.count(False)} {hierarchy.value} volume(s) and {sum(supplied)} supplement(s)")
+        supplements = [winner is not None and winner.supplement for winner in winners]
+        if all(supplements):
+            supplements = [False] * len(winners)
+        record_of = [None] * len(documents)
+        if records:
+            fit = fit_documents(documents, scan.spans, supplements, records, volume_affinity,
+                                lambda document, span: opening_start(document, span, []))
+            documents, record_of = fit.documents, fit.units
+            winners = authoritative_spans(documents, scan.spans)
+            supplements = [record is None for record in record_of]
+        logger.info(f"Binding {supplements.count(False)} {hierarchy.value} volume document(s) and "
+                    f"{sum(supplements)} supplement(s)")
         units: List[MetakatElement] = []
-        for document, winner, supplement in zip(documents, winners, supplied):
+        read_volumes: List[MetakatVolume] = []
+        for document, winner, supplement, record in zip(documents, winners, supplements, record_of):
             if supplement:
                 # Everything read on its title page but the parts, with its own number and name.
                 unit = winner.supplement_unit
+            elif record is not None:
+                unit = records[record]
+                if winner is not None:
+                    read_volumes.append(winner.volume)
+                    adopt(unit, winner.volume)
+                    if unit.id not in scan.anchors and winner.volume.id in scan.anchors:
+                        scan.anchors[unit.id] = scan.anchors[winner.volume.id]
+                if unit.hierarchy is None:
+                    unit.hierarchy = hierarchy
             else:
                 unit = winner.volume if winner is not None else MetakatVolume(id=uuid4())
                 unit.hierarchy = hierarchy
+                read_volumes.append(unit)
             for page in document:
                 page.parent_id = unit.id
             units.append(unit)
-        volumes = [unit for unit in units if isinstance(unit, MetakatVolume)]
+        volumes = list({id(unit): unit for unit in units if isinstance(unit, MetakatVolume)}.values())
         observed = scan.metakat_io.detection_to_bbox or {}
         for index, unit in enumerate(units):
             if not isinstance(unit, MetakatSupplement):
@@ -319,13 +355,17 @@ class BiblioBindEngineMonograph(BiblioBindEngine):
                             host.id, resumed.id, unit.id)
                 for page in after[after.index(resumed):]:
                     page.parent_id = host.id
-        title = title_from(volumes, HierarchyType.MULTIPART) if multipart else None
+        title = title_from(read_volumes, HierarchyType.MULTIPART) if multipart else None
+        if title_record is not None:
+            title = adopt(title_record, title)
         # Every title page may print the set's ISBN, not only the one naming its volume.
         read = [span.volume for span in scan.spans if span.volume is not None and not span.supplement]
         move_set_isbns([*volumes, *(volume for volume in read if all(volume is not v for v in volumes))],
                        title, scan.set_isbn_ids)
+        # A supplied volume no page could be given is still returned.
+        units = list({id(unit): unit for unit in [*units, *records]}.values())
         if title is None:
-            return units
+            return [*units, *passed]
         for volume in volumes:
             volume.parent_id = title.id
-        return [title, *units]
+        return [title, *units, *passed]

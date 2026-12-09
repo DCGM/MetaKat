@@ -21,11 +21,19 @@ import dataclasses
 import logging
 import math
 import re
-from typing import Callable, Container, Dict, Hashable, List, Optional
+from typing import Callable, Container, Dict, Hashable, List, Optional, Tuple
 
 from uuid import uuid4
 
 from metakat.biblio.engines.bind.bilbio_bind_engine import BiblioBindEngine
+from metakat.biblio.engines.bind.catalogue import (
+    Catalogue,
+    adopt,
+    fit_documents,
+    fit_runs,
+    issue_affinity,
+    take_catalogue,
+)
 from metakat.biblio.engines.bind.biblio_binding import (
     Scan,
     TitleSpan,
@@ -105,44 +113,142 @@ def unit_of(winner: Optional[TitleSpan]):
 class BiblioBindEnginePeriodical(BiblioBindEngine):
     def process(self, batch_dir: str, metakat_io: MetakatIO) -> MetakatIO:
         scan = read_scan(self.core_engine, batch_dir, metakat_io, periodical=True)
-        return write_scan(scan, self.bind(scan))
+        catalogue = take_catalogue(scan.metakat_io)
+        return write_scan(scan, self.bind(scan, catalogue))
 
-    def bind(self, scan: Scan) -> List[MetakatElement]:
+    def bind(self, scan: Scan, catalogue: Optional[Catalogue] = None) -> List[MetakatElement]:
         """One issue or supplement per document, named by its authoritative span; the volumes; the title.
 
         A document holding two issues is first split (split_documents). Every
         page of a document goes to its issue; a document no span names gets an
         unnamed issue. Returns the title, the volumes, then the issues in
-        document order."""
+        document order.
+
+        Supplied structure (catalogue) is kept, each element with what was
+        read on it added (adopt). Supplied issues are the scan's issues, in
+        their order: the documents are cut to exactly as many
+        (fit_documents), and the issues stay under their supplied volumes.
+        Supplied volumes without their issues are the scan's volumes: the
+        issues found are cut into exactly as many runs (fit_runs). A supplied
+        title is the periodical's. Supplied monograph structure is no
+        periodical's: it is returned as supplied."""
+        catalogue = catalogue or Catalogue()
+        title_record, volume_records, issue_records = catalogue.title, catalogue.volumes, catalogue.issues
+        passed = list(catalogue.supplements)
+        if any(element.hierarchy not in (None, HierarchyType.PERIODICAL.value)
+               for element in (*volume_records, *([title_record] if title_record else []))):
+            logger.warning("The batch comes with a monograph's structure, which the periodical binder does not "
+                           "place; returning it as supplied and binding the scan as read")
+            title_record, volume_records, issue_records, passed = None, [], [], list(catalogue.elements)
         documents = split_documents(scan.documents, scan.spans, reads_issue, same_unit, "issue",
                                     different_unit=different_unit)
-        logger.info(f"Binding {len(documents)} issue(s)")
         winners = authoritative_spans(documents, scan.spans)
+        record_of: List[Optional[int]] = [None] * len(documents)
+        if issue_records:
+            supplements = [winner is not None and winner.supplement for winner in winners]
+            fit = fit_documents(documents, scan.spans, supplements, issue_records, issue_affinity)
+            documents, record_of = fit.documents, fit.units
+            winners = authoritative_spans(documents, scan.spans)
+        logger.info(f"Binding {len(documents)} issue document(s)")
         issues: List[MetakatElement] = []
-        for document, winner in zip(documents, winners):
-            issue = unit_of(winner)
+        for document, winner, record in zip(documents, winners, record_of):
+            if record is None:
+                issue = unit_of(winner)
+            else:
+                issue = issue_records[record]
+                if winner is not None and winner.issue is not None and not winner.supplement:
+                    winner.issue.frequency = None
+                    adopt(issue, winner.issue)
+                    if issue.id not in scan.anchors and winner.issue.id in scan.anchors:
+                        scan.anchors[issue.id] = scan.anchors[winner.issue.id]
             for page in document:
                 page.parent_id = issue.id
             issues.append(issue)
-        runs = volume_runs([volume_reading(winner) for winner in winners])
+        readings = [volume_reading(winner) for winner in winners]
+        runs = self._volumes(issues, record_of, readings, volume_records, issue_records)
         volumes = []
-        for run in runs:
-            volume = run.volume()
-            for position, index in enumerate(run.issues):
-                issues[index].parent_id = volume.id
+        for volume, members in runs:
+            for position, index in enumerate(members):
+                if record_of[index] is None or issues[index].parent_id not in {v.id for v in volume_records}:
+                    issues[index].parent_id = volume.id
                 if isinstance(issues[index], MetakatSupplement):
                     # DMF: a supplement of an issue stands under it, one of the volume replaces an issue.
-                    owner = next((other for other in reversed(run.issues[:position])
+                    owner = next((other for other in reversed(members[:position])
                                   if not isinstance(issues[other], MetakatSupplement)
                                   and winners[other] is not None and belongs_to(winners[index], winners[other])), None)
                     if owner is not None:
                         issues[index].parent_id = issues[owner].id
             volumes.append(volume)
-        logger.info(f"Bound {len(issues)} issue(s) in {len(volumes)} volume(s)")
+        logger.info(f"Bound {len(issues)} issue document(s) in {len(volumes)} volume(s)")
         title = periodical_title(scan.spans, scan.detection_to_bbox)
+        if title_record is not None:
+            title = adopt(title_record, title)
+        # A supplied unit no page could be given is still returned.
+        volumes = list({id(volume): volume for volume in [*volumes, *volume_records]}.values())
+        issues = list({id(issue): issue for issue in [*issues, *issue_records]}.values())
         for volume in volumes:
             volume.parent_id = title.id
-        return [title, *volumes, *issues]
+        return [title, *volumes, *issues, *passed]
+
+    @staticmethod
+    def _volumes(issues: List[MetakatElement], record_of: List[Optional[int]],
+                 readings: List[Optional[VolumeReading]], volume_records: List[MetakatVolume],
+                 issue_records: List[MetakatIssue]) -> List[Tuple[MetakatVolume, List[int]]]:
+        """The volumes and, per volume, the documents in it.
+
+        Supplied issues under supplied volumes keep them: a volume holds its
+        issues' documents and the supplements between them. Supplied volumes
+        without their issues take the runs the issues are cut into, exactly
+        as many (fit_runs); without supplied volumes, the runs are as read
+        (volume_runs). A supplied volume takes what its run read (adopt)."""
+        volume_ids = {volume.id: volume for volume in volume_records}
+        if issue_records and volume_records and all(issue.parent_id in volume_ids for issue in issue_records):
+            members: Dict[int, List[int]] = {id(volume): [] for volume in volume_records}
+            current = None
+            for index, record in enumerate(record_of):
+                if record is not None:
+                    current = volume_ids[issue_records[record].parent_id]
+                elif current is None:
+                    current = volume_ids[issue_records[0].parent_id]
+                members[id(current)].append(index)
+            result = []
+            for volume in volume_records:
+                run = VolumeRun()
+                for index in members[id(volume)]:
+                    run.add(index, readings[index])
+                result.append((adopt(volume, run.volume()) if run.readings else volume, members[id(volume)]))
+            return result
+        read_runs = volume_runs(readings)
+        if not volume_records:
+            return [(run.volume(), run.issues) for run in read_runs]
+        read_starts = {run.issues[0] for run in read_runs}
+        cut = fit_runs(len(issues), len(volume_records), [1. if index in read_starts else 0.
+                                                          for index in range(len(issues))],
+                       lambda index, volume: _volume_affinity(readings[index], volume_records[volume]))
+        if cut is None:
+            logger.warning("The %d issue document(s) cannot be cut into the %d supplied volume(s); giving one to "
+                           "each in order", len(issues), len(volume_records))
+            cut = [(index, index + 1) for index in range(len(issues))]
+        result = []
+        for volume, (start, end) in zip(volume_records, cut):
+            run = VolumeRun()
+            for index in range(start, end):
+                run.add(index, readings[index])
+            result.append((adopt(volume, run.volume()) if run.readings else volume, run.issues))
+        return result
+
+
+def _volume_affinity(reading: Optional[VolumeReading], volume: MetakatVolume) -> float:
+    """How well one issue's volume reading agrees with a supplied volume: the share of the number and year both
+    have that agree; 0 when they have none in common."""
+    if reading is None:
+        return 0.
+    compared = []
+    for read, supplied, key in ((reading.number, volume.partNumber, volume_number),
+                                (reading.year, volume.dateIssued, volume_years)):
+        if read is not None and supplied:
+            compared.append(any(_same(key(read.text), key(value.text)) for value in supplied))
+    return sum(compared) / len(compared) if compared else 0.
 
 
 # --- the periodical's title ---------------------------------------------------

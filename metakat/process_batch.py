@@ -124,7 +124,8 @@ def parse_args():
 
     parser.add_argument('--metakat-json', type=str)
     parser.add_argument('--proarc-json', type=str,
-                        help='ProArc JSON; not supported yet, so ignored with a warning')
+                        help='ProArc package (packageInfo.json): its titles, volumes and issues are kept '
+                             'with their ids, and the scan is cut to them')
     parser.add_argument('--allowed-image-extensions', type=str, nargs='*', default=['.jpg', '.jpeg', '.png', '.tif', '.tiff'])
 
     parser.add_argument('--output-metakat-json', type=str, help='Path to output Metakat JSON file')
@@ -240,8 +241,8 @@ def process_batch(
         device: Optional runtime device override (auto, cpu, cuda, or cuda:<index>);
             defaults to METAKAT_DEVICE or auto
         metakat_data: Decoded input MetaKat JSON object
-        proarc_data: Decoded input ProARC JSON object; not supported yet, so
-            dropped with a warning
+        proarc_data: Decoded input ProArc JSON object; its titles, volumes and
+            issues are read into MetakatIO before any engine runs
         ordered_image_filenames: List of ordered image filenames in batch_dir (defaults to natsorted image files)
         allowed_image_extensions: Set of allowed image file extensions
         output_metakat_json: Path to output Metakat JSON file
@@ -272,17 +273,10 @@ def process_batch(
 
     _preflight_engine_requirements(pipeline_config)
 
-    if proarc_data is not None:
-        # The ProArc integration is not supported yet and will be implemented
-        # separately: a given ProArc JSON is dropped, and the batch is
-        # processed as if none had been given.
-        logger.warning("ProArc JSON given, but the ProArc integration is not supported yet: "
-                       "ignoring it and processing the batch without it")
-        proarc_data = None
-
     metakat_io = init_io(
         batch_dir=batch_dir,
         metakat_data=metakat_data,
+        proarc_data=proarc_data,
         ordered_image_filenames=ordered_image_filenames,
         allowed_image_extensions=allowed_image_extensions
     )

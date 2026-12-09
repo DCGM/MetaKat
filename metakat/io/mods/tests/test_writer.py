@@ -695,3 +695,36 @@ def test_evidence_names_the_alto_elements_the_value_was_read_from(batch, tmp_pat
     subtitle = volume.xpath("//mkp:event[mkp:observedValue='z pověstí národních']/mkp:evidence",
                             namespaces=NS)[0]
     assert len(subtitle) == 0 and subtitle.get("xywh")
+
+
+def test_an_annotated_value_is_the_records_and_what_was_read_for_its_field_backs_it():
+    from metakat.io.mods.writer import build_mods
+    from metakat.schemas.base_objects import ClassifiedValue
+
+    def value(text, annotated=None, cls=Value):
+        return cls(text=text, confidence=1.0 if annotated else .8, id=uuid4(), annotated=annotated)
+
+    author, read_author, read_date = value("Beneš, Edvard", True, AgentValue), value("Edvard Beneš", cls=AgentValue), \
+        value("1884")
+    volume = MetakatVolume(
+        id=uuid4(), hierarchy=HierarchyType.MONOGRAPH,
+        title=[value("Problém alkoholové výroby", True, TitleValue), value("Problem alkoholove vyroby", cls=TitleValue)],
+        author=[author, read_author], nameDate=[read_date],
+        edition=[value("2. vyd.")],
+        language=[ClassifiedValue[str](text="cze", confidence=1., annotated=True),
+                  ClassifiedValue[str](text="cze", confidence=.9)],
+        groups=[MetakatGroup(type=GroupType.AGENT.value, members=[read_author.id, read_date.id])])
+
+    root = build_mods(volume, MetakatIO(batch_id=uuid4(), elements=[volume]))
+
+    def texts(path):
+        return [element.text for element in root.iterfind(path, NS)]
+
+    assert texts("mods:titleInfo/mods:title") == ["Problém alkoholové výroby"]
+    assert texts("mods:name/mods:namePart") == ["Beneš, Edvard"]
+    assert texts("mods:language/mods:languageTerm") == ["cze"]
+    # A field with nothing supplied is written as read.
+    assert texts("mods:originInfo/mods:edition") == ["2. vyd."]
+    # The readings stay in provenance, behind the value they back.
+    observed = texts(".//mkp:event/mkp:observedValue")
+    assert {"Problem alkoholove vyroby", "Edvard Beneš", "1884"} <= set(observed)

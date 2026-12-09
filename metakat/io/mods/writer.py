@@ -44,6 +44,7 @@ from metakat.schemas.base_objects import (
     MetakatIO,
     MetakatPage,
     Value,
+    is_annotated,
 )
 from metakat.io.metakat_json import read_metakat_io
 from metakat.io.mods.mapping import (
@@ -233,6 +234,36 @@ def _title_infos(record: _Record) -> None:
         for value, field_name in members:
             record.leaf(container, TITLE_LEAF[field_name], value.text)
             record.value(target, container, TITLE_LEAF[field_name], value, field_name)
+
+
+def _prefer_annotated(record: _Record) -> None:
+    # A value supplied as authoritative (annotated, as a catalogue's) is the
+    # record's: where a field has one, what was read for that field backs it
+    # in provenance only. A name's details go with the name.
+    element = record.element
+    backing: dict = {}
+    for field_name in type(element).model_fields:
+        values = getattr(element, field_name, None)
+        if not isinstance(values, list) or not all(isinstance(value, Value) for value in values):
+            continue
+        annotated = [value for value in values if is_annotated(value)]
+        if not annotated:
+            continue
+        for value in values:
+            if not is_annotated(value):
+                record.supplementary.setdefault(annotated[0].id, []).append((value, field_name))
+                backing[value.id] = annotated[0].id
+    for group in element.groups or []:
+        if group.type != GroupType.AGENT.value:
+            continue
+        backed = next((backing[member] for member in group.members if member in backing), None)
+        if backed is None:
+            continue
+        for field_name in NAME_DETAIL_FIELDS:
+            for value in _values(element, field_name):
+                if value.id in group.members and value.id not in backing and not is_annotated(value):
+                    record.supplementary.setdefault(backed, []).append((value, field_name))
+                    backing[value.id] = backed
 
 
 def _mark_toc_readings(record: _Record) -> None:
@@ -490,7 +521,10 @@ def _languages(record: _Record) -> None:
     # The languages of the text, then those it was translated from (DMF:
     # objectPart "translation", MARC 041 $h).
     for field_name, attributes in (("language", {}), ("originalLanguage", {"objectPart": "translation"})):
-        for value in getattr(record.element, field_name, None) or []:
+        values = getattr(record.element, field_name, None) or []
+        # The supplied languages are the record's, as any annotated value is (_prefer_annotated).
+        values = [value for value in values if is_annotated(value)] or values
+        for value in values:
             code, confidence = value.text, value.confidence
             language, target = record.container(record.root, "language", **attributes)
             record.leaf(language, "languageTerm", code, type="code", authority="iso639-2b")
@@ -501,7 +535,8 @@ def _physical_description(record: _Record) -> None:
     # One <physicalDescription>: the form, and each printed statement of the
     # illustrations as a note of the type MARC 300 details map to.
     form = getattr(record.element, "form", None)
-    notes = _values(record.element, "illustrativeContent")
+    demoted = _demoted_ids(record)
+    notes = [value for value in _values(record.element, "illustrativeContent") if value.id not in demoted]
     if form is None and not notes:
         return
     description, target = record.container(record.root, "physicalDescription")
@@ -553,6 +588,7 @@ _SECTION_WRITERS = {
 
 
 def _unit_record(record: _Record, created: datetime) -> None:
+    _prefer_annotated(record)
     _mark_toc_readings(record)
     for section in section_order(type(record.element)):
         if section == "recordInfo":

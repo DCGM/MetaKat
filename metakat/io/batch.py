@@ -4,7 +4,9 @@ to its image, ALTO or PAGE XML file.
 
 A MetaKat JSON supplied with the job is the starting point: its pages are
 matched to the images through page_to_image_mapping, and the images it does
-not cover get new pages.
+not cover get new pages. A ProArc package supplied with the job adds its
+titles, volumes and issues, read from their MODS (metakat/io/mods), which the
+biblio binders then keep with their ids.
 """
 import logging
 import os
@@ -17,6 +19,8 @@ from natsort import natsorted
 from PIL import Image
 
 from metakat.io.metakat_json import load_metakat_io
+from metakat.io.mods.inputs.proarc import read_proarc_package
+from metakat.io.mods.reader import read_mods_records
 from metakat.schemas.base_objects import (
     MetakatIO,
     MetakatPage,
@@ -28,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 def init_io(batch_dir: str,
             metakat_data: Optional[Mapping[str, Any]] = None,
+            proarc_data: Optional[Any] = None,
             batch_id: UUID = uuid4(),
             ordered_image_filenames: Optional[List] = None,
             allowed_image_extensions: Optional[Set] = None) -> MetakatIO:
@@ -37,6 +42,8 @@ def init_io(batch_dir: str,
         metakat_io = load_metakat_io(metakat_data)
     else:
         metakat_io = MetakatIO(batch_id=batch_id)
+    if proarc_data is not None:
+        _add_catalogue(metakat_io, proarc_data)
 
     if metakat_io.page_to_image_mapping is None:
         metakat_io.page_to_image_mapping = {}
@@ -114,6 +121,27 @@ def init_io(batch_dir: str,
 
     return metakat_io
 
+
+
+def _add_catalogue(metakat_io: MetakatIO, proarc_data: Any) -> None:
+    """Put the titles, volumes and issues of a ProArc package before the elements of `metakat_io`.
+
+    Best effort: a package that cannot be read adds nothing, and the batch runs
+    as if none had been supplied. An element the MetaKat JSON already has, by
+    id, is the MetaKat JSON's: the package's is left out."""
+    records = read_proarc_package(proarc_data)
+    if records is None:
+        return
+    present = {element.id for element in metakat_io.elements}
+    elements = []
+    for element in read_mods_records(records):
+        if element.id in present:
+            logger.warning("The MetaKat JSON already has %s %s; leaving out the ProArc package's",
+                           element.type, element.id)
+            continue
+        elements.append(element)
+    logger.info("ProArc package read: %s", ", ".join(f"{element.type} {element.id}" for element in elements))
+    metakat_io.elements = [*elements, *metakat_io.elements]
 
 def load_image_dimensions(
     image_path: str,
