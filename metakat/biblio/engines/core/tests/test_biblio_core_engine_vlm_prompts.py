@@ -344,7 +344,7 @@ def test_the_confidence_is_configurable(page):
 
 @pytest.mark.parametrize("overrides, message", [
     ({"confidence": 1.5}, "confidence"),
-    ({"prompt": "x"}, "unknown keys: prompt"),
+    ({"prompt": "x"}, "unsupported settings: prompt"),
     ({"vlm": {"api_url": "u", "model": "m"}}, "api_key"),
 ])
 def test_invalid_configuration_is_rejected(overrides, message):

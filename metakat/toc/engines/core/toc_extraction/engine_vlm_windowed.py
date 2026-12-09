@@ -21,7 +21,7 @@ from typing import Any
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize
-from metakat.engine_config import require_config_mapping
+from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.toc.engines.core.models import TocBase, TocPageInput
 from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import (
     DEFAULT_CONFIDENCE,
@@ -105,9 +105,7 @@ class TocExtractionEngineVLMWindowed:
 
     def __init__(self, config: Mapping[str, Any], *, client: Any = None):
         self.config = require_config_mapping(config, "TOC extraction config")
-        unknown = sorted(set(self.config) - _CONFIG_KEYS)
-        if unknown:
-            raise ValueError(f"TOC extraction config has unknown keys: {', '.join(unknown)}")
+        require_known_keys(self.config, _CONFIG_KEYS, "TOC extraction config")
 
         self.name = self.config.get("name") or "toc_extraction_engine_vlm_windowed"
 

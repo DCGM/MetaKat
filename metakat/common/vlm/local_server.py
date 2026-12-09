@@ -36,6 +36,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from metakat.engine_config import require_known_keys
+
 logger = logging.getLogger(__name__)
 
 # Set by the server itself from the machine's settings and the free port.
@@ -58,9 +60,7 @@ class LocalModelConfig:
     def from_config(cls, config: Mapping[str, Any], location: str = "Local VLM config") -> "LocalModelConfig":
         if not isinstance(config, Mapping):
             raise ValueError(f"{location} must be an object")
-        unknown = sorted(set(config) - _LOCAL_KEYS)
-        if unknown:
-            raise ValueError(f"{location} has unknown keys: {', '.join(unknown)}")
+        require_known_keys(config, _LOCAL_KEYS, location)
         model_dir = config.get("model_dir")
         if not isinstance(model_dir, str) or not model_dir:
             raise ValueError(f"{location} needs model_dir")

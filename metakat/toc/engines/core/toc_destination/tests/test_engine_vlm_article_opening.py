@@ -117,7 +117,7 @@ def test_config_validation_and_vlm_overrides():
 
     with pytest.raises(ValueError, match="requires vlm.vllm_server"):
         TocDestinationEngineVLMArticleOpening({"name": "toc_destination_engine_vlm_article_opening"})
-    with pytest.raises(ValueError, match="unknown keys"):
+    with pytest.raises(ValueError, match="unsupported settings"):
         TocDestinationEngineVLMArticleOpening(_config(extra_key=1))
     with pytest.raises(ValueError, match="must not set api_url"):
         TocDestinationEngineVLMArticleOpening(_config(vlm={"api_url": "http://example.org"}))

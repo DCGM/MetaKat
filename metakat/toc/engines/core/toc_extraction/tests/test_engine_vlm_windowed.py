@@ -311,7 +311,7 @@ def test_empty_toc_pages_returns_empty_without_starting_vllm():
 def test_config_validation_and_pipeline_preflight():
     with pytest.raises(ValueError, match="requires vlm.vllm_server"):
         TocExtractionEngineVLMWindowed({"name": "toc_extraction_engine_vlm_windowed"})
-    with pytest.raises(ValueError, match="unknown keys"):
+    with pytest.raises(ValueError, match="unsupported settings"):
         TocExtractionEngineVLMWindowed(_config(prompt_profile="book"))
     with pytest.raises(ValueError, match="must not set api_url"):
         TocExtractionEngineVLMWindowed(_config(vlm={"api_url": "http://example.org"}))

@@ -24,7 +24,7 @@ from metakat.common.vlm.image_preprocessing import (
 )
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMImageSize
-from metakat.engine_config import require_config_mapping
+from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.schemas.base_objects import ArticleGenre, ClassifiedValue, NameType
 
 logger = logging.getLogger(__name__)
@@ -92,9 +92,7 @@ class TocDestinationEngineVLMArticleOpening:
 
     def __init__(self, config, *, client=None):
         self.config = require_config_mapping(config, "Article destination config")
-        unknown = sorted(set(self.config) - _CONFIG_KEYS)
-        if unknown:
-            raise ValueError(f"Article destination config has unknown keys: {', '.join(unknown)}")
+        require_known_keys(self.config, _CONFIG_KEYS, "Article destination config")
 
         self.name = self.config.get("name") or "toc_destination_engine_vlm_article_opening"
 

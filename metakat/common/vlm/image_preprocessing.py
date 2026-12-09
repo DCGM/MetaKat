@@ -46,6 +46,8 @@ from statistics import median
 from typing import Any, Optional
 from xml.etree import ElementTree
 
+from metakat.engine_config import require_known_keys
+
 # A broadsheet page at about 190 dpi. On the evaluation and consistency
 # batches no page needs more for its smallest text to reach 20 px, newspapers
 # included (at most 11.6M); endpoints reject far larger images anyway (OpenAI:
@@ -90,9 +92,7 @@ class ImagePreprocessing:
     def from_config(cls, config: Mapping[str, Any], location: str = "VLM image_preprocessing") -> "ImagePreprocessing":
         if not isinstance(config, Mapping):
             raise ValueError(f"{location} must be an object")
-        unknown = sorted(set(config) - {f.name for f in fields(cls)})
-        if unknown:
-            raise ValueError(f"{location} has unknown keys: {', '.join(unknown)}")
+        require_known_keys(config, {f.name for f in fields(cls)}, location)
         return cls(**dict(config))
 
     def scale(self, width: int, height: int, text_height: Optional[float] = None) -> float:

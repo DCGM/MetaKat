@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 from uuid import UUID
 
+from metakat.engine_config import require_known_keys
 from metakat.schemas.base_objects import (
     MetakatCost,
     MetakatEngine,
@@ -67,9 +68,7 @@ class VLMPricing:
     def from_config(cls, config: Mapping[str, Any], location: str = "VLM pricing") -> "VLMPricing":
         if not isinstance(config, Mapping):
             raise ValueError(f"{location} must be an object")
-        unknown = sorted(set(config) - {f.name for f in fields(cls)})
-        if unknown:
-            raise ValueError(f"{location} has unknown keys: {', '.join(unknown)}")
+        require_known_keys(config, {f.name for f in fields(cls)}, location)
         return cls(**dict(config))
 
     def cost(self, tokens: MetakatTokenUsage) -> Optional[MetakatCost]:

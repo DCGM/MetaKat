@@ -76,7 +76,7 @@ def test_machine_settings_come_from_the_environment():
     ({"model_dir": "m", "vllm_args": ["--port", "1"]}, "must not set --port"),
     ({"model_dir": "m", "vllm_args": ["--gpu-memory-utilization=0.9"]}, "must not set --gpu-memory-utilization"),
     ({"model_dir": "m", "vllm_args": "--max-model-len 8192"}, "list of strings"),
-    ({"model_dir": "m", "command": ["rm"]}, "unknown keys: command"),
+    ({"model_dir": "m", "command": ["rm"]}, "unsupported settings: command"),
 ])
 def test_invalid_local_model_configuration_is_rejected(config, message):
     with pytest.raises(ValueError, match=message):

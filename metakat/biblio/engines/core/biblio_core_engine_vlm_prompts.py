@@ -90,6 +90,7 @@ from metakat.common.vlm import (
 from metakat.common.vlm.local_server import LocalModelConfig, serve
 from metakat.common.vlm.word_regions import words_region
 from metakat.schemas.base_objects import NameType
+from metakat.engine_config import require_known_keys
 
 logger = logging.getLogger(__name__)
 
@@ -126,9 +127,7 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
 
     def __init__(self, config: Mapping[str, Any], client: Any = None):
         super().__init__(config=config)
-        unknown = sorted(set(self.config) - _CONFIG_KEYS)
-        if unknown:
-            raise ValueError(f"Biblio core config has unknown keys: {', '.join(unknown)}")
+        require_known_keys(self.config, _CONFIG_KEYS, "Biblio core config")
 
         self.vlm_config = VLMConfig.from_config(self.config.get("vlm") or {}, "Biblio core vlm config")
         self.local: Optional[LocalModelConfig] = self.vlm_config.vllm_server

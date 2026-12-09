@@ -121,7 +121,7 @@ from metakat.common.vlm import (
 )
 from metakat.common.vlm.local_server import LocalModelConfig, serve
 from metakat.common.vlm.word_regions import words_region
-from metakat.engine_config import require_config_mapping
+from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.schemas.base_objects import ClassifiedValue, NameType, TocEntryKind
 
 logger = logging.getLogger(__name__)
@@ -146,9 +146,7 @@ class TocExtractionEngineVLMPrompts:
 
     def __init__(self, config, *, client: Any = None):
         self.config = require_config_mapping(config, "Chapter extraction config")
-        unknown = sorted(set(self.config) - _CONFIG_KEYS)
-        if unknown:
-            raise ValueError(f"Chapter extraction config has unknown keys: {', '.join(unknown)}")
+        require_known_keys(self.config, _CONFIG_KEYS, "Chapter extraction config")
 
         self.vlm_config = VLMConfig.from_config(self.config.get("vlm") or {}, "Chapter extraction vlm config")
         self.local: Optional[LocalModelConfig] = self.vlm_config.vllm_server

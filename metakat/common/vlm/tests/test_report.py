@@ -125,7 +125,7 @@ def test_the_costs_of_calls_sum_only_when_all_are_known():
 
 
 def test_pricing_is_validated():
-    with pytest.raises(ValueError, match="unknown keys: inptu"):
+    with pytest.raises(ValueError, match="unsupported settings: inptu"):
         VLMPricing.from_config({"inptu": 1, "output": 1})
     with pytest.raises(ValueError, match="input must be a non-negative number"):
         VLMPricing(input=-1, output=1)

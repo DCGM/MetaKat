@@ -60,6 +60,7 @@ from xml.etree import ElementTree
 from metakat.common.vlm.image_preprocessing import ImagePreprocessing, smallest_text_height
 from metakat.common.vlm.local_server import LocalModelConfig
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize, VLMPricing, attempt
+from metakat.engine_config import require_known_keys
 
 logger = logging.getLogger(__name__)
 
@@ -152,10 +153,7 @@ class VLMConfig:
     def from_config(cls, config: Mapping[str, Any], location: str = "VLM config") -> "VLMConfig":
         if not isinstance(config, Mapping):
             raise ValueError(f"{location} must be an object")
-        known = {f.name for f in fields(cls)}
-        unknown = sorted(set(config) - known)
-        if unknown:
-            raise ValueError(f"{location} has unknown keys: {', '.join(unknown)}")
+        require_known_keys(config, {f.name for f in fields(cls)}, location)
         config = dict(config)
         if config.get("vllm_server") is not None:
             given = sorted(set(config) & _LOCAL_VLM_KEYS)
