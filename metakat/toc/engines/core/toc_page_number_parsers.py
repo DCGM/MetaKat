@@ -5,7 +5,7 @@ import unicodedata
 from abc import ABC, abstractmethod
 
 from metakat.toc.engines.core.models import (
-    NormalizedChapterPageNumberItem,
+    NormalizedTocPageNumberItem,
     TocPageNumberEvidence,
     TocPageNumberKind,
 )
@@ -17,7 +17,7 @@ from metakat.toc.engines.core.physical_page_numbers.models import (
 
 ChapterPageNumberParseResult = tuple[
     TocPageNumberKind,
-    tuple[NormalizedChapterPageNumberItem, ...],
+    tuple[NormalizedTocPageNumberItem, ...],
 ]
 
 
@@ -86,7 +86,7 @@ class ArabicRomanTocPageNumberParser(TocPageNumberParser):
 
         normalized = unicodedata.normalize("NFKC", text).strip()
         candidates: list[
-            tuple[re.Match, NormalizedChapterPageNumberItem]
+            tuple[re.Match, NormalizedTocPageNumberItem]
         ] = []
         for match in cls._TOKEN.finditer(normalized):
             parsed = cls._parse_token(match.group())
@@ -136,7 +136,7 @@ class ArabicRomanTocPageNumberParser(TocPageNumberParser):
         return None
 
     @classmethod
-    def parse_page(cls, text: str) -> NormalizedChapterPageNumberItem | None:
+    def parse_page(cls, text: str) -> NormalizedTocPageNumberItem | None:
         """One printed page ("12", "XII", "*12") as a normalized item; None when it is not one page."""
         parsed = cls.parse(text)
         if parsed is None or parsed[0] is not TocPageNumberKind.SINGLE:

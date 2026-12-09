@@ -4,20 +4,20 @@ from unittest import mock
 
 import pytest
 
+from metakat.common.models import PageDimensions
+from metakat.toc.engines.core.models import (
+    DestinationEntry,
+    TocBase,
+    TocEntryBase,
+    TocEntryResult,
+    TocResult,
+)
 from metakat.toc.engines.core.toc_core_engine_pipeline import (
     TocPipelineCoreEngine,
 )
-from metakat.toc.engines.core.toc_page_analysis.models import (
-    TocPageAnalysisResult,
-    DestinationPageEvidence,
+from metakat.toc.engines.core.toc_destination.models import (
+    TocDestinationResult,
 )
-from metakat.toc.engines.core.models import (
-    TocPageInput,
-    TocEntryResult,
-    TocBase,
-    TocResult,
-)
-from metakat.common.models import PageDimensions
 
 PIPELINE_LOGGER = "metakat.toc.engines.core.toc_core_engine_pipeline"
 
@@ -64,7 +64,7 @@ def test_wrapper_prunes_titleless_results_and_splices_children(evidence, caplog)
     destination_titled = TocEntryResult(
         toc_page_key="toc",
         title_toc_page=None,
-        destination=DestinationPageEvidence(
+        destination=DestinationEntry(
             evidence(
                 "Destination title",
                 "page-3",
@@ -74,12 +74,12 @@ def test_wrapper_prunes_titleless_results_and_splices_children(evidence, caplog)
     )
 
     with caplog.at_level(logging.INFO, logger=PIPELINE_LOGGER):
-        result = TocPipelineCoreEngine._prune_titleless_chapters(
+        result = TocPipelineCoreEngine._prune_titleless_entries(
             TocResult((titleless, destination_titled))
         )
 
-    assert result.chapters == (child, destination_titled)
-    assert "Pruned 1 titleless chapter entry" in _messages(caplog)
+    assert result.entries == (child, destination_titled)
+    assert "Pruned 1 titleless TOC entry" in _messages(caplog)
 
 
 def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
@@ -94,19 +94,21 @@ def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
     image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
     page_number = physical_page_number("001", "destination")
-    analysis_engine = types.SimpleNamespace(
-        process=lambda pages: TocPageAnalysisResult(
-            (pages[0],),
-            (
-                DestinationPageEvidence(evidence("TOC title", "toc")),
-                DestinationPageEvidence(
+    entry = TocEntryBase("toc", evidence("Destination title", "toc"))
+    extraction_engine = types.SimpleNamespace(
+        process=lambda pages: TocBase((entry,))
+    )
+    destination_engine = types.SimpleNamespace(
+        process=lambda pages: TocDestinationResult(
+            entries=(
+                DestinationEntry(evidence("TOC title", "toc")),
+                DestinationEntry(
                     evidence("Destination title", "destination")
                 ),
             ),
-            (page_number,),
+            page_numbers=(page_number,),
         )
     )
-    extraction_engine = types.SimpleNamespace(process=lambda pages: TocBase(()))
     expected = TocResult(())
     aligned_inputs = []
     alignment_engine = types.SimpleNamespace(
@@ -114,13 +116,17 @@ def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
     )
     engine = TocPipelineCoreEngine(
         read_engine_config(tmp_path),
-        toc_page_analysis_engine=analysis_engine,
         toc_extraction_engine=extraction_engine,
+        toc_destination_engine=destination_engine,
         toc_alignment_engine=alignment_engine,
     )
 
     with caplog.at_level(logging.INFO, logger=PIPELINE_LOGGER):
-        result = engine.process(image_paths, alto_paths)
+        result = engine.process(
+            image_paths,
+            alto_paths,
+            page_types=[("tableOfContents", 0.9), ("normalPage", 0.9)],
+        )
 
     assert result is expected
     assert not hasattr(aligned_inputs[0]["pages"][0], "page_number")
@@ -133,12 +139,12 @@ def test_wrapper_uses_internal_page_numbers_when_none_are_supplied(
     )
     assert aligned_inputs[0]["destination_page_numbers"] == (page_number,)
     log_output = _messages(caplog)
-    assert "Starting chapter page analysis stage" in log_output
-    assert "Completed chapter page analysis stage" in log_output
-    assert "Starting chapter extraction stage" in log_output
-    assert "Completed chapter extraction stage" in log_output
-    assert "Starting chapter alignment stage" in log_output
-    assert "Completed chapter alignment stage" in log_output
+    assert "Starting TOC extraction stage" in log_output
+    assert "Completed TOC extraction stage" in log_output
+    assert "Starting TOC destination stage" in log_output
+    assert "Completed TOC destination stage" in log_output
+    assert "Starting TOC alignment stage" in log_output
+    assert "Completed TOC alignment stage" in log_output
 
 
 def test_wrapper_prefers_supplied_page_numbers_and_validates_them(
@@ -146,32 +152,37 @@ def test_wrapper_prefers_supplied_page_numbers_and_validates_them(
     write_engine_config,
     read_engine_config,
     pipeline_inputs,
+    evidence,
     physical_page_number,
 ):
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
     image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
-    analysis_engine = types.SimpleNamespace(
-        process=lambda pages: TocPageAnalysisResult(
-            (pages[0],),
-            (),
-            (physical_page_number("1", "destination"),),
+    page_types = [("tableOfContents", 0.9), ("normalPage", 0.9)]
+    entry = TocEntryBase("toc", evidence("Title", "toc"))
+    extraction_engine = types.SimpleNamespace(
+        process=lambda pages: TocBase((entry,))
+    )
+    destination_engine = types.SimpleNamespace(
+        process=lambda pages: TocDestinationResult(
+            entries=(),
+            page_numbers=(physical_page_number("1", "destination"),),
         )
     )
-    extraction_engine = types.SimpleNamespace(process=lambda pages: TocBase(()))
     aligned_inputs = []
     alignment_engine = types.SimpleNamespace(
         process=lambda **kwargs: (aligned_inputs.append(kwargs) or TocResult(()))
     )
     engine = TocPipelineCoreEngine(
         read_engine_config(tmp_path),
-        toc_page_analysis_engine=analysis_engine,
         toc_extraction_engine=extraction_engine,
+        toc_destination_engine=destination_engine,
         toc_alignment_engine=alignment_engine,
     )
 
     engine.process(
         image_paths,
         alto_paths,
+        page_types=page_types,
         page_numbers=(
             physical_page_number("I", "toc"),
             physical_page_number("2", "destination"),
@@ -193,22 +204,38 @@ def test_wrapper_prefers_supplied_page_numbers_and_validates_them(
     )
     assert aligned_inputs[0]["pages"][1].alto_dimensions == PageDimensions(90, 180)
 
-    engine.process(image_paths, alto_paths, page_numbers=())
+    engine.process(
+        image_paths,
+        alto_paths,
+        page_types=page_types,
+        page_numbers=(),
+    )
     assert aligned_inputs[1]["destination_page_numbers"] == ()
 
     with pytest.raises(TypeError, match="PhysicalPageNumberEvidence"):
-        engine.process(image_paths, alto_paths, page_numbers=(None,))
+        engine.process(
+            image_paths,
+            alto_paths,
+            page_types=page_types,
+            page_numbers=(None,),
+        )
     with pytest.raises(ValueError, match="same length"):
-        engine.process(image_paths, alto_paths, image_dimensions=())
+        engine.process(
+            image_paths,
+            alto_paths,
+            page_types=page_types,
+            image_dimensions=(),
+        )
     with pytest.raises(TypeError, match="PageDimensions or None"):
         engine.process(
             image_paths,
             alto_paths,
+            page_types=page_types,
             image_dimensions=((100, 200), None),
         )
 
 
-def test_wrapper_stops_when_page_analysis_finds_no_toc(
+def test_wrapper_stops_when_no_toc_pages_are_classified(
     tmp_path,
     write_engine_config,
     read_engine_config,
@@ -217,28 +244,64 @@ def test_wrapper_stops_when_page_analysis_finds_no_toc(
 ):
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
     image_paths, alto_paths, _, _ = pipeline_inputs("page")
-    analysis_engine = types.SimpleNamespace(
-        process=mock.Mock(return_value=TocPageAnalysisResult((), (), ()))
-    )
     extraction_engine = types.SimpleNamespace(process=mock.Mock())
+    destination_engine = types.SimpleNamespace(process=mock.Mock())
     alignment_engine = types.SimpleNamespace(process=mock.Mock())
     engine = TocPipelineCoreEngine(
         read_engine_config(tmp_path),
-        toc_page_analysis_engine=analysis_engine,
         toc_extraction_engine=extraction_engine,
+        toc_destination_engine=destination_engine,
         toc_alignment_engine=alignment_engine,
     )
 
     with caplog.at_level(logging.INFO, logger=PIPELINE_LOGGER):
-        result = engine.process(image_paths, alto_paths)
+        result = engine.process(
+            image_paths,
+            alto_paths,
+            page_types=[("normalPage", 0.9)],
+        )
 
-    assert result == TocResult(chapters=())
+    assert result == TocResult(entries=())
     extraction_engine.process.assert_not_called()
+    destination_engine.process.assert_not_called()
     alignment_engine.process.assert_not_called()
     log_output = _messages(caplog)
-    assert "No TOC pages were selected during page analysis" in log_output
-    assert "Starting chapter extraction stage" not in log_output
-    assert "Starting chapter alignment stage" not in log_output
+    assert "No TOC pages were classified as tableOfContents" in log_output
+    assert "Starting TOC extraction stage" not in log_output
+    assert "Starting TOC destination stage" not in log_output
+    assert "Starting TOC alignment stage" not in log_output
+
+
+def test_wrapper_stops_before_destination_when_extraction_returns_empty(
+    tmp_path,
+    write_engine_config,
+    read_engine_config,
+    pipeline_inputs,
+):
+    write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
+    image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
+    extraction_engine = types.SimpleNamespace(
+        process=mock.Mock(return_value=TocBase(()))
+    )
+    destination_engine = types.SimpleNamespace(process=mock.Mock())
+    alignment_engine = types.SimpleNamespace(process=mock.Mock())
+    engine = TocPipelineCoreEngine(
+        read_engine_config(tmp_path),
+        toc_extraction_engine=extraction_engine,
+        toc_destination_engine=destination_engine,
+        toc_alignment_engine=alignment_engine,
+    )
+
+    result = engine.process(
+        image_paths,
+        alto_paths,
+        page_types=[("tableOfContents", 0.9), ("normalPage", 0.9)],
+    )
+
+    assert result == TocResult(entries=())
+    extraction_engine.process.assert_called_once()
+    destination_engine.process.assert_not_called()
+    alignment_engine.process.assert_not_called()
 
 
 def test_external_empty_page_numbers_supply_the_missing_capability(
@@ -246,31 +309,36 @@ def test_external_empty_page_numbers_supply_the_missing_capability(
     write_engine_config,
     read_engine_config,
     pipeline_inputs,
+    evidence,
 ):
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
-    image_paths, alto_paths, _, _ = pipeline_inputs("toc")
+    image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
     received_inputs = []
+    entry = TocEntryBase("toc", evidence("Title", "toc"))
     extraction_engine = types.SimpleNamespace(
-        process=mock.Mock(return_value=TocBase(()))
+        process=mock.Mock(return_value=TocBase((entry,)))
     )
     alignment_engine = types.SimpleNamespace(
         process=lambda **kwargs: (received_inputs.append(kwargs) or TocResult(()))
     )
     engine = TocPipelineCoreEngine(
         read_engine_config(tmp_path),
-        toc_page_analysis_engine=types.SimpleNamespace(
-            process=lambda pages: TocPageAnalysisResult(
-                toc_pages=(pages[0],)
-            )
-        ),
         toc_extraction_engine=extraction_engine,
+        toc_destination_engine=types.SimpleNamespace(
+            process=lambda pages: TocDestinationResult()
+        ),
         toc_alignment_engine=alignment_engine,
     )
 
-    engine.process(image_paths, alto_paths, page_numbers=())
+    engine.process(
+        image_paths,
+        alto_paths,
+        page_types=[("tableOfContents", 0.9), ("normalPage", 0.9)],
+        page_numbers=(),
+    )
 
     extraction_engine.process.assert_called_once()
-    assert received_inputs[0]["destination_chapters"] is None
+    assert received_inputs[0]["destination_entries"] is None
     assert received_inputs[0]["destination_page_numbers"] == ()
 
 
@@ -279,32 +347,31 @@ def test_wrapper_rejects_unavailable_destination_capabilities(
     write_engine_config,
     read_engine_config,
     pipeline_inputs,
+    evidence,
 ):
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
-    image_paths, alto_paths, _, _ = pipeline_inputs("toc")
-    extraction_engine = types.SimpleNamespace(process=mock.Mock())
+    image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
+    entry = TocEntryBase("toc", evidence("Title", "toc"))
+    extraction_engine = types.SimpleNamespace(
+        process=mock.Mock(return_value=TocBase((entry,)))
+    )
     alignment_engine = types.SimpleNamespace(process=mock.Mock())
     engine = TocPipelineCoreEngine(
         read_engine_config(tmp_path),
-        toc_page_analysis_engine=types.SimpleNamespace(
-            process=lambda pages: TocPageAnalysisResult(
-                toc_pages=(pages[0],)
-            )
-        ),
         toc_extraction_engine=extraction_engine,
+        toc_destination_engine=types.SimpleNamespace(
+            process=lambda pages: TocDestinationResult()
+        ),
         toc_alignment_engine=alignment_engine,
     )
 
-    with pytest.raises(ValueError, match="three-stage chapter pipeline requires"):
-        engine.process(image_paths, alto_paths)
+    with pytest.raises(ValueError, match="three-stage TOC pipeline requires"):
+        engine.process(
+            image_paths,
+            alto_paths,
+            page_types=[("tableOfContents", 0.9), ("normalPage", 0.9)],
+        )
 
-    engine.toc_page_analysis_engine = types.SimpleNamespace(
-        process=lambda pages: TocPageAnalysisResult(toc_pages=())
-    )
-    with pytest.raises(ValueError, match="three-stage chapter pipeline requires"):
-        engine.process(image_paths, alto_paths)
-
-    extraction_engine.process.assert_not_called()
     alignment_engine.process.assert_not_called()
 
 
@@ -318,44 +385,53 @@ def test_wrapper_passes_all_pages_and_filters_toc_evidence(
 ):
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
     image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
+    page_types = [("tableOfContents", 0.9), ("normalPage", 0.9)]
+    entry = TocEntryBase("toc", evidence("Title", "toc"))
 
-    analysis_engine = types.SimpleNamespace(
-        process=lambda pages: TocPageAnalysisResult(
-            (pages[0],),
-            (
-                DestinationPageEvidence(evidence("TOC title", "toc")),
-                DestinationPageEvidence(
-                    evidence("Destination title", "destination")
+    destination_seen = []
+    destination_engine = types.SimpleNamespace(
+        process=lambda pages: (
+            destination_seen.append(tuple(p.page_key for p in pages))
+            or TocDestinationResult(
+                entries=(
+                    DestinationEntry(evidence("TOC title", "toc")),
+                    DestinationEntry(
+                        evidence("Destination title", "destination")
+                    ),
                 ),
-            ),
-            (
-                physical_page_number("i", "toc"),
-                physical_page_number("1", "destination"),
-            ),
+                page_numbers=(
+                    physical_page_number("i", "toc"),
+                    physical_page_number("1", "destination"),
+                ),
+            )
         )
     )
-    extraction_engine = types.SimpleNamespace(process=lambda pages: TocBase(()))
+    extraction_engine = types.SimpleNamespace(
+        process=lambda pages: TocBase((entry,))
+    )
     received_inputs = []
     alignment_engine = types.SimpleNamespace(
         process=lambda **kwargs: (received_inputs.append(kwargs) or TocResult(()))
     )
     engine = TocPipelineCoreEngine(
         read_engine_config(tmp_path),
-        toc_page_analysis_engine=analysis_engine,
         toc_extraction_engine=extraction_engine,
+        toc_destination_engine=destination_engine,
         toc_alignment_engine=alignment_engine,
     )
 
-    engine.process(image_paths, alto_paths)
+    engine.process(image_paths, alto_paths, page_types=page_types)
     engine.process(
         image_paths,
         alto_paths,
+        page_types=page_types,
         page_numbers=(
             physical_page_number("II", "toc"),
             physical_page_number("2", "destination"),
         ),
     )
 
+    assert destination_seen == [("destination",), ("destination",)]
     for inputs in received_inputs:
         assert tuple(page.page_key for page in inputs["pages"]) == (
             "toc",
@@ -367,15 +443,13 @@ def test_wrapper_passes_all_pages_and_filters_toc_evidence(
     )
     for inputs in received_inputs:
         assert tuple(
-            item.title.page_key for item in inputs["destination_chapters"]
+            item.title.page_key for item in inputs["destination_entries"]
         ) == ("destination",)
     assert received_inputs[1]["destination_page_numbers"] == (
         physical_page_number("2", "destination"),
     )
 
 
-# The two rejected analysis results need the page paths, so they are built
-# inside the test from a parametrized selector.
 @pytest.mark.parametrize(
     "case,message",
     (
@@ -394,24 +468,22 @@ def test_wrapper_rejects_unknown_and_duplicate_destination_evidence(
     message,
 ):
     write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
-    image_paths, alto_paths, images, altos = pipeline_inputs("toc", "destination")
-    extraction_engine = types.SimpleNamespace(process=lambda pages: TocBase(()))
+    image_paths, alto_paths, _, _ = pipeline_inputs("toc", "destination")
+    entry = TocEntryBase("toc", evidence("Title", "toc"))
+    extraction_engine = types.SimpleNamespace(
+        process=lambda pages: TocBase((entry,))
+    )
     alignment_engine = types.SimpleNamespace(process=mock.Mock())
-    toc_pages = (TocPageInput("toc", 0, images[0], altos[0]),)
 
     if case == "unknown-page-key":
-        analysis = TocPageAnalysisResult(
-            toc_pages=toc_pages,
-            destination_chapters=(
-                DestinationPageEvidence(evidence("Unknown", "unknown")),
-            ),
-            destination_page_numbers=(),
+        dest_result = TocDestinationResult(
+            entries=(DestinationEntry(evidence("Unknown", "unknown")),),
+            page_numbers=(),
         )
     else:
-        analysis = TocPageAnalysisResult(
-            toc_pages=toc_pages,
-            destination_chapters=(),
-            destination_page_numbers=(
+        dest_result = TocDestinationResult(
+            entries=(),
+            page_numbers=(
                 physical_page_number("1", "destination"),
                 physical_page_number("2", "destination"),
             ),
@@ -419,13 +491,17 @@ def test_wrapper_rejects_unknown_and_duplicate_destination_evidence(
 
     engine = TocPipelineCoreEngine(
         read_engine_config(tmp_path),
-        toc_page_analysis_engine=types.SimpleNamespace(
-            process=lambda pages, result=analysis: result
-        ),
         toc_extraction_engine=extraction_engine,
+        toc_destination_engine=types.SimpleNamespace(
+            process=lambda pages, result=dest_result: result
+        ),
         toc_alignment_engine=alignment_engine,
     )
     with pytest.raises(ValueError, match=message):
-        engine.process(image_paths, alto_paths)
+        engine.process(
+            image_paths,
+            alto_paths,
+            page_types=[("tableOfContents", 0.9), ("normalPage", 0.9)],
+        )
 
     alignment_engine.process.assert_not_called()

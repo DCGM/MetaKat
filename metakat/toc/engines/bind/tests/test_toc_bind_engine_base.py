@@ -14,7 +14,7 @@ from metakat.toc.engines.core.toc_page_number_parsers import (
     ArabicRomanTocPageNumberParser,
 )
 from metakat.toc.engines.core.models import (
-    DestinationPageEvidence,
+    DestinationEntry,
     TocAgent,
     TocEntryResult,
     TocPageRun,
@@ -597,7 +597,7 @@ def test_recursive_result_binds_schema_and_detection_provenance(
         for index, page_index in enumerate((3, 10, 20))
     ]
     result = TocResult(
-        chapters=(
+        entries=(
             TocEntryResult(
                 toc_page_key="toc",
                 title_toc_page=evidence("Chapter", "toc"),
@@ -621,7 +621,7 @@ def test_recursive_result_binds_schema_and_detection_provenance(
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     evidence("10", "toc", x=500)
                 ),
-                destination=DestinationPageEvidence(evidence("CHAPTER", "destination")),
+                destination=DestinationEntry(evidence("CHAPTER", "destination")),
                 page_start_key="destination",
                 page_end_key="last",
                 children=(
@@ -708,7 +708,7 @@ def test_explicit_container_parents_all_chapter_roots(bind_engine, evidence):
         pageIndex=0,
     )
     result = TocResult(
-        chapters=(
+        entries=(
             TocEntryResult(
                 toc_page_key="page",
                 title_toc_page=evidence("One", "page"),
@@ -741,14 +741,14 @@ def test_titleless_chapter_uses_destination_title_evidence(bind_engine, evidence
         parent_id=volume_id,
     )
     result = TocResult(
-        chapters=(
+        entries=(
             TocEntryResult(
                 toc_page_key="page",
                 title_toc_page=None,
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     evidence("10", "page")
                 ),
-                destination=DestinationPageEvidence(
+                destination=DestinationEntry(
                     evidence(
                         "Destination title",
                         "page",
@@ -790,7 +790,7 @@ def _bind_one_chapter(bind_engine, evidence, printed_pages, *, end_key="last"):
         for index, key in enumerate(("toc", "destination", "last"))
     }
     result = TocResult(
-        chapters=(
+        entries=(
             TocEntryResult(
                 toc_page_key="toc",
                 title_toc_page=evidence("Chapter", "toc"),
@@ -798,7 +798,7 @@ def _bind_one_chapter(bind_engine, evidence, printed_pages, *, end_key="last"):
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     evidence(printed_pages, "toc", x=500)
                 ),
-                destination=DestinationPageEvidence(evidence("CHAPTER", "destination")),
+                destination=DestinationEntry(evidence("CHAPTER", "destination")),
                 page_start_key="destination",
                 page_end_key=end_key,
             ),
@@ -900,14 +900,14 @@ def test_values_carry_the_alto_ids_of_the_evidence_they_were_read_from(bind_engi
     }
     toc_refs = AltoRefs(blocks=("TB1",), lines=("TL1",))
     result = TocResult(
-        chapters=(
+        entries=(
             TocEntryResult(
                 toc_page_key="toc",
                 title_toc_page=dataclasses.replace(evidence("Chapter", "toc"), alto=toc_refs),
                 page_number_toc_page=ArabicRomanTocPageNumberParser.create(
                     dataclasses.replace(evidence("12-15", "toc", x=500), alto=AltoRefs(lines=("TL2",)))
                 ),
-                destination=DestinationPageEvidence(evidence("CHAPTER", "destination")),
+                destination=DestinationEntry(evidence("CHAPTER", "destination")),
                 page_start_key="destination",
                 page_end_key="last",
             ),
@@ -954,7 +954,7 @@ def test_a_reference_the_reader_split_gives_its_pages_and_ranges_as_printed(bind
     # end; which run the resolved scan run is is not known.
     reference = evidence("58, 69, 81—83", "toc", x=500)
     page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1)
-    result = TocResult(chapters=(TocEntryResult(
+    result = TocResult(entries=(TocEntryResult(
         toc_page_key="toc", title_toc_page=evidence("Chapter", "toc"),
         page_number_toc_page=ArabicRomanTocPageNumberParser.create(reference),
         page_reference_toc_page=reference,
@@ -976,7 +976,7 @@ def test_a_reference_the_reader_split_gives_its_pages_and_ranges_as_printed(bind
 def test_the_kind_of_a_toc_entry_is_its_chapters(bind_engine, evidence):
     page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1)
     kind = ClassifiedValue[TocEntryKind](text=TocEntryKind.HEADING, confidence=.9)
-    result = TocResult(chapters=(TocEntryResult(toc_page_key="toc", title_toc_page=evidence("Část první", "toc"),
+    result = TocResult(entries=(TocEntryResult(toc_page_key="toc", title_toc_page=evidence("Část první", "toc"),
                                                kind_toc_page=kind),))
 
     elements, _, _, _ = bind_engine.extract_metakat_elements_from_pipeline(result, {"toc": page}, container_id=uuid4())

@@ -135,7 +135,7 @@ def test_assigns_subtitles_with_configured_geometry_guards(
     assert engine.subtitle_max_vertical_gap_height_multiplier == 1.5
     assert engine.subtitle_max_vertical_overlap_height_fraction == 0.25
     assert engine.subtitle_min_horizontal_overlap_fraction == 0.5
-    chapters = {chapter.title_toc_page.text: chapter for chapter in result.chapters}
+    chapters = {chapter.title_toc_page.text: chapter for chapter in result.entries}
     assert chapters["Overlap"].description_toc_page.text == "Overlap subtitle"
     assert chapters["Too far"].description_toc_page is None
     assert chapters["No horizontal"].description_toc_page is None
@@ -191,7 +191,7 @@ def test_subtitles_are_partitioned_with_their_multicolumn_titles(
 
     result = engine.process((_toc_page(),))
 
-    chapters = {chapter.title_toc_page.text: chapter for chapter in result.chapters}
+    chapters = {chapter.title_toc_page.text: chapter for chapter in result.entries}
     assert chapters["Left 1"].description_toc_page.text == "Left subtitle"
     assert chapters["Right 1"].description_toc_page.text == "Right subtitle"
 
@@ -217,7 +217,7 @@ def test_units_claim_best_available_subtitle_in_reading_order(
 
     result = engine.process((_toc_page(),))
 
-    chapters = {chapter.title_toc_page.text: chapter for chapter in result.chapters}
+    chapters = {chapter.title_toc_page.text: chapter for chapter in result.entries}
     assert chapters["Earlier"].description_toc_page.text == "First subtitle"
     assert chapters["Later"].description_toc_page.text == "Second subtitle"
 
@@ -250,7 +250,7 @@ def test_equal_title_scores_retain_group_reading_order(
 
     result = engine.process((_toc_page(),))
 
-    chapters = {chapter.title_toc_page.text: chapter for chapter in result.chapters}
+    chapters = {chapter.title_toc_page.text: chapter for chapter in result.entries}
     assert chapters["First in reading order"].description_toc_page.text == "Subtitle"
     assert chapters["Lower top edge"].description_toc_page is None
 
@@ -291,7 +291,7 @@ def test_subtitle_confidence_precedes_horizontal_overlap(
 
     result = engine.process((_toc_page(),))
 
-    assert result.chapters[0].description_toc_page.text == "Higher confidence"
+    assert result.entries[0].description_toc_page.text == "Higher confidence"
 
 
 def test_subtitle_ties_prefer_area_then_width(
@@ -339,7 +339,7 @@ def test_subtitle_ties_prefer_area_then_width(
 
     result = engine.process((_toc_page(),))
 
-    assert result.chapters[0].description_toc_page.text == "Wider equal area"
+    assert result.entries[0].description_toc_page.text == "Wider equal area"
 
 
 @pytest.mark.parametrize(
@@ -379,11 +379,11 @@ def test_distinct_overlapping_roles_are_not_suppressed_after_alignment(
 
     result = engine.process((_toc_page(),))
 
-    assert len(result.chapters) == 2
-    assert result.chapters[0].title_toc_page.text == "Chapter"
-    assert result.chapters[0].page_number_toc_page is None
-    assert result.chapters[1].title_toc_page is None
-    assert result.chapters[1].page_number_toc_page.output_text() == "12"
+    assert len(result.entries) == 2
+    assert result.entries[0].title_toc_page.text == "Chapter"
+    assert result.entries[0].page_number_toc_page is None
+    assert result.entries[1].title_toc_page is None
+    assert result.entries[1].page_number_toc_page.output_text() == "12"
 
 
 def test_title_bands_assign_nearest_numbers_once(
@@ -408,14 +408,14 @@ def test_title_bands_assign_nearest_numbers_once(
 
     result = engine.process((_toc_page(),))
 
-    assert len(result.chapters) == 2
-    assert result.chapters[0].title_toc_page.text == "First"
-    assert result.chapters[0].part_number_toc_page.text == "1"
-    assert result.chapters[0].page_number_toc_page.output_text() == "10"
-    assert result.chapters[1].title_toc_page.text == "Second"
-    assert result.chapters[1].part_number_toc_page.text == "remote"
-    assert result.chapters[0].part_number_toc_page != result.chapters[1].part_number_toc_page
-    assert result.chapters[1].page_number_toc_page is None
+    assert len(result.entries) == 2
+    assert result.entries[0].title_toc_page.text == "First"
+    assert result.entries[0].part_number_toc_page.text == "1"
+    assert result.entries[0].page_number_toc_page.output_text() == "10"
+    assert result.entries[1].title_toc_page.text == "Second"
+    assert result.entries[1].part_number_toc_page.text == "remote"
+    assert result.entries[0].part_number_toc_page != result.entries[1].part_number_toc_page
+    assert result.entries[1].page_number_toc_page is None
 
 
 def test_title_bands_prefer_outside_then_area_then_width(
@@ -459,7 +459,7 @@ def test_title_bands_prefer_outside_then_area_then_width(
     result = engine.process((_toc_page(),))
 
     chapter = next(
-        chapter for chapter in result.chapters if chapter.title_toc_page is not None
+        chapter for chapter in result.entries if chapter.title_toc_page is not None
     )
     assert chapter.part_number_toc_page.text == "outside greater area"
     assert chapter.page_number_toc_page.output_text() == "12"
@@ -508,7 +508,7 @@ def test_uses_column_order_for_supported_page_number_lines(
     with caplog.at_level(logging.INFO, logger=EXTRACTION_LOGGER):
         result = engine.process((_toc_page(width=1500),))
 
-    assert [chapter.title_toc_page.text for chapter in result.chapters] == [
+    assert [chapter.title_toc_page.text for chapter in result.entries] == [
         "Left 1",
         "Left 2",
         "Left 3",
@@ -579,7 +579,7 @@ def test_column_partition_prevents_cross_column_number_assignment(
     with caplog.at_level(logging.DEBUG, logger=EXTRACTION_LOGGER):
         result = engine.process((_toc_page(),))
 
-    chapters = {chapter.title_toc_page.text: chapter for chapter in result.chapters}
+    chapters = {chapter.title_toc_page.text: chapter for chapter in result.entries}
     assert chapters["Left without page"].page_number_toc_page is None
     assert chapters["Left without page"].part_number_toc_page is None
     assert chapters["Right first"].page_number_toc_page.output_text() == "101"
@@ -626,7 +626,7 @@ def test_geometry_only_page_numbers_can_establish_columns(
 
     result = engine.process((_toc_page(),))
 
-    assert [chapter.title_toc_page.text for chapter in result.chapters] == [
+    assert [chapter.title_toc_page.text for chapter in result.entries] == [
         "Left 1",
         "Left 2",
         "Left 3",
@@ -634,7 +634,7 @@ def test_geometry_only_page_numbers_can_establish_columns(
         "Right 2",
         "Right 3",
     ]
-    assert all(chapter.page_number_toc_page is None for chapter in result.chapters)
+    assert all(chapter.page_number_toc_page is None for chapter in result.entries)
 
 
 def test_raises_when_column_analysis_cannot_resolve_page_width(
@@ -702,7 +702,7 @@ def test_rejects_false_columns_when_title_areas_overlap(
     with caplog.at_level(logging.INFO, logger=EXTRACTION_LOGGER):
         result = engine.process((_toc_page(),))
 
-    assert [chapter.title_toc_page.text for chapter in result.chapters] == [
+    assert [chapter.title_toc_page.text for chapter in result.entries] == [
         f"Entry {position}" for position in range(6)
     ]
     assert "title areas assigned to adjacent axes overlap" in _log_output(caplog)
@@ -738,14 +738,14 @@ def test_hierarchy_continues_across_toc_pages_and_preserves_page_keys(
         result = engine.process(pages)
 
     assert isinstance(result, TocBase)
-    assert len(result.chapters) == 1
-    assert result.chapters[0].toc_page_key == "toc-1"
-    assert result.chapters[0].page_number_toc_page.text == "1"
-    assert isinstance(result.chapters[0].title_toc_page.bbox, BoundingBox)
-    assert isinstance(result.chapters[0].page_number_toc_page.bbox, BoundingBox)
-    assert len(result.chapters[0].children) == 1
-    assert result.chapters[0].children[0].toc_page_key == "toc-2"
-    assert result.chapters[0].children[0].page_number_toc_page.text == "2"
+    assert len(result.entries) == 1
+    assert result.entries[0].toc_page_key == "toc-1"
+    assert result.entries[0].page_number_toc_page.text == "1"
+    assert isinstance(result.entries[0].title_toc_page.bbox, BoundingBox)
+    assert isinstance(result.entries[0].page_number_toc_page.bbox, BoundingBox)
+    assert len(result.entries[0].children) == 1
+    assert result.entries[0].children[0].toc_page_key == "toc-2"
+    assert result.entries[0].children[0].page_number_toc_page.text == "2"
     log_output = _log_output(caplog)
     assert "Extracting TOC hierarchy from 2 page(s)" in log_output
     assert "Chapter extraction page='toc-1'" in log_output
@@ -780,8 +780,8 @@ def test_number_only_unit_inherits_preceding_titled_level(
 
     result = engine.process((_toc_page(),))
 
-    assert len(result.chapters) == 1
-    children = result.chapters[0].children
+    assert len(result.entries) == 1
+    children = result.entries[0].children
     assert len(children) == 3
     assert children[1].page_number_toc_page.text == "str. 003"
     assert children[1].page_number_toc_page.normalized_start() == "3"
@@ -818,12 +818,12 @@ def test_number_only_unit_inherits_preceding_level_across_pages(
 
     result = engine.process((_toc_page("toc-1", 0), _toc_page("toc-2", 1)))
 
-    assert len(result.chapters) == 2
-    inherited = result.chapters[0].children[1]
+    assert len(result.entries) == 2
+    inherited = result.entries[0].children[1]
     assert inherited.title_toc_page is None
     assert inherited.page_number_toc_page.output_text() == "3"
     assert inherited.toc_page_key == "toc-2"
-    assert result.chapters[1].title_toc_page.text == "Next root"
+    assert result.entries[1].title_toc_page.text == "Next root"
 
 
 def _with_alto_ids(region, block, line, word):
@@ -852,7 +852,7 @@ def test_toc_evidence_carries_the_alto_ids_of_its_regions(
         ],
     )
 
-    chapters = {chapter.title_toc_page.text: chapter for chapter in engine.process((_toc_page(),)).chapters}
+    chapters = {chapter.title_toc_page.text: chapter for chapter in engine.process((_toc_page(),)).entries}
 
     assert chapters["Chapter"].title_toc_page.alto == AltoRefs(blocks=("TB1",), lines=("TL1",), words=("S1",))
     # The parsed page reference keeps the ALTO IDs of the evidence it parsed.

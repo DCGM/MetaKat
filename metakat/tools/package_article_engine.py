@@ -34,15 +34,16 @@ def build(
     for name in ("page_number", "page_type", "biblio"):
         shutil.copytree(periodical / name, output / name)
 
-    opening_model_dir = "toc/core/toc_page_analysis_engine_vlm_article_opening/metakat-article-title-page-qwen"
+    opening_model_dir = "toc/core/toc_destination_engine_vlm_article_opening/metakat-article-title-page-qwen"
     shutil.copytree(checkpoint, output / opening_model_dir, ignore=shutil.ignore_patterns(".cache"))
 
     config["toc"] = toc_config
     toc_config["bind"]["name"] = "toc_bind_engine_article"
     core["name"] = "toc_core_engine_pipeline"
     core["alignment"]["name"] = "toc_alignment_engine_fuzzy"
-    core["page_analysis"] = {
-        "name": "toc_page_analysis_engine_vlm_article_opening",
+    core.pop("page_analysis", None)
+    core["destination"] = {
+        "name": "toc_destination_engine_vlm_article_opening",
         "local": {
             "model_dir": opening_model_dir,
             "served_model_name": "metakat-article-title-page-qwen",

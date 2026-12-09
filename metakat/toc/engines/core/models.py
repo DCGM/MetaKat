@@ -20,7 +20,7 @@ class TocPageNumberKind(str, enum.Enum):
     LIST = "list"
 
 
-NormalizedChapterPageNumberItem = tuple[
+NormalizedTocPageNumberItem = tuple[
     str,
     int,
     PageNumberNumeralSystem,
@@ -53,7 +53,7 @@ class TocPageInput:
 @dataclass(frozen=True)
 class TocPageNumberEvidence(DetectionEvidence):
     kind: TocPageNumberKind | None
-    normalized_items: tuple[NormalizedChapterPageNumberItem, ...]
+    normalized_items: tuple[NormalizedTocPageNumberItem, ...]
 
     def normalized_text(
         self,
@@ -154,7 +154,7 @@ class TocReviewedWork:
 
 
 @dataclass(frozen=True)
-class DestinationPageEvidence:
+class DestinationEntry:
     """Structured metadata read on a candidate chapter/article opening page."""
 
     title: DetectionEvidence | None = None
@@ -177,7 +177,7 @@ class DestinationPageEvidence:
         anchor = self.anchor_evidence()
         if anchor is not None:
             return anchor.page_key
-        raise ValueError("DestinationPageEvidence has neither page_key nor detection evidence")
+        raise ValueError("DestinationEntry has neither page_key nor detection evidence")
 
     def anchor_evidence(self) -> DetectionEvidence | None:
         candidates = [
@@ -258,7 +258,7 @@ class TocEntryBase:
 
 @dataclass(frozen=True)
 class TocBase:
-    chapters: tuple[TocEntryBase, ...]
+    entries: tuple[TocEntryBase, ...]
     # One per VLM call, a failed one included, naming the pages it sent by
     # their keys; an engine without a VLM has none.
     reports: tuple[VLMCallReport, ...] = ()
@@ -266,7 +266,7 @@ class TocBase:
 
 @dataclass(frozen=True)
 class TocEntryResult(TocEntryBase):
-    destination: DestinationPageEvidence | None = None
+    destination: DestinationEntry | None = None
     page_start_key: str | None = None
     page_end_key: str | None = None
     children: tuple[TocEntryResult, ...] = ()
@@ -274,6 +274,6 @@ class TocEntryResult(TocEntryBase):
 
 @dataclass(frozen=True)
 class TocResult:
-    chapters: tuple[TocEntryResult, ...]
+    entries: tuple[TocEntryResult, ...]
     # The reports of the extraction stage's TocBase.
     reports: tuple[VLMCallReport, ...] = ()

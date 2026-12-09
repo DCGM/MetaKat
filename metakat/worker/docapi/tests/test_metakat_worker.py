@@ -246,8 +246,8 @@ def test_process_job_prepares_final_config_and_embedded_metadata(
         "toc": {
             "core": {
                 "name": "toc_core_engine_pipeline",
-                "page_analysis": {
-                    "name": "toc_page_analysis_engine_yolo_alto",
+                "destination": {
+                    "name": "toc_destination_engine_yolo_alto",
                     "model_path": "toc/analysis.pt",
                 },
                 "extraction": {
@@ -282,7 +282,7 @@ def test_process_job_prepares_final_config_and_embedded_metadata(
         assert arguments["ocr_engine_config"] == {
             "backend": "ctc", "model_config_path": str(ocr_engine_dir / "model.json"),
         }
-    assert arguments["engine_config"]["toc"]["core"]["page_analysis"][
+    assert arguments["engine_config"]["toc"]["core"]["destination"][
         "model_path"
     ] == str(engines / "toc/analysis.pt")
     assert (

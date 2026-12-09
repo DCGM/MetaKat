@@ -16,7 +16,7 @@ from metakat.schemas.base_objects import (
 )
 from metakat.toc.engines.bind.toc_bind_engine_article import TocBindEngineArticle
 from metakat.toc.engines.core.models import (
-    DestinationPageEvidence,
+    DestinationEntry,
     TocAgent,
     TocBase,
     TocEntryBase,
@@ -27,10 +27,11 @@ from metakat.toc.engines.core.models import (
 )
 from metakat.toc.engines.core.toc_alignment.engine_fuzzy import TocAlignmentEngineFuzzy
 from metakat.toc.engines.core.toc_core_engine_pipeline import TocPipelineCoreEngine
-from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import _entry_texts, build_hierarchy
-from metakat.toc.engines.core.toc_page_analysis.engine_vlm_article_opening import (
-    TocPageAnalysisEngineVLMArticleOpening,
+from metakat.toc.engines.core.toc_destination.engine_vlm_article_opening import (
+    TocDestinationEngineVLMArticleOpening,
 )
+from metakat.toc.engines.core.toc_destination.models import TocDestinationResult
+from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import _entry_texts, build_hierarchy
 
 
 def test_article_aligns_title_without_box_and_excludes_toc_from_destinations(tmp_path):
@@ -40,36 +41,32 @@ def test_article_aligns_title_without_box_and_excludes_toc_from_destinations(tmp
             (tmp_path / (stem + suffix)).touch()
         files.append(stem)
     title = DetectionEvidence("Independent article", 0.9, None, "toc")
-    proposal = DestinationPageEvidence(DetectionEvidence(title.text, 0.9, None, "opening"))
+    proposal = DestinationEntry(DetectionEvidence(title.text, 0.9, None, "opening"))
     seen = []
 
     def destinations(pages):
         seen.extend(page.page_key for page in pages)
-        return (proposal,), ()
+        return TocDestinationResult(entries=(proposal,), page_numbers=None)
 
-    page_analysis = TocPageAnalysisEngineVLMArticleOpening({
-        "name": "toc_page_analysis_engine_vlm_article_opening", "local": {"model_dir": "model"},
-    })
-    page_analysis.propose = destinations
     engine = TocPipelineCoreEngine(
         {"name": "toc_core_engine_pipeline"},
-        toc_page_analysis_engine=page_analysis,
         toc_extraction_engine=SimpleNamespace(process=lambda _: TocBase((TocEntryBase("toc", title),))),
+        toc_destination_engine=SimpleNamespace(process=destinations),
         toc_alignment_engine=TocAlignmentEngineFuzzy({"name": "toc_alignment_engine_fuzzy"}),
     )
     result = engine.process([str(tmp_path / (stem + ".jpg")) for stem in files],
                             [str(tmp_path / (stem + ".xml")) for stem in files],
                             page_types=[("tableOfContents", 0.9), None, None])
     assert seen == ["opening", "body"]
-    assert result.chapters[0].page_start_key == "opening"
-    assert result.chapters[0].destination is proposal
+    assert result.entries[0].page_start_key == "opening"
+    assert result.entries[0].destination is proposal
 
 
 def test_article_binding_keeps_destination_metadata_and_page_provenance():
     issue, batch = uuid4(), uuid4()
     pages = {key: MetakatPage(id=uuid4(), batch_id=batch, batch_index=i, pageIndex=i, parent_id=issue)
              for i, key in enumerate(("toc", "opening"))}
-    destination = DestinationPageEvidence(
+    destination = DestinationEntry(
         title=DetectionEvidence("Nový text", 0.9, None, "opening", lang="cze"),
         subtitle=DetectionEvidence("Část", 0.9, None, "opening", lang="cze"),
         parallel_titles=(TocTitleVersion(title=DetectionEvidence("New text", 0.9, None, "opening", lang="eng")),),
@@ -151,25 +148,21 @@ def test_untitled_review_survives_alignment_and_binding_with_strict_provenance(t
     toc = TocBase(build_hierarchy([review], evidence, ["toc"]))
 
     def destinations(pages):
-        proposals = TocPageAnalysisEngineVLMArticleOpening._proposals(pages[0], [{**review, "titleInfo": None}])
+        proposals = TocDestinationEngineVLMArticleOpening._proposals(pages[0], [{**review, "titleInfo": None}])
         assert proposals[0].title is None
         assert proposals[0].reviewed_works[0].title.text == "Book"
-        return (proposals if with_opening else ()), ()
+        return TocDestinationResult(entries=(proposals if with_opening else ()), page_numbers=None)
 
-    page_analysis = TocPageAnalysisEngineVLMArticleOpening({
-        "name": "toc_page_analysis_engine_vlm_article_opening", "local": {"model_dir": "model"},
-    })
-    page_analysis.propose = destinations
     engine = TocPipelineCoreEngine(
         {"name": "toc_core_engine_pipeline"},
-        toc_page_analysis_engine=page_analysis,
         toc_extraction_engine=SimpleNamespace(process=lambda _: toc),
+        toc_destination_engine=SimpleNamespace(process=destinations),
         toc_alignment_engine=TocAlignmentEngineFuzzy({"name": "toc_alignment_engine_fuzzy"}),
     )
     result = engine.process([str(tmp_path / f"{stem}.jpg") for stem in ("toc", "opening")],
                             [str(tmp_path / f"{stem}.xml") for stem in ("toc", "opening")],
                             page_types=[("tableOfContents", 0.9), None])
-    resolved, = result.chapters
+    resolved, = result.entries
     assert resolved.page_start_key == ("opening" if with_opening else None)
     issue, batch = uuid4(), uuid4()
     pages = {key: MetakatPage(id=uuid4(), batch_id=batch, batch_index=i, pageIndex=i, parent_id=issue)

@@ -11,13 +11,11 @@ from metakat.toc.engines.core.toc_alignment.engine_fuzzy import (
     _toc_monotonicity_score,
     title_similarity,
 )
-from metakat.toc.engines.core.toc_page_analysis.models import (
-    DestinationPageEvidence,
-)
 from metakat.toc.engines.core.toc_page_number_parsers import (
     ArabicRomanTocPageNumberParser,
 )
 from metakat.toc.engines.core.models import (
+    DestinationEntry,
     TocEntryBase,
     TocPageInput,
     TocPageNumberKind,
@@ -225,14 +223,14 @@ def test_auto_mode_disables_constraints_for_nonmonotonic_toc(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Late", "page-8")),
-            DestinationPageEvidence(evidence("Early", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("Late", "page-8")),
+            DestinationEntry(evidence("Early", "page-4")),
         ),
         destination_page_numbers=page_numbers({8: "20", 4: "10"}),
     )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-8",
         "page-4",
     )
@@ -262,15 +260,15 @@ def test_yes_mode_forces_constraints_on_nonmonotonic_toc(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Late", "page-8")),
-            DestinationPageEvidence(evidence("Early", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("Late", "page-8")),
+            DestinationEntry(evidence("Early", "page-4")),
         ),
         destination_page_numbers=page_numbers({8: "20", 4: "10"}),
     )
 
-    assert result.chapters[0].page_start_key == "page-8"
-    assert result.chapters[1].page_start_key is None
+    assert result.entries[0].page_start_key == "page-8"
+    assert result.entries[1].page_start_key is None
 
 
 def test_unordered_mode_retains_nonmonotonic_anchor_candidates(
@@ -297,14 +295,14 @@ def test_unordered_mode_retains_nonmonotonic_anchor_candidates(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Late", "page-8")),
-            DestinationPageEvidence(evidence("Early", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("Late", "page-8")),
+            DestinationEntry(evidence("Early", "page-4")),
         ),
         destination_page_numbers=page_numbers({8: "10", 4: "20"}),
     )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-8",
         "page-4",
     )
@@ -334,16 +332,16 @@ def test_unordered_exact_match_ignores_anchor_bounds(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Anchor", "page-8")),
-            DestinationPageEvidence(evidence("Different", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("Anchor", "page-8")),
+            DestinationEntry(evidence("Different", "page-4")),
         ),
         destination_page_numbers=page_numbers({8: "10", 4: "20"}),
     )
 
-    assert result.chapters[0].page_start_key == "page-8"
-    assert result.chapters[1].page_start_key == "page-4"
-    assert result.chapters[1].destination is None
+    assert result.entries[0].page_start_key == "page-8"
+    assert result.entries[1].page_start_key == "page-4"
+    assert result.entries[1].destination is None
 
 
 def test_unordered_many_to_one_does_not_require_title_order(
@@ -366,19 +364,19 @@ def test_unordered_many_to_one_does_not_require_title_order(
                 for title in ("A", "B")
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("B", "page-5", y=10)),
-            DestinationPageEvidence(evidence("A", "page-5", y=50)),
+        destination_entries=(
+            DestinationEntry(evidence("B", "page-5", y=10)),
+            DestinationEntry(evidence("A", "page-5", y=50)),
         ),
         destination_page_numbers=page_numbers({5: "10"}),
     )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-5",
         "page-5",
     )
     assert tuple(
-        chapter.destination.title.text for chapter in result.chapters
+        chapter.destination.title.text for chapter in result.entries
     ) == ("A", "B")
 
 
@@ -402,19 +400,19 @@ def test_unordered_many_to_one_canonicalizes_equal_title_pairings(
                 for _ in range(2)
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Shared", "page-5", y=10)),
-            DestinationPageEvidence(evidence("Shared", "page-5", y=50)),
+        destination_entries=(
+            DestinationEntry(evidence("Shared", "page-5", y=10)),
+            DestinationEntry(evidence("Shared", "page-5", y=50)),
         ),
         destination_page_numbers=page_numbers({5: "10"}),
     )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-5",
         "page-5",
     )
     assert tuple(
-        chapter.destination.title.bbox.y for chapter in result.chapters
+        chapter.destination.title.bbox.y for chapter in result.entries
     ) == (10, 50)
 
 
@@ -438,14 +436,14 @@ def test_unordered_many_to_many_allows_decreasing_pages(
                 for title in ("A", "B")
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("A", "page-8")),
-            DestinationPageEvidence(evidence("B", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("A", "page-8")),
+            DestinationEntry(evidence("B", "page-4")),
         ),
         destination_page_numbers=page_numbers({8: "10", 4: "10"}),
     )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-8",
         "page-4",
     )
@@ -462,14 +460,14 @@ def test_unordered_title_fallback_is_global(fuzzy_engine, evidence):
                 TocEntryBase("toc", evidence("Middle", "toc")),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Middle", "page-3")),
+        destination_entries=(
+            DestinationEntry(evidence("Middle", "page-3")),
         ),
         destination_page_numbers=(),
     )
 
-    assert result.chapters[0].page_start_key is None
-    assert result.chapters[1].page_start_key == "page-3"
+    assert result.entries[0].page_start_key is None
+    assert result.entries[1].page_start_key == "page-3"
 
 
 def test_unordered_title_candidates_are_canonicalized(fuzzy_engine, evidence):
@@ -483,14 +481,14 @@ def test_unordered_title_candidates_are_canonicalized(fuzzy_engine, evidence):
                 for _ in range(2)
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Shared", "page-2")),
-            DestinationPageEvidence(evidence("Shared", "page-3")),
+        destination_entries=(
+            DestinationEntry(evidence("Shared", "page-2")),
+            DestinationEntry(evidence("Shared", "page-3")),
         ),
         destination_page_numbers=(),
     )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-2",
         "page-3",
     )
@@ -520,15 +518,15 @@ def test_unordered_range_end_ignores_following_anchor(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Range", "page-8")),
-            DestinationPageEvidence(evidence("Earlier", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("Range", "page-8")),
+            DestinationEntry(evidence("Earlier", "page-4")),
         ),
         destination_page_numbers=page_numbers({8: "10", 12: "12", 4: "20"}),
     )
 
-    assert result.chapters[0].page_start_key == "page-8"
-    assert result.chapters[0].page_end_key == "page-12"
+    assert result.entries[0].page_start_key == "page-8"
+    assert result.entries[0].page_end_key == "page-12"
 
 
 def test_chapter_page_number_parser_public_parse_io():
@@ -655,7 +653,7 @@ def test_alignment_preserves_raw_toc_evidence(
 ):
     engine = fuzzy_engine()
     reference = TocBase(
-        chapters=(
+        entries=(
             TocEntryBase(
                 toc_page_key="page-0",
                 title_toc_page=evidence("Introduction", "page-0"),
@@ -665,7 +663,7 @@ def test_alignment_preserves_raw_toc_evidence(
         )
     )
     destinations = (
-        DestinationPageEvidence(
+        DestinationEntry(
             title=evidence("INTRODUCTION", "page-15")
         ),
     )
@@ -673,12 +671,12 @@ def test_alignment_preserves_raw_toc_evidence(
     result = engine.process(
         pages=_pages(16),
         reference_toc=reference,
-        destination_chapters=destinations,
+        destination_entries=destinations,
         destination_page_numbers=page_numbers({15: "XIV"}),
     )
 
     assert isinstance(result, TocResult)
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.subtitle_toc_page.text == "Background"
     assert chapter.page_number_toc_page.text == "XIV"
     assert chapter.page_start_key == "page-15"
@@ -695,10 +693,10 @@ def test_an_entry_with_a_subtitle_matches_a_heading_with_or_without_it(evidence)
     )
 
     assert _entry_title(entry) == "Introduction Background"
-    assert _match_score(DestinationPageEvidence(evidence("INTRODUCTION", "page-1")), entry) == title_similarity("INTRODUCTION", "Introduction") == 1.0
-    assert _match_score(DestinationPageEvidence(evidence("INTR. BACKGROUND", "page-1")), entry) == pytest.approx(
+    assert _match_score(DestinationEntry(evidence("INTRODUCTION", "page-1")), entry) == title_similarity("INTRODUCTION", "Introduction") == 1.0
+    assert _match_score(DestinationEntry(evidence("INTR. BACKGROUND", "page-1")), entry) == pytest.approx(
         title_similarity("INTR. BACKGROUND", "Introduction Background"))
-    assert _match_score(DestinationPageEvidence(evidence("INTR. BACKGROUND", "page-1")), entry) > title_similarity("INTR. BACKGROUND", "Introduction")
+    assert _match_score(DestinationEntry(evidence("INTR. BACKGROUND", "page-1")), entry) > title_similarity("INTR. BACKGROUND", "Introduction")
 
 
 def test_alignment_preserves_normalized_toc_page_number_evidence(
@@ -723,12 +721,12 @@ def test_alignment_preserves_normalized_toc_page_number_evidence(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Chapter", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("Chapter", "page-4")),
         ),
     )
 
-    normalized = result.chapters[0].page_number_toc_page
+    normalized = result.entries[0].page_number_toc_page
     assert normalized.text == "str. 004"
     assert normalized.output_text() == "4"
     assert normalized.confidence == source_evidence.confidence
@@ -753,18 +751,18 @@ def test_duplicate_physical_number_requires_a_title_match(
         )
     )
     destinations = (
-        DestinationPageEvidence(evidence("First chapter", "page-4")),
-        DestinationPageEvidence(evidence("SECOND CHAPTER", "page-8")),
+        DestinationEntry(evidence("First chapter", "page-4")),
+        DestinationEntry(evidence("SECOND CHAPTER", "page-8")),
     )
 
     result = engine.process(
         pages=_pages(10),
         destination_page_numbers=page_numbers({4: "10", 8: "10"}),
         reference_toc=reference,
-        destination_chapters=destinations,
+        destination_entries=destinations,
     )
 
-    assert result.chapters[0].page_start_key == "page-8"
+    assert result.entries[0].page_start_key == "page-8"
 
 
 def test_one_to_many_multiple_title_matches_do_not_create_anchor(
@@ -790,11 +788,11 @@ def test_one_to_many_multiple_title_matches_do_not_create_anchor(
             pages=_pages(10),
             destination_page_numbers=page_numbers({4: "10", 8: "10"}),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(
+            destination_entries=(
+                DestinationEntry(
                     evidence("Repeated chapter", "page-4")
                 ),
-                DestinationPageEvidence(
+                DestinationEntry(
                     evidence("REPEATED CHAPTER", "page-8")
                 ),
             ),
@@ -804,8 +802,8 @@ def test_one_to_many_multiple_title_matches_do_not_create_anchor(
         "Anchor support is enabled, but no consistent page-number "
         "anchors were selected" in _log_output(caplog)
     )
-    assert result.chapters[0].page_start_key == "page-4"
-    assert result.chapters[0].destination.title.page_key == "page-4"
+    assert result.entries[0].page_start_key == "page-4"
+    assert result.entries[0].destination.title.page_key == "page-4"
 
 
 def test_one_to_many_ideal_position_precedes_better_title_match(
@@ -836,16 +834,16 @@ def test_one_to_many_ideal_position_precedes_better_title_match(
             {20: "10", 25: "15", 26: "15", 30: "20"}
         ),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("First", "page-20")),
-            DestinationPageEvidence(evidence("Meddle", "page-25")),
-            DestinationPageEvidence(evidence("Middle", "page-26")),
-            DestinationPageEvidence(evidence("Last", "page-30")),
+        destination_entries=(
+            DestinationEntry(evidence("First", "page-20")),
+            DestinationEntry(evidence("Meddle", "page-25")),
+            DestinationEntry(evidence("Middle", "page-26")),
+            DestinationEntry(evidence("Last", "page-30")),
         ),
     )
 
-    assert result.chapters[1].page_start_key == "page-25"
-    assert result.chapters[1].destination.title.page_key == "page-25"
+    assert result.entries[1].page_start_key == "page-25"
+    assert result.entries[1].destination.title.page_key == "page-25"
 
 
 def test_exact_one_to_many_does_not_fall_through_to_off_number_title(
@@ -868,13 +866,13 @@ def test_exact_one_to_many_does_not_fall_through_to_off_number_title(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Expected", "page-2")),
+        destination_entries=(
+            DestinationEntry(evidence("Expected", "page-2")),
         ),
     )
 
-    assert result.chapters[0].page_start_key is None
-    assert result.chapters[0].destination is None
+    assert result.entries[0].page_start_key is None
+    assert result.entries[0].destination is None
 
 
 def test_many_to_many_number_group_does_not_create_anchors(
@@ -905,9 +903,9 @@ def test_many_to_many_number_group_does_not_create_anchors(
             pages=_pages(10),
             destination_page_numbers=page_numbers({4: "10", 8: "10"}),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(evidence("First", "page-4")),
-                DestinationPageEvidence(evidence("Second", "page-8")),
+            destination_entries=(
+                DestinationEntry(evidence("First", "page-4")),
+                DestinationEntry(evidence("Second", "page-8")),
             ),
         )
 
@@ -917,8 +915,8 @@ def test_many_to_many_number_group_does_not_create_anchors(
         "Anchor support is enabled, but no consistent page-number "
         "anchors were selected" in log_output
     )
-    assert result.chapters[0].page_start_key == "page-4"
-    assert result.chapters[1].page_start_key == "page-8"
+    assert result.entries[0].page_start_key == "page-4"
+    assert result.entries[1].page_start_key == "page-8"
 
 
 def test_many_to_many_non_anchor_resolution_is_global_and_monotonic(
@@ -943,8 +941,8 @@ def test_many_to_many_non_anchor_resolution_is_global_and_monotonic(
         )
     )
     destinations = (
-        DestinationPageEvidence(evidence("destination-0", "page-4")),
-        DestinationPageEvidence(evidence("destination-1", "page-8")),
+        DestinationEntry(evidence("destination-0", "page-4")),
+        DestinationEntry(evidence("destination-1", "page-8")),
     )
     scores = {
         ("entry-0", "destination-0"): 0.80,
@@ -964,11 +962,11 @@ def test_many_to_many_non_anchor_resolution_is_global_and_monotonic(
             pages=_pages(10),
             destination_page_numbers=page_numbers({4: "10", 8: "10"}),
             reference_toc=reference,
-            destination_chapters=destinations,
+            destination_entries=destinations,
         )
 
-    assert result.chapters[0].page_start_key == "page-4"
-    assert result.chapters[1].page_start_key == "page-8"
+    assert result.entries[0].page_start_key == "page-4"
+    assert result.entries[1].page_start_key == "page-8"
 
 
 def test_many_to_many_equal_assignments_use_canonical_order(
@@ -989,7 +987,7 @@ def test_many_to_many_equal_assignments_use_canonical_order(
         )
     )
     destinations = tuple(
-        DestinationPageEvidence(
+        DestinationEntry(
             evidence("Chapter", f"page-{position}", y=y)
         )
         for position in (4, 8)
@@ -1000,15 +998,15 @@ def test_many_to_many_equal_assignments_use_canonical_order(
         pages=_pages(10),
         destination_page_numbers=page_numbers({4: "10", 8: "10"}),
         reference_toc=reference,
-        destination_chapters=destinations,
+        destination_entries=destinations,
     )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-4",
         "page-4",
     )
     assert tuple(
-        chapter.destination.title.bbox.y for chapter in result.chapters
+        chapter.destination.title.bbox.y for chapter in result.entries
     ) == (10, 50)
 
 
@@ -1038,15 +1036,15 @@ def test_many_to_one_non_anchors_all_resolve_without_title_matches(
         pages=_pages(7),
         destination_page_numbers=page_numbers({5: "10"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Different", "page-5")),
+        destination_entries=(
+            DestinationEntry(evidence("Different", "page-5")),
         ),
     )
 
-    assert result.chapters[0].page_start_key == "page-5"
-    assert result.chapters[1].page_start_key == "page-5"
-    assert result.chapters[0].destination is None
-    assert result.chapters[1].destination is None
+    assert result.entries[0].page_start_key == "page-5"
+    assert result.entries[1].page_start_key == "page-5"
+    assert result.entries[0].destination is None
+    assert result.entries[1].destination is None
 
 
 def test_ordered_assignment_maximizes_anchor_count_before_similarity(
@@ -1059,8 +1057,8 @@ def test_ordered_assignment_maximizes_anchor_count_before_similarity(
         (1, TocEntryBase("toc", evidence("entry-1", "toc"))),
     )
     destinations = (
-        DestinationPageEvidence(evidence("destination-0", "page", y=10)),
-        DestinationPageEvidence(evidence("destination-1", "page", y=50)),
+        DestinationEntry(evidence("destination-0", "page", y=10)),
+        DestinationEntry(evidence("destination-1", "page", y=50)),
     )
     scores = {
         ("entry-0", "destination-0"): 0.90,
@@ -1095,9 +1093,9 @@ def test_ordered_assignment_follows_destination_y_order(fuzzy_engine, evidence):
         (1, TocEntryBase("toc", evidence("entry-1", "toc"))),
     )
     destinations = (
-        DestinationPageEvidence(evidence("upper", "page", y=40)),
-        DestinationPageEvidence(evidence("middle", "page", y=60)),
-        DestinationPageEvidence(evidence("lower", "page", y=80)),
+        DestinationEntry(evidence("upper", "page", y=40)),
+        DestinationEntry(evidence("middle", "page", y=60)),
+        DestinationEntry(evidence("lower", "page", y=80)),
     )
     scores = {
         ("entry-0", "upper"): 0.80,
@@ -1131,7 +1129,7 @@ def test_ordered_assignment_tie_prefers_earliest_destination_sequence(evidence):
         (1, TocEntryBase("toc", evidence("entry-1", "toc"))),
     )
     destinations = tuple(
-        DestinationPageEvidence(
+        DestinationEntry(
             evidence(f"destination-{index}", "page", y=10 + index * 20)
         )
         for index in range(3)
@@ -1180,7 +1178,7 @@ def test_anchor_confidence_sums_all_supporting_evidence(
         **toc_page_number_fields("10", "toc", confidence=0.1),
     )
     destinations = (
-        DestinationPageEvidence(
+        DestinationEntry(
             evidence("Chapter", "page-3", confidence=0.3)
         ),
     )
@@ -1219,11 +1217,11 @@ def test_unique_page_number_aligns_without_destination_titles(
     result = engine.process(
         pages=_pages(5),
         reference_toc=reference,
-        destination_chapters=None,
+        destination_entries=None,
         destination_page_numbers=page_numbers({3: "10"}),
     )
 
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.page_start_key == "page-3"
     assert chapter.destination is None
 
@@ -1252,14 +1250,14 @@ def test_unique_exact_number_precedes_off_number_title_match(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Different chapter", "page-3")),
-            DestinationPageEvidence(evidence("Expected chapter", "page-4")),
+        destination_entries=(
+            DestinationEntry(evidence("Different chapter", "page-3")),
+            DestinationEntry(evidence("Expected chapter", "page-4")),
         ),
         destination_page_numbers=page_numbers({3: "10"}),
     )
 
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.page_start_key == "page-3"
     assert chapter.destination is None
 
@@ -1286,21 +1284,21 @@ def test_exact_one_to_one_title_prefers_width_then_reading_order(
         result = engine.process(
             pages=_pages(5),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(
+            destination_entries=(
+                DestinationEntry(
                     evidence("Chapter", "page-3", y=10, width=100)
                 ),
-                DestinationPageEvidence(
+                DestinationEntry(
                     evidence("CHAPTER", "page-3", y=50, width=140)
                 ),
-                DestinationPageEvidence(
+                DestinationEntry(
                     evidence("Chapter", "page-3", y=30, width=140)
                 ),
             ),
             destination_page_numbers=page_numbers({3: "10"}),
         )
 
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.page_start_key == "page-3"
     assert chapter.destination.title.text == "Chapter"
     assert chapter.destination.title.bbox.width == 140
@@ -1319,7 +1317,7 @@ def test_destination_page_numbers_must_reference_unique_input_pages(
     common = {
         "pages": _pages(2),
         "reference_toc": TocBase(()),
-        "destination_chapters": (),
+        "destination_entries": (),
     }
 
     with pytest.raises(ValueError, match="duplicate page_key"):
@@ -1358,12 +1356,12 @@ def test_alignment_accepts_both_evidence_collections_empty(
         result = engine.process(
             pages=_pages(2),
             reference_toc=reference,
-            destination_chapters=(),
+            destination_entries=(),
             destination_page_numbers=(),
         )
 
     assert _log_output(caplog)
-    assert result.chapters[0].page_start_key is None
+    assert result.entries[0].page_start_key is None
 
 
 def test_chapters_may_share_a_page_but_not_a_heading_detection(
@@ -1389,10 +1387,10 @@ def test_chapters_may_share_a_page_but_not_a_heading_detection(
         )
     )
     destinations = (
-        DestinationPageEvidence(
+        DestinationEntry(
             evidence("VOLUME HEADING", "page-5", y=10)
         ),
-        DestinationPageEvidence(
+        DestinationEntry(
             evidence("SECTION HEADING", "page-5", y=50)
         ),
     )
@@ -1401,10 +1399,10 @@ def test_chapters_may_share_a_page_but_not_a_heading_detection(
         pages=_pages(7),
         destination_page_numbers=page_numbers({5: "10"}),
         reference_toc=reference,
-        destination_chapters=destinations,
+        destination_entries=destinations,
     )
 
-    root = result.chapters[0]
+    root = result.entries[0]
     assert root.page_start_key == "page-5"
     assert root.children[0].page_start_key == "page-5"
     assert root.destination.title.text == "VOLUME HEADING"
@@ -1439,15 +1437,15 @@ def test_anchor_chain_prefers_title_supported_monotonic_solution(
             pages=_pages(14),
             destination_page_numbers=page_numbers({5: "2", 10: "1", 12: "3"}),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(evidence("First", "page-10")),
-                DestinationPageEvidence(evidence("Third", "page-12")),
+            destination_entries=(
+                DestinationEntry(evidence("First", "page-10")),
+                DestinationEntry(evidence("Third", "page-12")),
             ),
         )
 
-    assert result.chapters[0].page_start_key == "page-10"
-    assert result.chapters[1].page_start_key is None
-    assert result.chapters[2].page_start_key == "page-12"
+    assert result.entries[0].page_start_key == "page-10"
+    assert result.entries[1].page_start_key is None
+    assert result.entries[2].page_start_key == "page-12"
     assert (
         "Failed to resolve non-anchor TOC entry by unified solver: entry=1"
         in _log_output(caplog)
@@ -1483,11 +1481,11 @@ def test_mismatched_anchor_offsets_use_the_physical_interval(
         )
     )
     destinations = (
-        DestinationPageEvidence(evidence("First", "page-20")),
-        DestinationPageEvidence(evidence("Middle", "page-25", height=20)),
-        DestinationPageEvidence(evidence("Middle", "page-31", height=40)),
-        DestinationPageEvidence(evidence("Last", "page-32")),
-        DestinationPageEvidence(evidence("Middle", "page-33", height=60)),
+        DestinationEntry(evidence("First", "page-20")),
+        DestinationEntry(evidence("Middle", "page-25", height=20)),
+        DestinationEntry(evidence("Middle", "page-31", height=40)),
+        DestinationEntry(evidence("Last", "page-32")),
+        DestinationEntry(evidence("Middle", "page-33", height=60)),
     )
 
     with caplog.at_level(logging.INFO, logger=ALIGNMENT_LOGGER):
@@ -1495,12 +1493,12 @@ def test_mismatched_anchor_offsets_use_the_physical_interval(
             pages=_pages(34),
             destination_page_numbers=page_numbers({20: "10", 32: "20"}),
             reference_toc=reference,
-            destination_chapters=destinations,
+            destination_entries=destinations,
         )
 
-    assert result.chapters[0].page_start_key == "page-20"
-    assert result.chapters[0].children[0].page_start_key == "page-31"
-    assert result.chapters[1].page_start_key == "page-32"
+    assert result.entries[0].page_start_key == "page-20"
+    assert result.entries[0].children[0].page_start_key == "page-31"
+    assert result.entries[1].page_start_key == "page-32"
     log_output = _log_output(caplog)
     assert "Selected TOC anchor: entry=0" in log_output
     assert "Selected TOC anchor: entry=2" in log_output
@@ -1549,19 +1547,19 @@ def test_matching_anchor_offsets_keep_the_tolerance_constraint(
         pages=_pages(32),
         destination_page_numbers=page_numbers({20: "10", 30: "20"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("First", "page-20")),
-            DestinationPageEvidence(
+        destination_entries=(
+            DestinationEntry(evidence("First", "page-20")),
+            DestinationEntry(
                 evidence("Middle", "page-25", height=20)
             ),
-            DestinationPageEvidence(
+            DestinationEntry(
                 evidence("Middle", "page-29", height=40)
             ),
-            DestinationPageEvidence(evidence("Last", "page-30")),
+            DestinationEntry(evidence("Last", "page-30")),
         ),
     )
 
-    assert result.chapters[0].children[0].page_start_key == "page-25"
+    assert result.entries[0].children[0].page_start_key == "page-25"
 
 
 def test_anchor_derived_position_resolves_without_title_match(
@@ -1592,13 +1590,13 @@ def test_anchor_derived_position_resolves_without_title_match(
             pages=_pages(32),
             destination_page_numbers=page_numbers({20: "10", 30: "20"}),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(evidence("First", "page-20")),
-                DestinationPageEvidence(evidence("Last", "page-30")),
+            destination_entries=(
+                DestinationEntry(evidence("First", "page-20")),
+                DestinationEntry(evidence("Last", "page-30")),
             ),
         )
 
-    middle = result.chapters[1]
+    middle = result.entries[1]
     assert middle.page_start_key == "page-25"
     assert middle.destination is None
     log_output = _log_output(caplog)
@@ -1637,14 +1635,14 @@ def test_disabled_anchors_use_the_unified_solver_without_offsets(
             pages=_pages(32),
             destination_page_numbers=page_numbers({20: "10", 30: "20"}),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(evidence("First", "page-20")),
-                DestinationPageEvidence(evidence("Middle", "page-25")),
-                DestinationPageEvidence(evidence("Last", "page-30")),
+            destination_entries=(
+                DestinationEntry(evidence("First", "page-20")),
+                DestinationEntry(evidence("Middle", "page-25")),
+                DestinationEntry(evidence("Last", "page-30")),
             ),
         )
 
-    assert tuple(chapter.page_start_key for chapter in result.chapters) == (
+    assert tuple(chapter.page_start_key for chapter in result.entries) == (
         "page-20",
         "page-25",
         "page-30",
@@ -1684,15 +1682,15 @@ def test_exact_number_resolution_precedes_total_resolution_count(
                 TocEntryBase("toc", evidence("Third", "toc")),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Second", "page-2")),
-            DestinationPageEvidence(evidence("Third", "page-3")),
+        destination_entries=(
+            DestinationEntry(evidence("Second", "page-2")),
+            DestinationEntry(evidence("Third", "page-3")),
         ),
     )
 
-    assert result.chapters[0].page_start_key == "page-8"
-    assert result.chapters[1].page_start_key is None
-    assert result.chapters[2].page_start_key is None
+    assert result.entries[0].page_start_key == "page-8"
+    assert result.entries[1].page_start_key is None
+    assert result.entries[2].page_start_key is None
 
 
 def test_distant_title_keeps_anchor_derived_position(
@@ -1721,14 +1719,14 @@ def test_distant_title_keeps_anchor_derived_position(
         pages=_pages(32),
         destination_page_numbers=page_numbers({20: "10", 30: "20"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("First", "page-20")),
-            DestinationPageEvidence(evidence("Middle", "page-29")),
-            DestinationPageEvidence(evidence("Last", "page-30")),
+        destination_entries=(
+            DestinationEntry(evidence("First", "page-20")),
+            DestinationEntry(evidence("Middle", "page-29")),
+            DestinationEntry(evidence("Last", "page-30")),
         ),
     )
 
-    middle = result.chapters[1]
+    middle = result.entries[1]
     assert middle.page_start_key == "page-25"
     assert middle.destination is None
 
@@ -1759,14 +1757,14 @@ def test_title_within_tolerance_precedes_anchor_position_fallback(
         pages=_pages(32),
         destination_page_numbers=page_numbers({20: "10", 30: "20"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("First", "page-20")),
-            DestinationPageEvidence(evidence("Middle", "page-26")),
-            DestinationPageEvidence(evidence("Last", "page-30")),
+        destination_entries=(
+            DestinationEntry(evidence("First", "page-20")),
+            DestinationEntry(evidence("Middle", "page-26")),
+            DestinationEntry(evidence("Last", "page-30")),
         ),
     )
 
-    middle = result.chapters[1]
+    middle = result.entries[1]
     assert middle.page_start_key == "page-26"
     assert middle.destination.title.page_key == "page-26"
 
@@ -1792,10 +1790,10 @@ def test_failed_title_fallback_logs_final_reason(
                     ),
                 )
             ),
-            destination_chapters=(),
+            destination_entries=(),
         )
 
-    assert result.chapters[0].page_start_key is None
+    assert result.entries[0].page_start_key is None
     log_output = _log_output(caplog)
     assert "Generating unified resolution candidates: entry=0" in log_output
     assert (
@@ -1837,19 +1835,19 @@ def test_one_compatible_anchor_still_supplies_the_offset(
         pages=_pages(32),
         destination_page_numbers=page_numbers({10: "X", 30: "20"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Roman", "page-10")),
-            DestinationPageEvidence(
+        destination_entries=(
+            DestinationEntry(evidence("Roman", "page-10")),
+            DestinationEntry(
                 evidence("Middle", "page-20", height=40)
             ),
-            DestinationPageEvidence(
+            DestinationEntry(
                 evidence("Middle", "page-25", height=20)
             ),
-            DestinationPageEvidence(evidence("Arabic", "page-30")),
+            DestinationEntry(evidence("Arabic", "page-30")),
         ),
     )
 
-    assert result.chapters[1].page_start_key == "page-25"
+    assert result.entries[1].page_start_key == "page-25"
 
 
 def test_no_compatible_offsets_use_a_complete_anchor_interval(
@@ -1878,14 +1876,14 @@ def test_no_compatible_offsets_use_a_complete_anchor_interval(
         pages=_pages(32),
         destination_page_numbers=page_numbers({10: "X", 30: "XX"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Roman start", "page-10")),
-            DestinationPageEvidence(evidence("Arabic middle", "page-24")),
-            DestinationPageEvidence(evidence("Roman end", "page-30")),
+        destination_entries=(
+            DestinationEntry(evidence("Roman start", "page-10")),
+            DestinationEntry(evidence("Arabic middle", "page-24")),
+            DestinationEntry(evidence("Roman end", "page-30")),
         ),
     )
 
-    assert result.chapters[1].page_start_key == "page-24"
+    assert result.entries[1].page_start_key == "page-24"
 
 
 def test_incompatible_preceding_anchor_supplies_a_one_sided_bound(
@@ -1914,16 +1912,16 @@ def test_incompatible_preceding_anchor_supplies_a_one_sided_bound(
         pages=_pages(24),
         destination_page_numbers=page_numbers({10: "X"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(
+        destination_entries=(
+            DestinationEntry(
                 evidence("Arabic", "page-5", height=40)
             ),
-            DestinationPageEvidence(evidence("Roman", "page-10")),
-            DestinationPageEvidence(evidence("Arabic", "page-20")),
+            DestinationEntry(evidence("Roman", "page-10")),
+            DestinationEntry(evidence("Arabic", "page-20")),
         ),
     )
 
-    assert result.chapters[1].page_start_key == "page-20"
+    assert result.entries[1].page_start_key == "page-20"
 
 
 def test_incompatible_following_anchor_supplies_a_one_sided_bound(
@@ -1952,18 +1950,18 @@ def test_incompatible_following_anchor_supplies_a_one_sided_bound(
         pages=_pages(28),
         destination_page_numbers=page_numbers({20: "XX"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(
+        destination_entries=(
+            DestinationEntry(
                 evidence("Arabic", "page-10", height=20)
             ),
-            DestinationPageEvidence(evidence("Roman", "page-20")),
-            DestinationPageEvidence(
+            DestinationEntry(evidence("Roman", "page-20")),
+            DestinationEntry(
                 evidence("Arabic", "page-25", height=40)
             ),
         ),
     )
 
-    assert result.chapters[0].page_start_key == "page-10"
+    assert result.entries[0].page_start_key == "page-10"
 
 
 def test_range_resolves_explicit_end_page(
@@ -1987,12 +1985,12 @@ def test_range_resolves_explicit_end_page(
         pages=_pages(24),
         destination_page_numbers=page_numbers({20: "10", 22: "12"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Range chapter", "page-20")),
+        destination_entries=(
+            DestinationEntry(evidence("Range chapter", "page-20")),
         ),
     )
 
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.page_start_key == "page-20"
     assert chapter.page_end_key == "page-22"
     assert chapter.page_number_toc_page.output_text() == "10-12"
@@ -2019,12 +2017,12 @@ def test_range_end_distance_tie_prefers_earlier_page_position(
         pages=_pages(24),
         destination_page_numbers=page_numbers({23: "12", 20: "10", 21: "12"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Range chapter", "page-20")),
+        destination_entries=(
+            DestinationEntry(evidence("Range chapter", "page-20")),
         ),
     )
 
-    assert result.chapters[0].page_end_key == "page-21"
+    assert result.entries[0].page_end_key == "page-21"
 
 
 def test_list_uses_first_number_for_anchor_and_preserves_full_list(
@@ -2047,12 +2045,12 @@ def test_list_uses_first_number_for_anchor_and_preserves_full_list(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Listed chapter", "page-20")),
+        destination_entries=(
+            DestinationEntry(evidence("Listed chapter", "page-20")),
         ),
     )
 
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.page_start_key == "page-20"
     assert chapter.page_end_key is None
     assert chapter.page_number_toc_page.output_text() == "10,12,14"
@@ -2078,12 +2076,12 @@ def test_descending_range_uses_start_as_single_number_anchor(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Chapter", "page-5")),
+        destination_entries=(
+            DestinationEntry(evidence("Chapter", "page-5")),
         ),
     )
 
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.page_start_key == "page-5"
     assert chapter.page_end_key is None
     assert chapter.page_number_toc_page.output_text() == "24"
@@ -2114,13 +2112,13 @@ def test_end_inference_infers_from_the_following_entry_and_document_end(
         pages=_pages(8),
         destination_page_numbers=page_numbers({3: "3", 6: "6"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("First", "page-3")),
-            DestinationPageEvidence(evidence("Second", "page-6")),
+        destination_entries=(
+            DestinationEntry(evidence("First", "page-3")),
+            DestinationEntry(evidence("Second", "page-6")),
         ),
     )
 
-    first, second = result.chapters
+    first, second = result.entries
     assert (first.page_start_key, first.page_end_key) == ("page-3", "page-5")
     assert (second.page_start_key, second.page_end_key) == ("page-6", "page-7")
 
@@ -2153,13 +2151,13 @@ def test_disabled_end_inference_leaves_implicit_ends_unresolved(
             pages=_pages(8),
             destination_page_numbers=page_numbers({3: "3", 6: "6"}),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(evidence("First", "page-3")),
-                DestinationPageEvidence(evidence("Second", "page-6")),
+            destination_entries=(
+                DestinationEntry(evidence("First", "page-3")),
+                DestinationEntry(evidence("Second", "page-6")),
             ),
         )
 
-    assert all(chapter.page_end_key is None for chapter in result.chapters)
+    assert all(chapter.page_end_key is None for chapter in result.entries)
     assert "infer_chapter_ends is disabled" in _log_output(caplog)
 
 
@@ -2191,13 +2189,13 @@ def test_end_inference_requires_the_configured_monotonicity_score(
             pages=_pages(10),
             destination_page_numbers=page_numbers({8: "20", 4: "10"}),
             reference_toc=reference,
-            destination_chapters=(
-                DestinationPageEvidence(evidence("Late", "page-8")),
-                DestinationPageEvidence(evidence("Early", "page-4")),
+            destination_entries=(
+                DestinationEntry(evidence("Late", "page-8")),
+                DestinationEntry(evidence("Early", "page-4")),
             ),
         )
 
-    assert all(chapter.page_end_key is None for chapter in result.chapters)
+    assert all(chapter.page_end_key is None for chapter in result.entries)
     assert "monotonicity score=0.5 is missing or below" in _log_output(caplog)
 
 
@@ -2220,19 +2218,19 @@ def test_null_end_inference_threshold_infers_without_a_usable_score(
         "pages": _pages(5),
         "destination_page_numbers": page_numbers({3: "10"}),
         "reference_toc": reference,
-        "destination_chapters": (
-            DestinationPageEvidence(evidence("Only chapter", "page-3")),
+        "destination_entries": (
+            DestinationEntry(evidence("Only chapter", "page-3")),
         ),
     }
 
     # A single TOC number yields no comparable sequence and therefore no score.
-    assert fuzzy_engine().process(**arguments).chapters[0].page_end_key is None
+    assert fuzzy_engine().process(**arguments).entries[0].page_end_key is None
 
     engine = fuzzy_engine(
         minimum_toc_monotonicity_score_for_end_inference=None
     )
 
-    assert engine.process(**arguments).chapters[0].page_end_key == "page-4"
+    assert engine.process(**arguments).entries[0].page_end_key == "page-4"
 
 
 def test_end_inference_stops_a_parent_at_a_following_entry_not_its_child(
@@ -2268,14 +2266,14 @@ def test_end_inference_stops_a_parent_at_a_following_entry_not_its_child(
         pages=_pages(9),
         destination_page_numbers=page_numbers({2: "2", 4: "4", 7: "7"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("First", "page-2")),
-            DestinationPageEvidence(evidence("Sub", "page-4")),
-            DestinationPageEvidence(evidence("Second", "page-7")),
+        destination_entries=(
+            DestinationEntry(evidence("First", "page-2")),
+            DestinationEntry(evidence("Sub", "page-4")),
+            DestinationEntry(evidence("Second", "page-7")),
         ),
     )
 
-    first, second = result.chapters
+    first, second = result.entries
     child = first.children[0]
     # The child has greater depth, so it cannot terminate its parent.
     assert first.page_end_key == "page-6"
@@ -2309,13 +2307,13 @@ def test_end_inference_never_overwrites_an_explicit_range_end(
         pages=_pages(10),
         destination_page_numbers=page_numbers({2: "2", 3: "3", 8: "8"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Range chapter", "page-2")),
-            DestinationPageEvidence(evidence("Later chapter", "page-8")),
+        destination_entries=(
+            DestinationEntry(evidence("Range chapter", "page-2")),
+            DestinationEntry(evidence("Later chapter", "page-8")),
         ),
     )
 
-    assert result.chapters[0].page_end_key == "page-3"
+    assert result.entries[0].page_end_key == "page-3"
 
 
 def test_titleless_entry_terminates_the_chapter_before_it(
@@ -2350,13 +2348,13 @@ def test_titleless_entry_terminates_the_chapter_before_it(
         pages=_pages(10),
         destination_page_numbers=page_numbers({2: "2", 5: "5", 8: "8"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("First", "page-2")),
-            DestinationPageEvidence(evidence("Second", "page-8")),
+        destination_entries=(
+            DestinationEntry(evidence("First", "page-2")),
+            DestinationEntry(evidence("Second", "page-8")),
         ),
     )
 
-    first, titleless, second = result.chapters
+    first, titleless, second = result.entries
     assert titleless.title_toc_page is None
     assert titleless.page_start_key == "page-5"
     # Without the number-only entry the first chapter would run to page-7.
@@ -2384,15 +2382,15 @@ def test_titleless_unique_number_resolves_without_destination_title(
         pages=_pages(7),
         destination_page_numbers=page_numbers({5: "10"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Detected title", "page-5")),
+        destination_entries=(
+            DestinationEntry(evidence("Detected title", "page-5")),
         ),
     )
 
-    assert len(result.chapters) == 1
-    assert result.chapters[0].title_toc_page is None
-    assert result.chapters[0].destination is None
-    assert result.chapters[0].page_start_key == "page-5"
+    assert len(result.entries) == 1
+    assert result.entries[0].title_toc_page is None
+    assert result.entries[0].destination is None
+    assert result.entries[0].page_start_key == "page-5"
 
 
 def test_numberless_title_match_can_share_exact_number_page(
@@ -2420,12 +2418,12 @@ def test_numberless_title_match_can_share_exact_number_page(
         pages=_pages(7),
         destination_page_numbers=page_numbers({5: "10"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Detected title", "page-5")),
+        destination_entries=(
+            DestinationEntry(evidence("Detected title", "page-5")),
         ),
     )
 
-    titleless_anchor, titled_entry = result.chapters
+    titleless_anchor, titled_entry = result.entries
     assert titleless_anchor.page_start_key == "page-5"
     assert titleless_anchor.destination is None
     assert titled_entry.page_start_key == "page-5"
@@ -2459,18 +2457,18 @@ def test_titleless_entry_is_returned_for_wrapper_pruning(
         pages=_pages(8),
         destination_page_numbers=page_numbers({5: "10", 6: "11"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Child", "page-6")),
+        destination_entries=(
+            DestinationEntry(evidence("Child", "page-6")),
         ),
     )
 
-    assert len(result.chapters) == 1
-    assert result.chapters[0].title_toc_page is None
-    assert result.chapters[0].destination is None
-    assert result.chapters[0].page_start_key == "page-5"
-    assert len(result.chapters[0].children) == 1
-    assert result.chapters[0].children[0].title_toc_page.text == "Child"
-    assert result.chapters[0].children[0].page_start_key == "page-6"
+    assert len(result.entries) == 1
+    assert result.entries[0].title_toc_page is None
+    assert result.entries[0].destination is None
+    assert result.entries[0].page_start_key == "page-5"
+    assert len(result.entries[0].children) == 1
+    assert result.entries[0].children[0].title_toc_page.text == "Child"
+    assert result.entries[0].children[0].page_start_key == "page-6"
 
 
 def test_without_anchors_title_matching_uses_the_whole_document(
@@ -2492,18 +2490,18 @@ def test_without_anchors_title_matching_uses_the_whole_document(
         pages=_pages(4),
         destination_page_numbers=page_numbers({1: "1", 3: "3"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(
+        destination_entries=(
+            DestinationEntry(
                 evidence("Chapter", "page-1", height=20)
             ),
-            DestinationPageEvidence(
+            DestinationEntry(
                 evidence("Chapter", "page-3", height=40)
             ),
         ),
     )
 
-    assert result.chapters[0].page_start_key == "page-3"
-    assert result.chapters[0].destination.title.page_key == "page-3"
+    assert result.entries[0].page_start_key == "page-3"
+    assert result.entries[0].destination.title.page_key == "page-3"
 
 
 def test_title_fallback_globally_maximizes_monotonic_matches(
@@ -2512,8 +2510,8 @@ def test_title_fallback_globally_maximizes_monotonic_matches(
 ):
     engine = fuzzy_engine()
     destinations = (
-        DestinationPageEvidence(evidence("destination-0", "page-2", y=10)),
-        DestinationPageEvidence(evidence("destination-1", "page-2", y=50)),
+        DestinationEntry(evidence("destination-0", "page-2", y=10)),
+        DestinationEntry(evidence("destination-1", "page-2", y=50)),
     )
     scores = {
         ("flexible", "destination-0"): 0.80,
@@ -2538,11 +2536,11 @@ def test_title_fallback_globally_maximizes_monotonic_matches(
                     TocEntryBase("toc", evidence("specific", "toc")),
                 )
             ),
-            destination_chapters=destinations,
+            destination_entries=destinations,
         )
 
     assert tuple(
-        chapter.destination.title.text for chapter in result.chapters
+        chapter.destination.title.text for chapter in result.entries
     ) == ("destination-0", "destination-1")
 
 
@@ -2552,8 +2550,8 @@ def test_title_fallback_global_assignment_enforces_monotonicity(
 ):
     engine = fuzzy_engine()
     destinations = (
-        DestinationPageEvidence(evidence("upper", "page-2", y=10)),
-        DestinationPageEvidence(evidence("lower", "page-2", y=50)),
+        DestinationEntry(evidence("upper", "page-2", y=10)),
+        DestinationEntry(evidence("lower", "page-2", y=50)),
     )
     scores = {
         ("first", "upper"): 0.0,
@@ -2578,11 +2576,11 @@ def test_title_fallback_global_assignment_enforces_monotonicity(
                     TocEntryBase("toc", evidence("second", "toc")),
                 )
             ),
-            destination_chapters=destinations,
+            destination_entries=destinations,
         )
 
-    assert result.chapters[0].destination.title.text == "lower"
-    assert result.chapters[1].destination is None
+    assert result.entries[0].destination.title.text == "lower"
+    assert result.entries[1].destination is None
 
 
 def test_unordered_title_fallback_does_not_enforce_monotonicity(
@@ -2591,8 +2589,8 @@ def test_unordered_title_fallback_does_not_enforce_monotonicity(
 ):
     engine = fuzzy_engine(toc_monotonic_order_constraints="no")
     destinations = (
-        DestinationPageEvidence(evidence("upper", "page-2", y=10)),
-        DestinationPageEvidence(evidence("lower", "page-2", y=50)),
+        DestinationEntry(evidence("upper", "page-2", y=10)),
+        DestinationEntry(evidence("lower", "page-2", y=50)),
     )
     scores = {
         ("first", "upper"): 0.0,
@@ -2617,11 +2615,11 @@ def test_unordered_title_fallback_does_not_enforce_monotonicity(
                     TocEntryBase("toc", evidence("second", "toc")),
                 )
             ),
-            destination_chapters=destinations,
+            destination_entries=destinations,
         )
 
     assert tuple(
-        chapter.destination.title.text for chapter in result.chapters
+        chapter.destination.title.text for chapter in result.entries
     ) == ("lower", "upper")
 
 
@@ -2643,13 +2641,13 @@ def test_title_fallback_uses_reading_order_as_final_tie_break(
         pages=_pages(4),
         destination_page_numbers=None,
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Chapter", "page-2", y=50)),
-            DestinationPageEvidence(evidence("Chapter", "page-2", y=10)),
+        destination_entries=(
+            DestinationEntry(evidence("Chapter", "page-2", y=50)),
+            DestinationEntry(evidence("Chapter", "page-2", y=10)),
         ),
     )
 
-    selected = result.chapters[0].destination.title
+    selected = result.entries[0].destination.title
     assert selected.page_key == "page-2"
     assert selected.bbox.y == 10
 
@@ -2674,13 +2672,13 @@ def test_unparsable_toc_number_uses_title_fallback(
         pages=_pages(4),
         destination_page_numbers=None,
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Chapter", "page-2")),
+        destination_entries=(
+            DestinationEntry(evidence("Chapter", "page-2")),
         ),
     )
 
-    assert result.chapters[0].page_start_key == "page-2"
-    assert result.chapters[0].page_number_toc_page.text == "unknown"
+    assert result.entries[0].page_start_key == "page-2"
+    assert result.entries[0].page_number_toc_page.text == "unknown"
 
 
 def test_unified_title_solver_uses_canonical_toc_order(
@@ -2707,13 +2705,13 @@ def test_unified_title_solver_uses_canonical_toc_order(
                 ),
             )
         ),
-        destination_chapters=(
-            DestinationPageEvidence(evidence("Shared", "page-2")),
+        destination_entries=(
+            DestinationEntry(evidence("Shared", "page-2")),
         ),
     )
 
-    assert result.chapters[0].page_start_key == "page-2"
-    assert result.chapters[1].page_start_key is None
+    assert result.entries[0].page_start_key == "page-2"
+    assert result.entries[1].page_start_key is None
 
 
 def test_rejected_numeric_fragment_cannot_anchor_but_is_preserved(
@@ -2737,15 +2735,15 @@ def test_rejected_numeric_fragment_cannot_anchor_but_is_preserved(
         pages=_pages(4),
         destination_page_numbers=page_numbers({1: "45"}),
         reference_toc=reference,
-        destination_chapters=(
-            DestinationPageEvidence(
+        destination_entries=(
+            DestinationEntry(
                 evidence("Different heading", "page-1")
             ),
-            DestinationPageEvidence(evidence("Chapter", "page-2")),
+            DestinationEntry(evidence("Chapter", "page-2")),
         ),
     )
 
-    chapter = result.chapters[0]
+    chapter = result.entries[0]
     assert chapter.page_start_key == "page-2"
     assert chapter.page_number_toc_page.text == "-45"
 
@@ -2759,11 +2757,11 @@ def test_attribute_alignment_disambiguates_generic_titles_by_agent(evidence):
         title_toc_page=evidence("Recenze", "toc"),
         agents_toc_page=(TocAgent(role=AgentRole.AUTHOR, name=evidence("Eva Malá", "toc")),),
     )
-    wrong_author = DestinationPageEvidence(
+    wrong_author = DestinationEntry(
         title=evidence("Recenze", "page-1"),
         agents=(TocAgent(role=AgentRole.AUTHOR, name=evidence("Jan Novák", "page-1")),),
     )
-    right_author = DestinationPageEvidence(
+    right_author = DestinationEntry(
         title=evidence("Recenze", "page-2"),
         agents=(TocAgent(role=AgentRole.AUTHOR, name=evidence("Eva Malá", "page-2")),),
     )
@@ -2778,12 +2776,12 @@ def test_attribute_alignment_matches_untitled_review_and_designation_fallback(ev
         title_toc_page=None,
         reviewed_works_toc_page=(TocReviewedWork(title=evidence("Modernita a holocaust", "toc")),),
     )
-    dest_review = DestinationPageEvidence(
+    dest_review = DestinationEntry(
         title=None,
         page_key="page-5",
         reviewed_works=(TocReviewedWork(title=evidence("Modernita a holocaust", "page-5")),),
     )
-    dest_heading_only = DestinationPageEvidence(
+    dest_heading_only = DestinationEntry(
         title=evidence("Modernita a holocaust", "page-5"),
     )
     assert _match_score(dest_review, review_entry) == 1.0
@@ -2794,6 +2792,6 @@ def test_attribute_alignment_matches_untitled_review_and_designation_fallback(ev
         title_toc_page=None,
         designation_toc_page=evidence("Kapitola III", "toc"),
     )
-    dest_chapter = DestinationPageEvidence(title=evidence("Kapitola III", "page-6"))
+    dest_chapter = DestinationEntry(title=evidence("Kapitola III", "page-6"))
     assert _match_score(dest_chapter, designation_entry) == 1.0
 

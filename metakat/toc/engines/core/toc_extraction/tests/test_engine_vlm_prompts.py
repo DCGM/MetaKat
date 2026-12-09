@@ -100,7 +100,7 @@ def test_the_toc_pages_are_read_in_one_request_into_the_hierarchy(toc_pages):
 
     toc = engine.process(toc_pages)
 
-    first, second, appendix = toc.chapters
+    first, second, appendix = toc.entries
     assert (first.toc_page_key, first.title_toc_page.text, first.part_number_toc_page.text) == ("0007", "Úvod", "I")
     assert first.title_toc_page.bbox == BoundingBox(140, 200, 100, 30)
     assert first.title_toc_page.alto == AltoRefs(blocks=("B",), lines=("BL2",), words=("B2W1",))
@@ -172,7 +172,7 @@ def test_the_main_version_is_the_one_not_flagged_translated_wherever_it_is_print
     reply["entries"][1]["titleInfo"].reverse()
     engine = TocExtractionEngineVLMPrompts(_config(), client=_Endpoint(reply).client())
 
-    second = engine.process(toc_pages).chapters[1]
+    second = engine.process(toc_pages).entries[1]
 
     assert (second.title_toc_page.text, second.title_toc_page.lang) == ("Les a voda", "cze")
     assert second.title_translated_toc_page is False
@@ -195,7 +195,7 @@ def test_article_profile_uses_shared_extraction_for_an_untitled_review(toc_pages
     endpoint = _Endpoint(reply)
     engine = TocExtractionEngineVLMPrompts(_config(prompt_profile="article"), client=endpoint.client())
 
-    [entry] = engine.process(toc_pages).chapters
+    [entry] = engine.process(toc_pages).entries
 
     assert entry.title_toc_page is None
     [work] = entry.reviewed_works_toc_page
@@ -223,7 +223,7 @@ def test_an_author_named_inside_the_title_takes_the_title_words(tmp_path):
     ]}
     engine = TocExtractionEngineVLMPrompts(_config(), client=_Endpoint(reply).client())
 
-    [entry] = engine.process([TocPageInput("0007", 6, tmp_path / "0007.jpg", tmp_path / "0007.xml")]).chapters
+    [entry] = engine.process([TocPageInput("0007", 6, tmp_path / "0007.jpg", tmp_path / "0007.xml")]).entries
 
     # The title stays whole, and the author takes its own words from it.
     assert (entry.title_toc_page.text, entry.title_toc_page.alto.words) == ("Erbenova Kytice", ("A1W0", "A1W1"))
@@ -246,7 +246,7 @@ def test_a_person_in_two_roles_is_located_for_each_with_their_terms_and_dates(tm
     ]}
     engine = TocExtractionEngineVLMPrompts(_config(), client=_Endpoint(reply).client())
 
-    [entry] = engine.process([TocPageInput("0007", 6, tmp_path / "0007.jpg", tmp_path / "0007.xml")]).chapters
+    [entry] = engine.process([TocPageInput("0007", 6, tmp_path / "0007.jpg", tmp_path / "0007.xml")]).entries
 
     for agent in entry.agents_toc_page:
         assert agent.name.alto.words == ("A1W1", "A1W2")
@@ -258,7 +258,7 @@ def test_a_page_without_ocr_text_is_read_from_its_image(toc_pages, tmp_path):
     (tmp_path / "0008.xml").write_text(_ALTO.format(blocks=""), encoding="utf-8")
     endpoint = _Endpoint({"entries": []})
 
-    assert TocExtractionEngineVLMPrompts(_config(), client=endpoint.client()).process(toc_pages).chapters == ()
+    assert TocExtractionEngineVLMPrompts(_config(), client=endpoint.client()).process(toc_pages).entries == ()
     text = endpoint.requests[0]["messages"][1]["content"][0]["text"]
     assert "=== Image 1 === OCR: not provided. Read the image directly." in " ".join(text.split())
 
@@ -266,7 +266,7 @@ def test_a_page_without_ocr_text_is_read_from_its_image(toc_pages, tmp_path):
 def test_no_valid_reply_gives_no_toc(toc_pages):
     engine = TocExtractionEngineVLMPrompts(_config(), client=_Endpoint("nope", '{"entries": 1}').client())
 
-    assert engine.process(toc_pages).chapters == ()
+    assert engine.process(toc_pages).entries == ()
 
 
 def test_the_call_is_reported_with_its_pages_whether_it_succeeds_or_not(toc_pages):
@@ -290,7 +290,7 @@ def test_an_entry_printed_with_only_its_designation_is_not_titled_by_it(tmp_path
     reply = {"entries": [{"tocPage": 0, "level": 1, "kind": "item", "partNumber": "3", "designation": "Kapitola 3",
                           "titleInfo": [], "agents": [], "etal": None, "pageReference": "40", "pages": ["40"]}]}
 
-    [chapter] = TocExtractionEngineVLMPrompts(_config(), client=_Endpoint(reply).client()).process([page]).chapters
+    [chapter] = TocExtractionEngineVLMPrompts(_config(), client=_Endpoint(reply).client()).process([page]).entries
 
     # The normalization makes its title from the designation.
     assert chapter.title_toc_page is None
@@ -302,7 +302,7 @@ def test_an_entry_printed_with_only_its_designation_is_not_titled_by_it(tmp_path
 
 
 def test_no_toc_pages_need_no_request():
-    assert TocExtractionEngineVLMPrompts(_config(), client=object()).process(()).chapters == ()
+    assert TocExtractionEngineVLMPrompts(_config(), client=object()).process(()).entries == ()
 
 
 @pytest.mark.parametrize("overrides, message", [
@@ -317,7 +317,7 @@ def test_invalid_configuration_is_rejected(overrides, message):
 
 def test_the_stage_is_registered():
     check_toc_pipeline_stages({
-        "page_analysis": {"name": "toc_page_analysis_engine_yolo_alto"},
+        "destination": {"name": "toc_destination_engine_yolo_alto"},
         "extraction": {"name": "toc_extraction_engine_vlm_prompts"},
         "alignment": {"name": "toc_alignment_engine_fuzzy"},
     })

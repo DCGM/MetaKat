@@ -7,8 +7,8 @@ from metakat.toc.engines.core.toc_core_engine import TocCoreEngine
 from metakat.toc.engines.core.toc_core_engine_pipeline import (
     TocPipelineCoreEngine,
 )
-from metakat.toc.engines.core.toc_page_analysis.models import (
-    TocPageAnalysisResult,
+from metakat.toc.engines.core.toc_destination.models import (
+    TocDestinationResult,
 )
 from metakat.toc.engines.core.definitions import load_toc_core_engine
 from metakat.toc.engines.core.models import (
@@ -57,7 +57,7 @@ def test_shared_toc_models_represent_base_and_aligned_results(evidence):
         toc_page_key="toc-1",
         title_toc_page=evidence("Root", "toc-1"),
     )
-    base_toc = TocBase(chapters=(base_chapter,))
+    base_toc = TocBase(entries=(base_chapter,))
     child = TocEntryResult(
         toc_page_key="toc-2",
         title_toc_page=evidence("Child", "toc-2"),
@@ -69,11 +69,11 @@ def test_shared_toc_models_represent_base_and_aligned_results(evidence):
         page_start_key="destination-1",
         children=(child,),
     )
-    toc = TocResult(chapters=(chapter,))
+    toc = TocResult(entries=(chapter,))
 
-    assert base_toc.chapters == (base_chapter,)
+    assert base_toc.entries == (base_chapter,)
     assert isinstance(chapter, TocEntryBase)
-    assert toc.chapters[0].children == (child,)
+    assert toc.entries[0].children == (child,)
 
 
 def test_extraction_model_does_not_accept_alignment_fields(evidence):
@@ -85,11 +85,11 @@ def test_extraction_model_does_not_accept_alignment_fields(evidence):
         )
 
 
-def test_page_analysis_evidence_capabilities_default_to_unavailable():
-    result = TocPageAnalysisResult(toc_pages=())
+def test_destination_evidence_capabilities_default_to_unavailable():
+    result = TocDestinationResult()
 
-    assert result.destination_chapters is None
-    assert result.destination_page_numbers is None
+    assert result.entries is None
+    assert result.page_numbers is None
 
 
 def test_base_retains_name_and_arbitrary_config(
@@ -157,7 +157,7 @@ def test_loader_dispatches_pipeline_from_directory_config(
         engine = load_toc_core_engine(read_engine_config(tmp_path))
 
     assert isinstance(engine, TocPipelineCoreEngine)
-    assert engine.toc_page_analysis_engine is stage
+    assert engine.toc_destination_engine is stage
     assert engine.toc_extraction_engine is stage
     assert engine.toc_alignment_engine is stage
 
@@ -179,7 +179,7 @@ def test_pipeline_rejects_old_stage_configuration_names(
         },
     )
 
-    with pytest.raises(ValueError, match="requires an object at 'page_analysis'"):
+    with pytest.raises(ValueError, match="requires an object at 'extraction'"):
         TocPipelineCoreEngine(read_engine_config(tmp_path))
 
 
@@ -192,11 +192,14 @@ def test_pipeline_rejects_old_registered_stage_engine_names(
         tmp_path,
         {
             "name": "toc_core_engine_pipeline",
-            "page_analysis": {
-                "name": "chapter_page_analysis_engine_yolo_alto",
+            "destination": {
+                "name": "toc_page_analysis_engine_yolo_alto",
             },
         },
     )
 
-    with pytest.raises(ValueError, match="Unknown page_analysis engine"):
-        TocPipelineCoreEngine(read_engine_config(tmp_path))
+    with pytest.raises(ValueError, match="Unknown destination engine"):
+        TocPipelineCoreEngine(
+            read_engine_config(tmp_path),
+            toc_extraction_engine=types.SimpleNamespace(),
+        )

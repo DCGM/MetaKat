@@ -9,17 +9,15 @@ from dataclasses import replace
 from typing import Any, Iterable, Sequence, TypedDict
 
 from metakat.toc.engines.core.models import (
-    TocPageInput,
+    DestinationEntry,
+    NormalizedTocPageNumberItem,
+    TocBase,
     TocEntryBase,
     TocEntryResult,
-    NormalizedChapterPageNumberItem,
-    TocBase,
+    TocPageInput,
     TocPageNumberEvidence,
     TocPageNumberKind,
     TocResult,
-)
-from metakat.toc.engines.core.toc_page_analysis.models import (
-    DestinationPageEvidence,
 )
 from metakat.toc.engines.core.pipeline_utils import (
     normalize_text,
@@ -199,7 +197,7 @@ class TocAlignmentEngineFuzzy:
         pages: Sequence[TocPageInput],
         toc_pages: Sequence[TocPageInput] = (),
         reference_toc: TocBase,
-        destination_chapters: Sequence[DestinationPageEvidence] | None,
+        destination_entries: Sequence[DestinationEntry] | None,
         destination_page_numbers: (
             Sequence[PhysicalPageNumberEvidence] | None
         ),
@@ -228,7 +226,7 @@ class TocAlignmentEngineFuzzy:
         )
 
         title_capability = _evidence_capability_status(
-            destination_chapters
+            destination_entries
         )
         page_number_capability = _evidence_capability_status(
             destination_page_numbers
@@ -239,7 +237,7 @@ class TocAlignmentEngineFuzzy:
             title_capability,
             page_number_capability,
         )
-        destination_chapters = tuple(destination_chapters or ())
+        destination_entries = tuple(destination_entries or ())
         destination_page_numbers = tuple(destination_page_numbers or ())
         position_by_key = {
             page.page_key: page.position for page in ordered_pages
@@ -251,7 +249,7 @@ class TocAlignmentEngineFuzzy:
         )
         destinations = tuple(
             sorted(
-                destination_chapters,
+                destination_entries,
                 key=lambda item: position_by_key.get(
                     item.resolved_page_key(),
                     len(ordered_pages),
@@ -456,26 +454,26 @@ class TocAlignmentEngineFuzzy:
                 children=tuple(rebuild(child) for child in entry.children),
             )
 
-        chapters = tuple(rebuild(root) for root in reference_toc.chapters)
+        entries = tuple(rebuild(root) for root in reference_toc.entries)
         logger.info(
-            "Chapter alignment retained %d anchor(s), assigned destination "
+            "TOC alignment retained %d anchor(s), assigned destination "
             "titles to %d titleless entry/entries, and returned %d root "
-            "chapter(s); resolved_starts=%d, unresolved_starts=%d, "
+            "entry/entries; resolved_starts=%d, unresolved_starts=%d, "
             "inferred_ends=%d",
             len(anchors),
             titleless_entries_with_destination_titles,
-            len(chapters),
+            len(entries),
             sum(
-                chapter.page_start_key is not None
-                for chapter in resolved_by_identity.values()
+                entry.page_start_key is not None
+                for entry in resolved_by_identity.values()
             ),
             sum(
-                chapter.page_start_key is None
-                for chapter in resolved_by_identity.values()
+                entry.page_start_key is None
+                for entry in resolved_by_identity.values()
             ),
             inferred_ends,
         )
-        return TocResult(chapters=chapters)
+        return TocResult(entries=entries)
 
     def _infer_chapter_ends(
         self,
@@ -517,7 +515,7 @@ class TocAlignmentEngineFuzzy:
             for child in entry.children:
                 visit(child, depth + 1)
 
-        for root in reference_toc.chapters:
+        for root in reference_toc.entries:
             visit(root, 0)
 
         # Index into the complete ordered document, selected TOC pages
@@ -639,7 +637,7 @@ class TocAlignmentEngineFuzzy:
         toc_number_by_entry: dict[int, TocPageNumberEvidence | None],
         physical_index: dict[NumberKey, list[TocPageInput]],
         physical_by_page: dict[str, PhysicalPageNumberEvidence],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
         destination_indices_by_page: dict[str, list[int]],
         *,
         enforce_toc_monotonic_order: bool,
@@ -862,7 +860,7 @@ class TocAlignmentEngineFuzzy:
         destination_index: int | None,
         title_score: float,
         entry: TocEntryBase,
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
         toc_number: TocPageNumberEvidence,
         physical_number: PhysicalPageNumberEvidence,
     ) -> _AnchorOption:
@@ -890,7 +888,7 @@ class TocAlignmentEngineFuzzy:
         self,
         entries: Sequence[tuple[int, TocEntryBase]],
         destination_indices: Iterable[int],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
         *,
         used: set[int] | None = None,
         enforce_toc_monotonic_order: bool,
@@ -1004,7 +1002,7 @@ class TocAlignmentEngineFuzzy:
     def _title_assignment_score(
         assignment: Sequence[_TitleAssignment],
         entries: Sequence[tuple[int, TocEntryBase]],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
     ) -> tuple[int, float, float]:
         entry_by_index = dict(entries)
         return (
@@ -1023,7 +1021,7 @@ class TocAlignmentEngineFuzzy:
         candidate: Sequence[_TitleAssignment],
         incumbent: Sequence[_TitleAssignment],
         entries: Sequence[tuple[int, TocEntryBase]],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
     ) -> bool:
         candidate_score = TocAlignmentEngineFuzzy._title_assignment_score(
             candidate,
@@ -1110,7 +1108,7 @@ class TocAlignmentEngineFuzzy:
         toc_number_by_entry: dict[int, TocPageNumberEvidence | None],
         physical_index: dict[NumberKey, list[TocPageInput]],
         anchors: dict[int, _AnchorOption],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
         destination_indices_by_page: dict[str, list[int]],
         used_destinations: set[int],
         position_by_key: dict[str, int],
@@ -1232,7 +1230,7 @@ class TocAlignmentEngineFuzzy:
         toc_number_by_entry: dict[int, TocPageNumberEvidence | None],
         physical_index: dict[NumberKey, list[TocPageInput]],
         anchors: dict[int, _AnchorOption],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
         destination_indices_by_page: dict[str, list[int]],
         used_destinations: set[int],
         position_by_key: dict[str, int],
@@ -1536,7 +1534,7 @@ class TocAlignmentEngineFuzzy:
     def _candidate_respects_fixed_anchors(
         candidate: _ResolutionCandidate,
         anchors: dict[int, _AnchorOption],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
     ) -> bool:
         for anchor_entry_index, anchor in anchors.items():
             if (
@@ -1581,7 +1579,7 @@ class TocAlignmentEngineFuzzy:
         self,
         entries: Sequence[TocEntryBase],
         candidates: Sequence[_ResolutionCandidate],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
         *,
         enforce_toc_monotonic_order: bool,
     ) -> list[_ResolutionCandidate]:
@@ -1815,18 +1813,6 @@ class TocAlignmentEngineFuzzy:
                 ),
             ),
             (
-                "maximum destination-title bbox height",
-                "max",
-                terms(
-                    lambda candidate: candidate["destination_index"]
-                    is not None,
-                    lambda candidate: _solver_float(
-                        _bbox_height(destinations[candidate["destination_index"]]),
-                        "destination-title bbox height",
-                    ),
-                ),
-            ),
-            (
                 "maximum title similarity",
                 "max",
                 terms(
@@ -1835,6 +1821,18 @@ class TocAlignmentEngineFuzzy:
                     lambda candidate: _solver_float(
                         candidate["title_score"],
                         "title similarity",
+                    ),
+                ),
+            ),
+            (
+                "maximum destination-title bbox height",
+                "max",
+                terms(
+                    lambda candidate: candidate["destination_index"]
+                    is not None,
+                    lambda candidate: _solver_float(
+                        _bbox_height(destinations[candidate["destination_index"]]),
+                        "destination-title bbox height",
                     ),
                 ),
             ),
@@ -1972,7 +1970,7 @@ class TocAlignmentEngineFuzzy:
     @staticmethod
     def _canonical_candidate_key(
         candidate: _ResolutionCandidate,
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
     ) -> tuple:
         destination_index = candidate["destination_index"]
         return (
@@ -2223,7 +2221,7 @@ class TocAlignmentEngineFuzzy:
         self,
         entry: TocEntryBase,
         destination_indices: Iterable[int],
-        destinations: Sequence[DestinationPageEvidence],
+        destinations: Sequence[DestinationEntry],
         *,
         used: set[int] | None = None,
     ) -> list[tuple[int, float]]:
@@ -2251,30 +2249,30 @@ class TocAlignmentEngineFuzzy:
         return matches
 
 
-def _destination_bbox(destination: DestinationPageEvidence):
+def _destination_bbox(destination: DestinationEntry):
     anchor = destination.anchor_evidence()
     return None if anchor is None else anchor.bbox
 
 
-def _destination_confidence(destination: DestinationPageEvidence) -> float:
+def _destination_confidence(destination: DestinationEntry) -> float:
     anchor = destination.anchor_evidence()
     return 0.0 if anchor is None else anchor.confidence
 
 
 def _destination_reading_order_key(
     destination_index: int,
-    destinations: Sequence[DestinationPageEvidence],
+    destinations: Sequence[DestinationEntry],
 ) -> tuple[float, float, int]:
     bbox = _destination_bbox(destinations[destination_index])
     return (math.inf, math.inf, destination_index) if bbox is None else (bbox.y, bbox.x, destination_index)
 
 
-def _bbox_height(destination: DestinationPageEvidence) -> float:
+def _bbox_height(destination: DestinationEntry) -> float:
     bbox = _destination_bbox(destination)
     return bbox.height if bbox is not None else 0.0
 
 
-def _bbox_width(destination: DestinationPageEvidence) -> float:
+def _bbox_width(destination: DestinationEntry) -> float:
     bbox = _destination_bbox(destination)
     return bbox.width if bbox is not None else 0.0
 
@@ -2344,7 +2342,7 @@ def _toc_title_strings(entry: TocEntryBase) -> list[str]:
     return texts
 
 
-def _destination_title_strings(destination: DestinationPageEvidence) -> list[str]:
+def _destination_title_strings(destination: DestinationEntry) -> list[str]:
     texts: list[str] = []
     if destination.title is not None:
         texts.append(destination.title.text)
@@ -2386,7 +2384,7 @@ def _best_similarity(left: Sequence[str], right: Sequence[str]) -> float:
     return max(title_similarity(a, b) for a in left for b in right)
 
 
-def _match_score(destination: DestinationPageEvidence, entry: TocEntryBase) -> float:
+def _match_score(destination: DestinationEntry, entry: TocEntryBase) -> float:
     """Attribute-based matching with preference rules:
     1. Title (+ subtitle, parallel titles) when both sides have titles.
     2. Reviewed works (primary when either side has no own title; also reinforces titled reviews,
@@ -2434,7 +2432,7 @@ def _entry_page_number(entry: TocEntryBase) -> str | None:
 
 def _toc_start_item(
     number: TocPageNumberEvidence | None,
-) -> NormalizedChapterPageNumberItem | None:
+) -> NormalizedTocPageNumberItem | None:
     if number is None or not number.normalized_items:
         return None
     return number.normalized_items[0]
@@ -2577,7 +2575,7 @@ def flatten_toc(
         for child in entry.children:
             visit(child)
 
-    for root in reference_toc.chapters:
+    for root in reference_toc.entries:
         visit(root)
     return tuple(result)
 

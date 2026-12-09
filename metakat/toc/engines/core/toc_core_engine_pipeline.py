@@ -24,11 +24,11 @@ from metakat.toc.engines.core.toc_alignment import (
 from metakat.toc.engines.core.toc_extraction import (
     TocExtractionEngine,
 )
-from metakat.toc.engines.core.toc_page_analysis import (
-    DestinationPageEvidence,
-    TocPageAnalysisEngine,
-    TocPageAnalysisResult,
+from metakat.toc.engines.core.toc_destination import (
+    DestinationEntry,
+    TocDestinationEngine,
 )
+from metakat.toc.engines.core.toc_pages import toc_pages_from_page_types
 from metakat.toc.engines.core.physical_page_numbers.models import (
     PhysicalPageNumberEvidence,
 )
@@ -38,23 +38,6 @@ logger = logging.getLogger(__name__)
 # Stage implementations are named rather than imported, so a chapter pipeline
 # only pays for the dependencies of the stages it actually selects.
 _STAGE_ENGINES = {
-    "page_analysis": {
-        "toc_page_analysis_engine_vlm_article_opening": EngineEntry(
-            module="metakat.toc.engines.core.toc_page_analysis.engine_vlm_article_opening",
-            attribute="TocPageAnalysisEngineVLMArticleOpening",
-            requires=("openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
-            extra="vlm",
-        ),
-        "toc_page_analysis_engine_yolo_alto": EngineEntry(
-            module=(
-                "metakat.toc.engines.core.toc_page_analysis"
-                ".engine_yolo_alto"
-            ),
-            attribute="TocPageAnalysisEngineYOLOALTO",
-            requires=("ultralytics", "text_geometry_aligner"),
-            extra="inference",
-        ),
-    },
     "extraction": {
         "toc_extraction_engine_yolo_alto": EngineEntry(
             module=(
@@ -76,6 +59,23 @@ _STAGE_ENGINES = {
             attribute="TocExtractionEngineVLMWindowed",
             requires=("openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
             extra="vlm",
+        ),
+    },
+    "destination": {
+        "toc_destination_engine_vlm_article_opening": EngineEntry(
+            module="metakat.toc.engines.core.toc_destination.engine_vlm_article_opening",
+            attribute="TocDestinationEngineVLMArticleOpening",
+            requires=("openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
+            extra="vlm",
+        ),
+        "toc_destination_engine_yolo_alto": EngineEntry(
+            module=(
+                "metakat.toc.engines.core.toc_destination"
+                ".engine_yolo_alto"
+            ),
+            attribute="TocDestinationEngineYOLOALTO",
+            requires=("ultralytics", "text_geometry_aligner"),
+            extra="inference",
         ),
     },
     "alignment": {
@@ -118,18 +118,18 @@ class TocPipelineCoreEngine(TocCoreEngine):
         self,
         config,
         *,
-        toc_page_analysis_engine: TocPageAnalysisEngine | None = None,
         toc_extraction_engine: TocExtractionEngine | None = None,
+        toc_destination_engine: TocDestinationEngine | None = None,
         toc_alignment_engine: TocAlignmentEngine | None = None,
     ):
         super().__init__(config)
-        self.toc_page_analysis_engine = (
-            toc_page_analysis_engine
-            or self._load_stage("page_analysis")
-        )
         self.toc_extraction_engine = (
             toc_extraction_engine
             or self._load_stage("extraction")
+        )
+        self.toc_destination_engine = (
+            toc_destination_engine
+            or self._load_stage("destination")
         )
         self.toc_alignment_engine = (
             toc_alignment_engine
@@ -170,67 +170,67 @@ class TocPipelineCoreEngine(TocCoreEngine):
             external_page_number_count,
         )
 
+        toc_pages = toc_pages_from_page_types(pages)
+        if not toc_pages:
+            logger.warning(
+                "No TOC pages were classified as tableOfContents; "
+                "stopping TOC pipeline before extraction and destination stages"
+            )
+            return TocResult(entries=())
+
         stage_started = time.perf_counter()
-        logger.info("Starting chapter page analysis stage")
-        analysis = self.toc_page_analysis_engine.process(pages)
         logger.info(
-            "Completed chapter page analysis stage in %.3f s: "
-            "toc_pages=%d, destination_titles=%s, "
-            "destination_page_numbers=%s",
-            time.perf_counter() - stage_started,
-            len(analysis.toc_pages),
-            _evidence_capability_status(analysis.destination_chapters),
-            _evidence_capability_status(
-                analysis.destination_page_numbers
-            ),
+            "Starting TOC extraction stage for pages=%s",
+            [page.page_key for page in toc_pages],
         )
-        _validate_toc_pages(analysis.toc_pages, pages)
+        reference_toc = self.toc_extraction_engine.process(toc_pages)
+        logger.info(
+            "Completed TOC extraction stage in %.3f s: roots=%d",
+            time.perf_counter() - stage_started,
+            len(reference_toc.entries),
+        )
+        if not reference_toc.entries:
+            logger.info(
+                "TOC extraction returned no entries; skipping destination "
+                "and alignment stages"
+            )
+            return TocResult(entries=(), reports=reference_toc.reports)
+
+        toc_page_keys = {page.page_key for page in toc_pages}
+        destination_pages = tuple(
+            page for page in pages if page.page_key not in toc_page_keys
+        )
+        stage_started = time.perf_counter()
+        logger.info(
+            "Starting TOC destination stage for %d non-TOC page(s)",
+            len(destination_pages),
+        )
+        destination_result = self.toc_destination_engine.process(
+            destination_pages
+        )
+        logger.info(
+            "Completed TOC destination stage in %.3f s: "
+            "destination_entries=%s, destination_page_numbers=%s",
+            time.perf_counter() - stage_started,
+            _evidence_capability_status(destination_result.entries),
+            _evidence_capability_status(destination_result.page_numbers),
+        )
         effective_destination_page_numbers = (
-            analysis.destination_page_numbers
+            destination_result.page_numbers
             if external_destination_page_numbers is None
             else external_destination_page_numbers
         )
         if (
-            analysis.destination_chapters is None
+            destination_result.entries is None
             and effective_destination_page_numbers is None
         ):
             raise ValueError(
-                "The three-stage chapter pipeline requires stage 1 or "
-                "external input to implement destination-title or "
+                "The three-stage TOC pipeline requires the destination stage "
+                "or external input to supply destination-entry or "
                 "destination-page-number evidence"
             )
-        if not analysis.toc_pages:
-            logger.warning(
-                "No TOC pages were selected during page analysis; "
-                "stopping chapter pipeline before chapter extraction and "
-                "alignment"
-            )
-            return TocResult(chapters=())
-
-        stage_started = time.perf_counter()
-        logger.info(
-            "Starting chapter extraction stage for pages=%s",
-            [page.page_key for page in analysis.toc_pages],
-        )
-        reference_toc = self.toc_extraction_engine.process(
-            analysis.toc_pages
-        )
-        logger.info(
-            "Completed chapter extraction stage in %.3f s: roots=%d",
-            time.perf_counter() - stage_started,
-            len(reference_toc.chapters),
-        )
-        toc_page_keys = {
-            page.page_key for page in analysis.toc_pages
-        }
-        if analysis.propose_destinations is not None and reference_toc.chapters:
-            proposals, reports = analysis.propose_destinations(
-                tuple(page for page in pages if page.page_key not in toc_page_keys),
-            )
-            analysis = replace(analysis, destination_chapters=proposals,
-                               reports=(*analysis.reports, *reports))
-        destination_chapters = _filter_destination_chapters(
-            analysis.destination_chapters,
+        destination_entries = _filter_destination_entries(
+            destination_result.entries,
             pages,
             toc_page_keys,
         )
@@ -240,7 +240,7 @@ class TocPipelineCoreEngine(TocCoreEngine):
             toc_page_keys,
         )
         logger.info(
-            "Destination page-number evidence for chapter alignment: "
+            "Destination page-number evidence for TOC alignment: "
             "source=%s, status=%s",
             "internally detected"
             if external_destination_page_numbers is None
@@ -250,75 +250,75 @@ class TocPipelineCoreEngine(TocCoreEngine):
 
         logger.info(
             "Passing all %d document page(s) and %d selected TOC page(s) "
-            "to chapter alignment; destination_titles=%s, "
+            "to TOC alignment; destination_entries=%s, "
             "destination_page_numbers=%s",
             len(pages),
             len(toc_page_keys),
-            _evidence_capability_status(destination_chapters),
+            _evidence_capability_status(destination_entries),
             _evidence_capability_status(destination_page_numbers),
         )
 
         stage_started = time.perf_counter()
-        logger.info("Starting chapter alignment stage")
+        logger.info("Starting TOC alignment stage")
         aligned_toc = self.toc_alignment_engine.process(
             pages=pages,
-            toc_pages=analysis.toc_pages,
+            toc_pages=toc_pages,
             reference_toc=reference_toc,
-            destination_chapters=destination_chapters,
+            destination_entries=destination_entries,
             destination_page_numbers=destination_page_numbers,
         )
         logger.info(
-            "Completed chapter alignment stage in %.3f s: root_chapters=%d, "
-            "total_chapters=%d",
+            "Completed TOC alignment stage in %.3f s: root_entries=%d, "
+            "total_entries=%d",
             time.perf_counter() - stage_started,
-            len(aligned_toc.chapters),
-            _count_resolved_chapters(aligned_toc.chapters),
+            len(aligned_toc.entries),
+            _count_resolved_entries(aligned_toc.entries),
         )
-        reports = (*reference_toc.reports, *analysis.reports)
+        reports = (*reference_toc.reports, *destination_result.reports)
         if reports:
             aligned_toc = replace(aligned_toc, reports=reports)
-        return self._prune_titleless_chapters(aligned_toc)
+        return self._prune_titleless_entries(aligned_toc)
 
     @staticmethod
-    def _prune_titleless_chapters(toc: TocResult) -> TocResult:
+    def _prune_titleless_entries(toc: TocResult) -> TocResult:
         pruned_count = 0
 
         def prune(
-            chapters: Sequence[TocEntryResult],
+            entries: Sequence[TocEntryResult],
         ) -> tuple[TocEntryResult, ...]:
             nonlocal pruned_count
             retained: list[TocEntryResult] = []
-            for chapter in chapters:
-                children = prune(chapter.children)
+            for entry in entries:
+                children = prune(entry.children)
                 if (
-                    chapter.title_toc_page is None
-                    and not chapter.reviewed_works_toc_page
+                    entry.title_toc_page is None
+                    and not entry.reviewed_works_toc_page
                     and (
-                        chapter.destination is None
+                        entry.destination is None
                         or (
-                            chapter.destination.title is None
-                            and not chapter.destination.reviewed_works
+                            entry.destination.title is None
+                            and not entry.destination.reviewed_works
                         )
                     )
                 ):
                     pruned_count += 1
                     retained.extend(children)
                     continue
-                if children == chapter.children:
-                    retained.append(chapter)
+                if children == entry.children:
+                    retained.append(entry)
                 else:
-                    retained.append(replace(chapter, children=children))
+                    retained.append(replace(entry, children=children))
             return tuple(retained)
 
-        chapters = prune(toc.chapters)
+        entries = prune(toc.entries)
         if pruned_count == 0:
             return toc
         logger.info(
-            "Pruned %d titleless chapter entry/entries from the chapter "
+            "Pruned %d titleless TOC entry/entries from the TOC "
             "pipeline result and promoted their retained children",
             pruned_count,
         )
-        return replace(toc, chapters=chapters)
+        return replace(toc, entries=entries)
 
     def _load_stage(self, stage_name: str):
         stage_config = _require_stage_config(self.config, stage_name)
@@ -456,10 +456,10 @@ def _unique_by_stem(
     return result
 
 
-def _count_resolved_chapters(chapters) -> int:
+def _count_resolved_entries(entries) -> int:
     return sum(
-        1 + _count_resolved_chapters(chapter.children)
-        for chapter in chapters
+        1 + _count_resolved_entries(entry.children)
+        for entry in entries
     )
 
 
@@ -471,31 +471,11 @@ def _evidence_capability_status(evidence: Sequence | None) -> str:
     return f"implemented(count={len(evidence)})"
 
 
-def _validate_toc_pages(
-    toc_pages: Sequence[TocPageInput],
-    pages: Sequence[TocPageInput],
-) -> None:
-    known_page_keys = {page.page_key for page in pages}
-    seen_page_keys: set[str] = set()
-    for page in toc_pages:
-        if page.page_key not in known_page_keys:
-            raise ValueError(
-                "Chapter page analysis returned an unknown page_key: "
-                f"{page.page_key!r}"
-            )
-        if page.page_key in seen_page_keys:
-            raise ValueError(
-                "Chapter page analysis returned a duplicate page_key: "
-                f"{page.page_key!r}"
-            )
-        seen_page_keys.add(page.page_key)
-
-
-def _filter_destination_chapters(
-    evidence: Sequence[DestinationPageEvidence] | None,
+def _filter_destination_entries(
+    evidence: Sequence[DestinationEntry] | None,
     pages: Sequence[TocPageInput],
     toc_page_keys: set[str],
-) -> tuple[DestinationPageEvidence, ...] | None:
+) -> tuple[DestinationEntry, ...] | None:
     if evidence is None:
         return None
     known_page_keys = {page.page_key for page in pages}
@@ -504,7 +484,7 @@ def _filter_destination_chapters(
         page_key = item.resolved_page_key()
         if page_key not in known_page_keys:
             raise ValueError(
-                "Destination title evidence refers to an unknown page_key: "
+                "Destination entry evidence refers to an unknown page_key: "
                 f"{page_key!r}"
             )
         if page_key not in toc_page_keys:

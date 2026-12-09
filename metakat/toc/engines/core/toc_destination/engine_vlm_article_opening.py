@@ -8,14 +8,13 @@ from xml.etree import ElementTree
 
 from metakat.toc.engines.core.article_metadata import objects, strings
 from metakat.toc.engines.core.models import (
-    DestinationPageEvidence,
+    DestinationEntry,
     TocAgent,
     TocReviewedWork,
     TocTitleVersion,
 )
 from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import _text_aligner
-from metakat.toc.engines.core.toc_page_analysis.models import TocPageAnalysisResult
-from metakat.toc.engines.core.toc_page_analysis.toc_pages import toc_pages_from_page_types
+from metakat.toc.engines.core.toc_destination.models import TocDestinationResult
 from metakat.common.models import AgentRole, AltoRefs, BoundingBox, DetectionEvidence
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
 from metakat.common.vlm.local_server import LocalModelConfig, serve
@@ -81,8 +80,8 @@ def line24_image(page, body_height):
     return VLMImage(f"data:image/jpeg;base64,{data}", VLMImageSize(original=(width, height), sent=size))
 
 
-class TocPageAnalysisEngineVLMArticleOpening:
-    """Select TOC scans by page type and propose article openings through local vLLM."""
+class TocDestinationEngineVLMArticleOpening:
+    """Propose article openings from non-TOC pages through local vLLM."""
 
     def __init__(self, config, *, client=None):
         self.name = config["name"]
@@ -93,15 +92,10 @@ class TocPageAnalysisEngineVLMArticleOpening:
         )
         self.client = client
 
-    def process(self, pages):
-        return TocPageAnalysisResult(
-            toc_pages_from_page_types(pages), (), propose_destinations=self.propose,
-        )
-
-    def propose(self, pages):
+    def process(self, pages) -> TocDestinationResult:
         proposals, reports = [], []
         if not pages:
-            return (), ()
+            return TocDestinationResult(entries=(), page_numbers=None)
         with serve(self.local) as api_url:
             client = VLMClient(replace(self.vlm_config, api_url=api_url), self.client, local=True)
             for page in pages:
@@ -119,7 +113,11 @@ class TocPageAnalysisEngineVLMArticleOpening:
                 reports.append(reply.report.for_engine(self.name, (), [page.page_key]))
                 proposals.extend(self._proposals(page, reply.data["items"]))
         logger.info("Article destination stage proposed %d opening(s) from %d scans", len(proposals), len(pages))
-        return tuple(proposals), tuple(reports)
+        return TocDestinationResult(
+            entries=tuple(proposals),
+            page_numbers=None,
+            reports=tuple(reports),
+        )
 
     @staticmethod
     def _proposals(page, items):
@@ -332,7 +330,7 @@ class TocPageAnalysisEngineVLMArticleOpening:
                 if (ev := make_ev(word, lang=kw_group.get("lang")))
             )
 
-            proposals.append(DestinationPageEvidence(
+            proposals.append(DestinationEntry(
                 title=title_ev,
                 page_key=page.page_key,
                 subtitle=subtitle_ev,

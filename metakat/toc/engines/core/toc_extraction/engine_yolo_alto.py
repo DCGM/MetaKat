@@ -296,7 +296,7 @@ class TocExtractionEngineYOLOALTO:
             "Chapter extraction produced %d total entry/entries, %d root(s), "
             "%d titleless entry/entries, maximum_level=%d",
             len(units),
-            len(result.chapters),
+            len(result.entries),
             sum(unit.title is None for unit in units),
             max((unit.level or 1 for unit in units), default=0),
         )

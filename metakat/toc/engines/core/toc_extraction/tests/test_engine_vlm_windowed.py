@@ -236,8 +236,8 @@ def test_multipage_windowed_extraction_stitches_carries_context_and_grounds_alto
     assert _decode_request_image(endpoint.requests[2]).width > 512
 
     # Three root entries: I. Úvod (0007), II. Les a voda (0007), III. Závěr (0007) with two children on 0008.
-    assert len(result.chapters) == 3
-    intro, forest, conclusion = result.chapters
+    assert len(result.entries) == 3
+    intro, forest, conclusion = result.entries
     assert intro.toc_page_key == "0007"
     assert intro.title_toc_page.text == "Úvod"
     assert intro.title_toc_page.alto == AltoRefs(blocks=("B",), lines=("BL2",), words=("B2W1",))
@@ -279,9 +279,9 @@ def test_malformed_window_is_skipped_and_invalid_toc_page_falls_back(multipage_t
     with mock.patch.object(module, "serve", side_effect=_fake_serve):
         result = engine.process(multipage_toc)
 
-    assert len(result.chapters) == 1
-    assert result.chapters[0].toc_page_key == "0008"
-    assert result.chapters[0].title_toc_page.text == "Pramen u cesty"
+    assert len(result.entries) == 1
+    assert result.entries[0].toc_page_key == "0008"
+    assert result.entries[0].title_toc_page.text == "Pramen u cesty"
     assert len(result.reports) == 2
     assert result.reports[0].status == "failed"
     assert result.reports[1].status == "ok"
@@ -291,7 +291,7 @@ def test_empty_toc_pages_returns_empty_without_starting_vllm():
     engine = TocExtractionEngineVLMWindowed(_config(), client=_Endpoint().client())
     with mock.patch.object(module, "serve") as served:
         result = engine.process([])
-    assert result.chapters == ()
+    assert result.entries == ()
     served.assert_not_called()
 
 
@@ -309,7 +309,7 @@ def test_config_validation_and_pipeline_preflight():
 
     check_toc_pipeline_stages({
         "name": "toc_core_engine_pipeline",
-        "page_analysis": {"name": "toc_page_analysis_engine_vlm_article_opening"},
+        "destination": {"name": "toc_destination_engine_vlm_article_opening"},
         "extraction": {"name": "toc_extraction_engine_vlm_windowed"},
         "alignment": {"name": "toc_alignment_engine_fuzzy"},
     })

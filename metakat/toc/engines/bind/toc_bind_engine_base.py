@@ -206,13 +206,13 @@ class TocBindEngineBase(TocBindEngine):
                 alto_files,
                 **core_options,
             )
-            flat_result = _flatten_resolved_chapters(core_result.chapters)
+            flat_result = _flatten_resolved_chapters(core_result.entries)
             logger.info(
                 "Chapter core result for %s %s: roots=%d, chapters=%d, "
                 "resolved_starts=%d, unresolved_starts=%d, resolved_ends=%d",
                 group.container.type,
                 group.container.id,
-                len(core_result.chapters),
+                len(core_result.entries),
                 len(flat_result),
                 sum(chapter.page_start_key is not None for chapter in flat_result),
                 sum(chapter.page_start_key is None for chapter in flat_result),
@@ -611,7 +611,7 @@ class TocBindEngineBase(TocBindEngine):
                     parent_chapter_id=chapter.id,
                 )
 
-        for root in result.chapters:
+        for root in result.entries:
             bind_chapter(
                 root,
                 depth=0,

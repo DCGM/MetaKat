@@ -286,7 +286,7 @@ def entries_to_toc_base(
 
     result = TocBase(build_hierarchy(entries, evidence, page_keys, confidence), reports=tuple(reports))
     logger.info("TOC extraction produced %d entry/entries, %d root(s); located %d value(s) in the ALTO",
-                len(entries), len(result.chapters), len(located))
+                len(entries), len(result.entries), len(located))
     return result
 
 
