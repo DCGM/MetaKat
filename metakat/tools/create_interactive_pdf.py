@@ -112,7 +112,6 @@ _INTERNAL_PART_ANNOTATION_FIELDS = (
     "reviewedWorkImprint",
     "reviewedWorkCitation",
     # Classification & abstracts
-    "articleGenre",
     "language",
     "abstractTocPage",
     "abstract",
@@ -1160,11 +1159,17 @@ def _chapter_annotation_text(
     level: int,
 ) -> str:
     heading = "Article" if chapter.type == DocumentType.ARTICLE.value else "Chapter"
-    lines = [
-        _bibliographic_line(field_name, value)
-        for field_name in _INTERNAL_PART_ANNOTATION_FIELDS
-        for value in (getattr(chapter, field_name, None) or [])
-    ]
+    lines = []
+    for field_name in _INTERNAL_PART_ANNOTATION_FIELDS:
+        raw = getattr(chapter, field_name, None)
+        if raw is None:
+            continue
+        values = raw if isinstance(raw, list) else [raw]
+        for value in values:
+            lines.append(_bibliographic_line(field_name, value))
+    if chapter.articleGenre is not None:
+        genre_text = getattr(chapter.articleGenre.text, "value", chapter.articleGenre.text)
+        lines.append(f"articleGenre: {genre_text} ({chapter.articleGenre.confidence:.2f})")
     lines.append(f"level: {level}")
     if chapter.entryKindTocPage is not None:
         lines.append(f"entryKindTocPage: {TocEntryKind(chapter.entryKindTocPage.text).value} "

@@ -859,7 +859,7 @@ def test_a_single_issue_is_still_shown_under_its_periodical_and_volume(tmp_path,
 
 
 def test_articles_get_outline_toc_links_and_full_metadata_tooltips(tmp_path, page_image):
-    from metakat.schemas.base_objects import MetakatArticle
+    from metakat.schemas.base_objects import ClassifiedValue, MetakatArticle
 
     issue = MetakatIssue(id=uuid4(), partNumber=[_v("Číslo 1", .9)])
     toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
@@ -876,6 +876,7 @@ def test_articles_get_outline_toc_links_and_full_metadata_tooltips(tmp_path, pag
     article = MetakatArticle(
         id=uuid4(),
         parent_id=issue.id,
+        articleGenre=ClassifiedValue(text="review", confidence=0.92),
         reviewedWorkTitleTocPage=[rev_title_toc],
         reviewedWorkTitle=[rev_title_dst],
         authorCipherTocPage=[cipher_toc],
@@ -922,6 +923,7 @@ def test_articles_get_outline_toc_links_and_full_metadata_tooltips(tmp_path, pag
         assert "reviewedWorkTitleTocPage: Dějiny národu českého (0.95)" in note
         assert "reviewedWorkTitle: Dějiny národu českého (0.90)" in note
         assert "reviewedWorkAuthor: F. Palacký (0.90)" in note
+        assert "articleGenre: review (0.92)" in note
 
         dest_notes = [
             annot.info.get("content", "")
