@@ -12,7 +12,7 @@ import pytest
 
 import metakat.process_batch as process_batch_module
 from metakat.schemas.base_objects import MetakatIO
-from metakat.tools.create_interactive_pdf import DEFAULT_PAGE_HEIGHT
+from metakat.io.pdf.writer import DEFAULT_PAGE_HEIGHT
 
 
 def test_process_batch_calls_exporter_only_when_requested():

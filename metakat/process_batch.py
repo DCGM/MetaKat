@@ -40,7 +40,7 @@ from metakat.schemas.base_objects import (
     ProarcIO,
 )
 from metakat.io_exporters.mods_exporter import export_mods
-from metakat.tools.create_interactive_pdf import DEFAULT_PAGE_HEIGHT, create_interactive_pdf
+from metakat.io.pdf.writer import DEFAULT_PAGE_HEIGHT, create_interactive_pdf
 
 from metakat.common.device import runtime_device_scope
 from metakat.common.engines.ocr import shared_ocr_scope

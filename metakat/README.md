@@ -406,14 +406,14 @@ from. It is produced in two interchangeable ways.
 During processing, when `output_metakat_pdf` or `--output-metakat-pdf` is given
 to `process_batch`, the PDF is written alongside the resulting MetaKat JSON.
 
-Afterwards, `metakat/tools/create_interactive_pdf.py` renders an already
+Afterwards, `metakat/io/pdf/writer.py` renders an already
 processed batch on its own, without running any engine. It takes the same three
 input/output arguments, under the same names `process_batch` uses for them, so a
 finished batch directory and the MetaKat JSON that batch produced are all that
 is needed:
 
 ```bash
-python -m metakat.tools.create_interactive_pdf \
+python -m metakat.io.pdf.writer \
   --batch-dir /data/batch \
   --metakat-json /data/result/metakat.json \
   --output-metakat-pdf /data/result/metakat.pdf
@@ -482,7 +482,7 @@ For a smaller interactive PDF, add `--pdf-downscale` to `metakat.process_batch`.
 The standalone renderer exposes the same feature as `--downscale`:
 
 ```bash
-python -m metakat.tools.create_interactive_pdf \
+python -m metakat.io.pdf.writer \
   --batch-dir /data/batch --metakat-json /data/result/metakat.json \
   --output-metakat-pdf /data/result/compact.pdf --downscale
 ```

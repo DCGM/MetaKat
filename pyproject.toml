@@ -22,7 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Visualization, with no engine or model runtime present: the interactive PDF
-# output (--output-metakat-pdf, metakat/tools/create_interactive_pdf.py, which
+# output (--output-metakat-pdf, metakat/io/pdf/writer.py, which
 # reaches only the schemas and the document grouping helper, so a processed
 # batch can be rendered anywhere), and metakat/chapter/download_articles, which
 # samples article title pages from digital libraries and shows them in a review

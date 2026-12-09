@@ -17,7 +17,7 @@ from metakat.schemas.base_objects import (
     PageType,
     Value,
 )
-from metakat.tools import create_interactive_pdf as pdf_module
+from metakat.io.pdf import writer as pdf_module
 
 
 def _v(text, confidence, value_id=None):
