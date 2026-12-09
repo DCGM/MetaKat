@@ -752,75 +752,11 @@ not support command-line-style configuration assignments.
 
 **The ProArc integration is not supported yet.** `process_batch` drops a given
 ProArc JSON with a warning - from the worker meta file and from `--proarc-json`
-alike - and processes the batch as if none had been given, until the integration
-is implemented. What follows describes the reading that will then be used.
+alike - and processes the batch as if none had been given.
 
-`parse_proarc_json` in `metakat/io_parsers/parser_proarc_json.py` is the single
-gate for every ProArc document entering the pipeline, whether it arrives through
-the worker meta file or the `--proarc-json` argument. Nothing validates a ProArc
-document into the `ProarcIO` model directly: that would skip the two steps every
-consumer of `ProarcIO` expects to have happened already — deriving each object's
-`id` from its `pid`, and parsing its MODS `metadata` into the catalog fields.
-An object that skipped them has a null `id` and no catalog values, which fails
-later and further away, inside whichever engine first tries to use it.
-
-The document is assembled first — each object's `id` derived and its MODS
-parsed — and validated **once, as a whole**. Validating first and filling the
-fields in afterwards would leave the model guarding nothing, because pydantic
-does not check assignment: whatever the MODS parser produced would reach the
-engines unchecked. Because the finished document is what gets validated,
-`ObjectItem` describes what the parser actually emits, which is why the twelve
-index-aligned fields are `List[Optional[str]]` — see
-[the aligned groups](#index-aligned-catalog-fields).
-
-Reading is best effort and never raises. A ProArc document that cannot be read
-must not stop a batch: processing always runs, at worst without ProArc support.
-The parser returns either a package with something in it or `None` — never an
-empty package, so no engine is handed a record that offers nothing.
-
-Identity is all-or-nothing. Every object's `pid` must yield a valid `UUID`,
-because that identity is what places a record in the hierarchy — and a
-hierarchy with one record missing still looks complete further down the
-pipeline, where it would be read as a different structure than the catalog
-describes. So one unidentifiable object discards the whole document rather than
-just itself. Catalog fields are not all-or-nothing: an unparseable MODS costs
-that one record its fields and nothing more.
-
-| Input | Outcome |
-|---|---|
-| Any object's `pid` carries no valid UUID | Warning naming the pid; the whole document is discarded, `None` |
-| The document fails `ProarcIO` validation | Warning that reading cannot be attempted; `None` |
-| An object's MODS cannot be parsed | Warning naming the object; it is kept with its identity and no catalog fields |
-| The document has no objects | Warning that nothing could be read; `None` |
-
-### Index-aligned catalog fields
-
-`title`/`subTitle`/`partName`/`partNumber` carry one entry per `titleInfo`
-block and stay aligned with each other; `publisher`/`placeTerm`/`dateIssued`/
-`edition` do the same over publication-era `originInfo` blocks,
-`manufacturePublisher`/`manufacturePlaceTerm` over manufacture ones, and
-`seriesName`/`seriesNumber` over series `relatedItem`s.
-
-Keeping a group aligned means a block with no value for one of its fields still
-occupies that index, as `null`. A record whose first `titleInfo` has only a
-title and whose second has only a part number reads as:
-
-```json
-{ "title": ["Kytice", null], "partNumber": [null, "2"] }
-```
-
-The role-derived name fields — `author`, `illustrator`, `photographer`,
-`translator`, `editor`, `composer`, `reviewer`, `issuingBody`,
-`contributor` and `other`, from the marcrelator codes `aut`, `ill`, `pht`, `trl`,
-`edt` (and `red`), `cmp`, `rev`, `isb`, `ctb` and `oth` — are a set of names rather
-than a column of an aligned group, so they never hold a placeholder and stay
-`List[str]`.
-
-The same function backs the standalone parser, which writes the parsed package
-as JSON and exits non-zero when nothing usable could be read:
-
-```bash
-python -m metakat.io_parsers.parser_proarc_json \
-  --package-info-file /data/packageInfo.json \
-  --output-file /data/proarc.json
-```
+The integration is being rebuilt in
+[#35](https://github.com/DCGM/MetaKat/issues/35): a ProArc preprocessor
+(`metakat/io/mods/inputs/proarc.py`) turns the package into MODS records, and
+the MODS reader (`metakat/io/mods/reader.py`) reads them into `MetakatIO`
+elements before any engine runs, their values marked `annotated`. The binders
+keep those elements and their ids and attach the pages to them.

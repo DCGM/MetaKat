@@ -972,8 +972,7 @@ The registered bind implementation is:
 ### Engine: Base (`page_number_bind_engine_base`)
 
 The Base bind engine deep-copies the supplied `MetakatIO`, invokes its
-configured core engine, and returns the modified copy. `ProarcIO` is accepted
-by the bind contract but is not used by this implementation.
+configured core engine, and returns the modified copy.
 
 #### Preliminary and final pass
 

@@ -23,7 +23,6 @@
   - [Documents](#documents)
   - [Title-page spans and core invocation](#title-page-spans-and-core-invocation)
   - [Candidate element construction](#candidate-element-construction)
-  - [Proarc single-volume resolution](#proarc-single-volume-resolution)
   - [Periodical volume consolidation](#periodical-volume-consolidation)
   - [Title creation](#title-creation)
   - [Anchor pages](#anchor-pages)
@@ -62,8 +61,8 @@ Bibliographic processing has two boundaries:
    readings describe: it cuts the title pages of every document into spans,
    decides the kind of the scan, splits a document holding two parts or
    issues, lets the strongest span of each document name its leaf, binds the
-   leaves into periodical volumes and a title, reconciles a lone volume with
-   an optional ProArc catalog record, and creates the detection UUIDs.
+   leaves into periodical volumes and a title, and creates the detection
+   UUIDs.
 
 The core owns detection, OCR alignment, label interpretation, the choice
 between several detections of one field on a page, and grouping. The binder
@@ -314,9 +313,6 @@ The bind engine owns the complete handoff:
 4. map the page key of every value back to its `MetakatPage` through the
    image-stem mapping, rejecting a key that is not one of the input pages;
 5. construct, reconcile, and bind the bibliographic elements.
-
-`ProarcIO` is passed through from `process_batch()` and is consulted only by
-[proarc single-volume resolution](#proarc-single-volume-resolution).
 
 ## Available core implementation
 
@@ -766,8 +762,6 @@ flowchart TD
     C[Biblio core engine over the spans]
     D[read_spans: per span one candidate MetakatVolume, optionally one MetakatIssue, and a score]
     M{Monograph binder}
-    E{One document and one ProArc volume?}
-    F[resolve_single_proarc_volume: group, match, merge to exactly one MetakatVolume holding every page]
     K1[is_multipart: monographs or one multipart monograph]
     P[split_documents: a start on the title page of a second part; with multipart_boundaries binder, of the binder's own documents]
     G[bind: one volume per document named by its strongest span; the title of a multipart work]
@@ -777,23 +771,13 @@ flowchart TD
     K[MetakatIO with title, volume, and issue elements plus geometry maps]
 
     A --> S --> B --> C --> D --> M
-    M -- monograph --> E
-    E -- yes --> F --> I
-    E -- no --> K1 --> P --> G --> I
+    M -- monograph --> K1 --> P --> G --> I
     M -- periodical --> Q --> I
     I --> J --> K
 ```
 
 `read_scan` (steps up to the candidates) and `write_scan` (from finalizing
-groups) are shared; the steps between them are the binder's. In the monograph
-binder the two branches are mutually exclusive by design. When the scan is one
-document and a single catalogued ProArc volume object is present, the record
-controls volume identity and the absence of title-level structure, so the
-multipart decision, the splits and the title are skipped outright rather than
-run as a no-op. Every other input — several documents, multipart works, plain
-monographs without a ProArc record, and any ProArc record with a different
-object count or model — takes the vision-only branch. The periodical binder
-does not use the ProArc record.
+groups) are shared; the steps between them are the binder's.
 
 ### What a scan holds
 
@@ -928,208 +912,6 @@ volume for the volume number or year). `MetakatIssue.parent_id` is deliberately 
 creation: an issue's volume is decided in
 [hierarchy binding](#hierarchy-binding), once every span has been read.
 
-### Proarc single-volume resolution
-
-`_single_proarc_volume` returns the catalog record only when `proarc_io` is
-present, `objects` holds exactly one entry, and that entry's `model` is
-`volume`. Every other shape — a record with several objects, or a single object
-with the `title` or `unit` model — returns `None` and takes the vision-only
-branch.
-
-When the record is present and the scan is one document,
-`resolve_single_proarc_volume` produces one `MetakatVolume`, which holds every
-page. A scan of several documents bypasses this shortcut, so the catalog cannot
-erase a boundary:
-
-1. **Group by page adjacency.** Candidate volumes are sorted by their anchor
-   page's `batch_index`; a gap larger than one page starts a new group. A normal
-   book yields one title-page detection, sometimes a couple of adjacent ones
-   such as a half-title plus a title page, and this keeps unrelated detections
-   elsewhere in the batch from pooling with them.
-2. **Merge each group independently** into one volume, using every candidate in
-   it. The record does not select which detections take part.
-3. **Score each group against the record** by counting how many comparable
-   fields any of its candidates corroborates, and whether the catalog
-   recognises a title the group detected.
-4. **Pick the winning group** by comparing the tuple
-   `(title_recognised, proarc_match_count, has_title, detection_count)`,
-   lexicographically:
-
-   | Rank | Key | Meaning |
-   |---:|---|---|
-   | 1 | `title_recognised` | The record recognises a title this group detected, at `0.6` similarity |
-   | 2 | `proarc_match_count` | How many comparable fields the group corroborates, at `0.7` each |
-   | 3 | `has_title` | The merge produced a title, whatever the record thinks of it |
-   | 4 | `detection_count` | Field-level detections gathered across the group |
-
-   A recognised title leads because it is the strongest single sign that a
-   group is the book; overall corroboration resolves conflicts behind it,
-   which is why the title bar can afford to be the loosest of the three
-   similarity thresholds. Keys 3 and 4 carry no ProArc input and decide alone
-   when the record corroborates nothing.
-5. **Assign the anchor page** and return `[merged volume] + elements that are
-   neither a volume nor an issue`. Every candidate issue is dropped, since a
-   lone volume object implies no issue-level structure.
-
-When there are no candidate volumes at all, an empty group is still processed,
-so the batch always ends with exactly one volume — carrying the record's
-identity but no evidence.
-
-#### What ProArc decides, and what it does not
-
-The record's only job is judging **which group** describes the book. Everything
-else is MetaKat's.
-
-| Decided by the ProArc record | Decided by the detections |
-|---|---|
-| That the batch holds exactly one volume | Which text, confidence, and geometry every field carries |
-| Which group of neighbouring title pages wins | Whether a field is present at all |
-| Which of several detections of one single-kept field is kept | Which detection wins when the record corroborates none of them |
-| The volume's `id`, taken from the record's `pid` | Everything in a list-valued field |
-
-No catalog value is ever written to `MetakatIO`. The record's values are read
-only to be compared against detections and are then discarded; every value in
-the merged volume is a detected `Value` from the winning group, with its own
-text, confidence, detection UUID, and geometry. The record also does not gate
-which detections may be written: a whole group is merged, not the subset that
-happened to match, so a field the record disagrees with is still written when
-the detector saw it.
-
-#### Choosing between detections of one field
-
-A group can detect the same field more than once — several title pages, or
-several readings on one page. For a single-kept field the binder writes one
-of them, so that competition has to be settled, and this is the only place
-the record influences content.
-
-A detection whose text reaches `0.8` similarity to one of the record's values
-for that field wins outright, **without its confidence being consulted**. The
-catalog is better placed than the detector's confidence to say which of two
-readings is the real title, and a confident misreading is exactly what it can
-see through. Confidence decides only among equally corroborated detections, and
-among all of them when the record corroborates none — which is also what
-happens when the record has no value for that field at all.
-
-The `0.8` bar is deliberately stricter than the `0.7` used for
-[scoring a group](#text-matching): resembling the record closely enough to help
-identify the book is a weaker claim than being the reading that should be
-written. A detection at, say, `0.75` therefore counts towards its group's score
-while leaving the confident reading in place.
-
-None of this applies to list-valued fields. They keep every detection, so there
-is no competition to settle and the record has no say.
-
-This also means a record that corroborates nothing costs the batch nothing.
-That state is ordinary rather than exotic:
-[Reading ProArc input](../README.md#reading-proarc-input) keeps an object whose
-MODS could not be parsed, with its identity and no catalog fields at all; an
-index-aligned column can consist entirely of `null` placeholders; and a record
-may simply describe a different book than the detector read. In each case the
-score is zero for every group, the ranking falls through to title precedence
-and detection count, and the result is what the vision-only branch would have
-produced — plus the record's `id`.
-
-The engine tolerates every ProArc state the IO guards permit, and never fails
-because of ProArc content.
-
-#### Comparable fields
-
-Matching and merging use the fields shared by `MetakatVolume` and the ProArc
-`ObjectItem`:
-
-| Kind | Fields |
-|---|---|
-| Single-kept | `dateIssued`, `title`, `subTitle`, `edition`, `placeTerm` |
-| Keep-all | `publisher`, `manufacturePublisher`, `manufacturePlaceTerm`, `author`, `illustrator`, `photographer`, `translator`, `editor`, `composer`, `reviewer`, `issuingBody`, `contributor`, `other`, `seriesName`, `seriesPartNumber` |
-
-Both kinds are lists of `Value`s; a single-kept field holds one. Record values
-are looked up by the MetaKat field name except where the ProArc parser names
-the field differently: `seriesPartNumber` is compared against
-`ObjectItem.seriesNumber` (`_PROARC_FIELD_NAMES`).
-
-`partNumber` and `partName` are excluded from scoring, merging, and detection
-counting. A candidate can only carry them from `PartNumber`, `PartName`, or
-`PeriodicalVolume*` detections, all of which imply a `multipart` or `periodical`
-volume. A single ProArc volume object is neither, so such a value reflects a
-stray detection rather than evidence about this volume.
-
-Together with the merged volume's `hierarchy` always being `monograph`, this is
-the one place where the record's structural verdict — one plain volume — removes
-something a detection would otherwise have written. It follows from the volume
-count rather than from any catalog value, so no ProArc *content* is involved,
-but it is worth knowing about when reading the rule that the record never gates
-which detections are written.
-
-#### Text matching
-
-`_field_matches_proarc` compares each candidate text against each of the
-record's strings for one field and accepts on the first pair whose similarity
-reaches `0.7`. Fields empty on either side are skipped. A record's catalog
-field is a column of an index-aligned group, so it holds `None` wherever that
-source block carried no value for it; those placeholders keep the columns lined
-up and are skipped rather than compared.
-
-`_count_proarc_matches` applies that to a whole group, counting the comparable
-fields at least one of its candidates agrees with. That count is the group's
-score in the ranking above, and is the entirety of the record's influence.
-
-Similarity is computed on normalized text: NFKD decomposition, lower-casing,
-removal of combining marks, punctuation replaced by spaces, and whitespace
-collapsed. It is then **asymmetric**, because a detection and a catalog value
-are not alike, and which of the two is longer means something:
-
-| Case | Comparison |
-|---|---|
-| The record value is **shorter** than the detection | It is looked for anywhere inside the detection: `1 - substring_levenshtein_distance(record, detected) / len(record)` |
-| The record value is **longer or equal** | The two are compared whole: `1 - levenshtein_distance(detected, record) / len(record)` |
-
-The first case is the one worth allowing. A detector routinely reads more of a
-title page than the catalog holds — a subtitle, a statement of responsibility,
-an imprint line — so finding the record's whole value somewhere inside that
-reading is genuine agreement, and the surrounding text should not count against
-it. `"Kytice"` in the record matches a detected
-`"Kytice z povesti narodnich, vydal Storch, Praha 1853"` exactly.
-
-The second case gets no such licence, and that is what keeps short OCR out.
-Locating whichever value happened to be shorter inside the other meant a
-one-character fragment scored a perfect `1.0` against an entire catalog title —
-almost any value contains almost any single character — which cleared all three
-bars at once and could take a field from a correctly read title. Compared
-whole, `"K"` against that title scores `0.04`.
-
-An exact match still scores `1.0` at any length, so a year or an edition number
-matches its own counterpart, and a record `"1853"` still matches a detected
-`"Praha 1853 Storch"` by the first rule. What a detection can no longer do is
-claim a longer record value by being a fragment of it: a bare detected
-`"Kytice"` against a catalog `"Kytice z pověstí národních"` scores `0.23`, not
-`1.0`.
-
-The resulting score is read against three different bars, loosest to strictest:
-
-| Bar | Used for | Why this strictness |
-|---:|---|---|
-| `0.6` | Does the catalog recognise a title this group detected — ranking key 1 | Only decides which group is looked at first, and conflicts behind it are resolved by overall corroboration, so a rough OCR reading costs nothing |
-| `0.7` | Does a field corroborate the record — ranking key 2 | Enough agreement to help identify the book |
-| `0.8` | Which detection of a single-kept field is written | A stronger claim than helping identify the book: this one decides output |
-
-#### Merging
-
-`_merge_volumes` builds one `MetakatVolume` from every candidate in the winning
-group:
-
-| Property | Rule |
-|---|---|
-| `id` | The ProArc record's own `pid`, as the `UUID` that `parse_proarc_json` puts on `ObjectItem.id`. This element *is* that catalogued object, so it does not get a fresh UUID. |
-| `hierarchy` | Always `monograph`. No candidate's own hierarchy is consulted, because the only signals that would suggest otherwise are the excluded part fields. |
-| Single-kept fields | A one-element list holding the candidate value the record corroborates at `0.8` or better; otherwise the highest-confidence one. See [Choosing between detections of one field](#choosing-between-detections-of-one-field). |
-| Keep-all fields | Union in candidate order, skipping `Value`s already present. Since every detection carries its own UUID, identical text detected on two pages is kept twice. |
-| `groups` | The candidates' groups, combined as described under [Groups](#groups): one `titleInfo` and one imprint per event, every series and name as read. |
-
-The merged volume's anchor is recorded separately, by `_pick_anchor_page_id`,
-in this order: the group member with the highest-confidence title; otherwise
-the first member of the group; otherwise the first title page; otherwise the
-first page; otherwise none.
-
 ### Monograph supplements
 
 The monograph DMF has a supplement level for a supplement scanned with its
@@ -1174,9 +956,6 @@ differ are two, like two whose titles do not agree.
   keeps its own pages.
 - **MODS.** `<genre>supplement</genre>`: unlike the periodical DMF, the
   monograph DMF types no supplement.
-
-The single ProArc volume route ([ProArc](#proarc-single-volume-resolution)) binds
-a scan of one document as one volume and splits off no supplement.
 
 ### Periodical supplements
 
@@ -1320,13 +1099,12 @@ issues, and becomes the parent of every periodical volume or part.
 
 Every candidate volume and issue has an anchor page: the page of its span its
 title was read from. The anchor places each reading in its document, orders
-candidates, groups neighbouring ones for ProArc, and marks representative
-pages; it never decides a boundary. It is
+candidates, and marks representative pages; it never decides a boundary. It is
 binder-internal - the output schema has no anchor field - and lives in an
 `Anchors` dict mapping element id to page id, built by
 `read_spans` and passed explicitly to every step that
-needs it. A merged ProArc volume gets its own entry; a periodical volume has none,
-since only bottom-level units hold pages.
+needs it. A periodical volume has none, since only bottom-level units hold
+pages.
 
 The anchor is also the page that represents a unit: the page its title was
 read from. Right after pages are attached, `process()` sets
@@ -1343,9 +1121,8 @@ The groups come from the core: each container it returned becomes a group on
 the records its values reach. The binder adds no pairing of its own; it only
 carries the groups through its decisions about records.
 
-- **Combining readings of one record** - two readings of one span, the pages
-  of one span (merged by the core), or the candidates
-  [merged into one ProArc volume](#merging): groups of
+- **Combining readings of one record** - two readings of one span, or the
+  pages of one span (merged by the core): groups of
   `titleInfo`, `originInfoPublication` and `originInfoManufacture` are united
   when every reading has at most one of that type, because a record has one
   title and one imprint per event. A reading that split such a statement into
@@ -1489,7 +1266,7 @@ no page is attached to it.
 
 Candidate construction records geometry for every piece of evidence that has
 a box, and the page for every one, but
-consolidation, ProArc resolution, and the emission conditions can all drop the
+consolidation and the emission conditions can all drop the
 element a detection was gathered for. Before writing the geometry and ALTO
 maps, the binder therefore collects the detection UUIDs still referenced as
 evidence.
@@ -1523,7 +1300,7 @@ contracts, and are documented so a change can be scoped against them.
 |---|---|
 | Batch types | A scan is assumed to hold monographs or one multipart monograph (monograph binder), or one periodical (periodical binder). A mixed scan - such as the `boundaries_*_mixed` test batches - is bound as all one kind, and two multipart works or periodicals share one title. |
 | Split position | A second issue starts on its title page, and a second part on its opening only when the page types before its title page are opening types; a misclassified cover leaves those pages with the previous document. |
-| ProArc integration | Only a record with exactly one `volume`-model object is used. Multi-object records, `title` and `unit` objects, and any issue-level guidance are ignored, and such a batch silently takes the vision-only branch. |
+| ProArc integration | Not supported: a given ProArc JSON is dropped before the binders run. Its rebuild, which seeds the catalog's elements into `MetakatIO` and has the binders keep their ids, is tracked in [#35](https://github.com/DCGM/MetaKat/issues/35). |
 | Periodical path | No production label configuration in this repository maps a detector label to `PeriodicalVolumePartNumber` or `PeriodicalVolumeDateIssued`, so the `periodical` hierarchy and the consolidation it drives are reachable but not exercised by a real run. |
 
 ## Observability and revision
@@ -1533,15 +1310,12 @@ it read something on; regions it skips for missing YOLO metadata or an
 unconfigured model label are logged as warnings. The bind engine logs the page
 and title-page counts, the number of images sent to the core, the number of
 pages it returned, the number of candidate elements created, which branch was
-taken, and the final element count at `INFO`. ProArc resolution additionally
-logs the candidate and group counts and the winning group's relevant-candidate
-count, detection count, and whether it produced a title. Dropped unreferenced
+taken, and the final element count at `INFO`. Dropped unreferenced
 detections are logged as a count.
 
 Changes to label handling, per-page precedence or grouping belong to the core
 engine: update it, its tests in `metakat/biblio/engines/core/tests`, and
-[Reading a page](#reading-a-page) together. Changes to record routing, the
-ProArc matching threshold, the group-selection tuple, or the consolidation
-rules belong to the binder: update it, its tests in
+[Reading a page](#reading-a-page) together. Changes to record routing or the
+consolidation rules belong to the binder: update it, its tests in
 `metakat/biblio/engines/bind/tests`, and the corresponding tables here
 together.

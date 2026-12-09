@@ -639,9 +639,7 @@ The registered bind implementation is:
 
 The base binder follows the [processing handoff](#processing-handoff) for all
 MetaKat pages, including pages with missing mappings. It does not preselect
-only title pages, split documents, or reorder pages by filename. `proarc_io`
-is accepted by the shared bind interface but is not used by this implementation.
-An input without page elements returns a copied `MetakatIO` without invoking
+only title pages, split documents, or reorder pages by filename. An input without page elements returns a copied `MetakatIO` without invoking
 the core. The core is also skipped when every page type has `annotated: true`,
 even if side or document-start values are absent. In a mixed batch every page
 still reaches the core, including annotated pages, to preserve context.
