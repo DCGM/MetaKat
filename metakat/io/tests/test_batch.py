@@ -22,7 +22,7 @@ def test_init_io_loads_image_and_alto_dimensions(tmp_path):
     Image.new("RGB", (320, 480)).save(tmp_path / "page.jpg")
     _write_alto(tmp_path / "page.xml", 320, 480)
 
-    metakat_io, _ = init_io(
+    metakat_io = init_io(
         str(tmp_path),
         ordered_image_filenames=["page.jpg"],
     )
@@ -43,7 +43,7 @@ def test_init_io_refreshes_dimensions_on_existing_pages(tmp_path):
     Image.new("RGB", (640, 960)).save(tmp_path / "page.jpg")
     _write_alto(tmp_path / "page.xml", 640, 960)
 
-    initial, _ = init_io(
+    initial = init_io(
         str(tmp_path),
         ordered_image_filenames=["page.jpg"],
     )
@@ -58,7 +58,7 @@ def test_init_io_refreshes_dimensions_on_existing_pages(tmp_path):
     input_json = tmp_path / "input.json"
     input_json.write_text(initial.model_dump_json(), encoding="utf-8")
 
-    refreshed, _ = init_io(
+    refreshed = init_io(
         str(tmp_path),
         metakat_data=initial.model_dump(mode="json"),
         ordered_image_filenames=["page.jpg"],

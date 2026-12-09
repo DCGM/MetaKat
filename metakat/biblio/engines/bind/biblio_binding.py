@@ -119,8 +119,8 @@ def normalize_text(text: str) -> str:
 
 
 def kept(values: Optional[List[Value]]) -> Optional[Value]:
-    # The one reading of a single-kept field (see _PROARC_VOLUME_SINGLE_FIELDS),
-    # which the binder stores as a one-element list.
+    # The one reading of a field the binder keeps a single value of, which it
+    # stores as a one-element list.
     return values[0] if values else None
 
 

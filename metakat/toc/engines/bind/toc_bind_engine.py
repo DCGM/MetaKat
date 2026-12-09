@@ -4,7 +4,7 @@ from typing import Any
 from metakat.toc.engines.core.definitions import load_toc_core_engine
 from metakat.engine_config import require_config_mapping, require_engine_name
 
-from metakat.schemas.base_objects import MetakatIO, ProarcIO
+from metakat.schemas.base_objects import MetakatIO
 
 import logging
 
@@ -25,5 +25,5 @@ class TocBindEngine(ABC):
         logger.info(f"Loaded chapter bind engine: {self.name}")
 
     @abstractmethod
-    def process(self, batch_dir: str, metakat_io: MetakatIO, proarc_io: ProarcIO = None) -> MetakatIO:
+    def process(self, batch_dir: str, metakat_io: MetakatIO) -> MetakatIO:
         pass

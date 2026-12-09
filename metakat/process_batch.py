@@ -280,10 +280,9 @@ def process_batch(
                        "ignoring it and processing the batch without it")
         proarc_data = None
 
-    metakat_io, proarc_io = init_io(
+    metakat_io = init_io(
         batch_dir=batch_dir,
         metakat_data=metakat_data,
-        proarc_data=proarc_data,
         ordered_image_filenames=ordered_image_filenames,
         allowed_image_extensions=allowed_image_extensions
     )
@@ -303,7 +302,6 @@ def process_batch(
                 metakat_io = getattr(bind_engine_obj, method)(
                     batch_dir=batch_dir,
                     metakat_io=metakat_io,
-                    proarc_io=proarc_io,
                 )
             finally:
                 del bind_engine_obj

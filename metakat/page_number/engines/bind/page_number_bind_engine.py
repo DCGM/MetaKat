@@ -6,7 +6,7 @@ from typing import Any
 from metakat.page_number.engines.core.definitions import (
     load_page_number_core_engine,
 )
-from metakat.schemas.base_objects import MetakatIO, ProarcIO
+from metakat.schemas.base_objects import MetakatIO
 from metakat.engine_config import require_config_mapping, require_engine_name
 
 
@@ -29,7 +29,6 @@ class PageNumberBindEngine(ABC):
         self,
         batch_dir: str,
         metakat_io: MetakatIO,
-        proarc_io: ProarcIO = None,
     ) -> MetakatIO:
         """The preliminary pass, before the page-type stage: plain numbers only."""
 
@@ -37,7 +36,6 @@ class PageNumberBindEngine(ABC):
         self,
         batch_dir: str,
         metakat_io: MetakatIO,
-        proarc_io: ProarcIO = None,
     ) -> MetakatIO:
         """The final pass, after the page-type stage, which supersedes the preliminary numbers.
 

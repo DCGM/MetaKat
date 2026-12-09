@@ -17,7 +17,6 @@ from metakat.schemas.base_objects import (
     MetakatAltoRefs,
     MetakatIO,
     MetakatPage,
-    ProarcIO,
     Value,
     is_annotated,
 )
@@ -39,7 +38,6 @@ class PageNumberBindEngineBase(PageNumberBindEngine):
         self,
         batch_dir: str,
         metakat_io: MetakatIO,
-        proarc_io: ProarcIO = None,
     ) -> MetakatIO:
         return self._run(batch_dir, metakat_io, final=False)
 
@@ -47,7 +45,6 @@ class PageNumberBindEngineBase(PageNumberBindEngine):
         self,
         batch_dir: str,
         metakat_io: MetakatIO,
-        proarc_io: ProarcIO = None,
     ) -> MetakatIO:
         """Number the pages again, now by documents: this result replaces the preliminary one.
 

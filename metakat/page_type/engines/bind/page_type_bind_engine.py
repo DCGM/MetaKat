@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import Any
 
-from metakat.schemas.base_objects import MetakatIO, ProarcIO
+from metakat.schemas.base_objects import MetakatIO
 
 import logging
 
@@ -25,5 +25,5 @@ class PageTypeBindEngine(ABC):
         logger.info(f"Loaded page type bind engine: {self.name}")
 
     @abstractmethod
-    def process(self, batch_dir: str, metakat_io: MetakatIO, proarc_io: ProarcIO = None) -> MetakatIO:
+    def process(self, batch_dir: str, metakat_io: MetakatIO) -> MetakatIO:
         pass

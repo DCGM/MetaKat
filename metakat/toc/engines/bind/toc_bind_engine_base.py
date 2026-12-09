@@ -41,7 +41,6 @@ from metakat.schemas.base_objects import (
     MetakatGroup,
     MetakatIO,
     MetakatPage,
-    ProarcIO,
     TitleValue,
     Value,
 )
@@ -64,7 +63,6 @@ class TocBindEngineBase(TocBindEngine):
         self,
         batch_dir: str,
         metakat_io: MetakatIO,
-        proarc_io: ProarcIO = None,
     ) -> MetakatIO:
         metakat_io = copy.deepcopy(metakat_io)
         image_mapping = metakat_io.page_to_image_mapping or {}

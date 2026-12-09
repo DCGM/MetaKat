@@ -10,19 +10,17 @@ import logging
 import os
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
-from typing import Any, List, Optional, Set, Tuple
+from typing import Any, List, Optional, Set
 from uuid import UUID, uuid4
 
 from natsort import natsorted
 from PIL import Image
 
 from metakat.io.metakat_json import load_metakat_io
-from metakat.io_parsers.parser_proarc_json import parse_proarc_json
 from metakat.schemas.base_objects import (
     MetakatIO,
     MetakatPage,
     MetakatPageDimensions,
-    ProarcIO,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,26 +28,15 @@ logger = logging.getLogger(__name__)
 
 def init_io(batch_dir: str,
             metakat_data: Optional[Mapping[str, Any]] = None,
-            proarc_data: Optional[Mapping[str, Any]] = None,
             batch_id: UUID = uuid4(),
             ordered_image_filenames: Optional[List] = None,
-            allowed_image_extensions: Optional[Set] = None) -> Tuple[MetakatIO, Optional[ProarcIO]]:
+            allowed_image_extensions: Optional[Set] = None) -> MetakatIO:
     if allowed_image_extensions is None:
         allowed_image_extensions = {'.jpg', '.jpeg', '.png', '.tif', '.tiff'}
     if metakat_data is not None:
         metakat_io = load_metakat_io(metakat_data)
     else:
         metakat_io = MetakatIO(batch_id=batch_id)
-
-    if proarc_data is not None:
-        # parse_proarc_json is the gate for every ProArc input: validating
-        # into ProarcIO directly would skip the pid-to-id derivation and the
-        # MODS parsing that ProarcIO consumers expect. It reads best effort
-        # and returns None when nothing usable came out, so the engines are
-        # never handed a package that offers nothing.
-        proarc_io = parse_proarc_json(proarc_data)
-    else:
-        proarc_io = None
 
     if metakat_io.page_to_image_mapping is None:
         metakat_io.page_to_image_mapping = {}
@@ -125,7 +112,7 @@ def init_io(batch_dir: str,
                 logger.warning(f"Unknown XML format for {xml_name}, skipping")
                 continue
 
-    return metakat_io, proarc_io
+    return metakat_io
 
 
 def load_image_dimensions(

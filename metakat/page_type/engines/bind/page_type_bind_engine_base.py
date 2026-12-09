@@ -4,14 +4,13 @@ import os
 
 from metakat.page_type.engines.bind.page_type_bind_engine import PageTypeBindEngine
 from metakat.page_type.engines.core.page_type_core_engine import PageTypeInput, PageTypePrediction
-from metakat.schemas.base_objects import MetakatIO, ProarcIO, MetakatPage, is_annotated
+from metakat.schemas.base_objects import MetakatIO, MetakatPage, is_annotated
 
 logger = logging.getLogger(__name__)
 
 
 class PageTypeBindEngineBase(PageTypeBindEngine):
-    def process(self, batch_dir: str, metakat_io: MetakatIO,
-                proarc_io: ProarcIO = None) -> MetakatIO:
+    def process(self, batch_dir: str, metakat_io: MetakatIO) -> MetakatIO:
         result = copy.deepcopy(metakat_io)
         pages = sorted((p for p in result.elements if isinstance(p, MetakatPage)),
                        key=lambda page: page.batch_index)
