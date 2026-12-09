@@ -97,8 +97,14 @@ def process(registry: Registry, name: str, version: str, args, docapi=None) -> s
     archive = output_dir / f"{name}.{version}.zip"
     if docapi is not None:
         resolved = checked(registry, name, version)
-        if docapi.state(resolved.descriptor()) == UPLOADED and not args.activate:
-            return "already in DocAPI with its files, skipped"
+        descriptor = resolved.descriptor()
+        if docapi.state(descriptor) == UPLOADED:
+            # Never built again: activating it needs nothing from the bundle.
+            done = "already in DocAPI with its files, not built"
+            if args.activate:
+                activated = docapi.activate(descriptor["name"], descriptor["version"])
+                done += "; activated" if activated else "; already active"
+            return done
     done = []
     if bundle.exists():
         done.append(f"already built in {output_dir}")

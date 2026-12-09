@@ -96,10 +96,15 @@ class DocAPI:
             body.close()
         _require_ok(response, f"Uploading the files of {name} {version}")
 
-    def activate(self, name: str, version: str) -> None:
+    def activate(self, name: str, version: str) -> bool:
+        """Activate `name version` unless it is active; whether it was activated now."""
+        engine = self.find(name, version)
+        if engine is not None and engine.get("active"):
+            return False
         response = self.session.patch(f"{self.url}/v1/admin/engines/{name}/{version}", json={"active": True},
                                       timeout=TIMEOUT)
         _require_ok(response, f"Activating {name} {version}")
+        return True
 
 
 def publish(docapi: DocAPI, resolved: Resolved, archive: Path, *, activate: bool = False) -> str:
@@ -115,8 +120,7 @@ def publish(docapi: DocAPI, resolved: Resolved, archive: Path, *, activate: bool
         docapi.upload_files(name, version, archive)
         done = "uploaded"
     if activate:
-        docapi.activate(name, version)
-        done += ", activated"
+        done += ", activated" if docapi.activate(name, version) else ", already active"
     return done
 
 

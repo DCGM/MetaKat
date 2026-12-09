@@ -112,11 +112,13 @@ def test_a_version_created_without_files_gets_them(archive):
     assert session.methods() == ["GET", "PUT"]
 
 
-def test_activating_is_asked_for(archive):
+def test_activating_is_asked_for_and_done_once(archive):
     session = FakeSession()
 
     assert publish(_docapi(session), _resolved(), archive, activate=True) == "uploaded, activated"
     assert session.calls[-1][0] == "PATCH" and session.calls[-1][2] == {"active": True}
+    assert publish(_docapi(session), _resolved(), archive, activate=True) == "already uploaded, already active"
+    assert session.methods().count("PATCH") == 1
 
 
 def test_a_version_docapi_has_with_another_definition_is_not_touched(archive):
@@ -212,4 +214,16 @@ def test_an_uploaded_version_is_skipped_before_anything_is_built(tmp_path, monke
 
     done = process(registry, "demo", "v1.0.0", _args(tmp_path), _docapi(session))
 
-    assert built == [] and "skipped" in done
+    assert built == [] and "not built" in done
+
+
+def test_activating_an_uploaded_version_does_not_build_it(tmp_path, monkeypatch):
+    built = _fake_build(monkeypatch)
+    registry = _registry(tmp_path)
+    definition = registry.resolve("demo", "v1.0.0").definition
+    session = FakeSession([_engine(definition=definition, active=False)])
+
+    done = process(registry, "demo", "v1.0.0", _args(tmp_path, activate=True), _docapi(session))
+
+    assert built == [] and done.endswith("; activated")
+    assert session.engines[("demo", "v1.0.0")]["active"] is True
