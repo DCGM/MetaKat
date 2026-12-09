@@ -87,8 +87,8 @@ def test_process_batch_runs_page_number_before_and_after_page_type():
         ),
         mock.patch.object(
             process_batch_module,
-            "load_chapter_bind_engine",
-            side_effect=loader("chapter"),
+            "load_toc_bind_engine",
+            side_effect=loader("toc"),
         ),
     ):
         process_batch_module.process_batch(
@@ -102,12 +102,12 @@ def test_process_batch_runs_page_number_before_and_after_page_type():
                     "page_number",
                     "page_type",
                     "biblio",
-                    "chapter",
+                    "toc",
                 )
             },
         )
 
-    assert order == ["page_number", "page_type", "page_number final", "biblio", "chapter"]
+    assert order == ["page_number", "page_type", "page_number final", "biblio", "toc"]
 
 
 def test_a_given_proarc_json_is_dropped_with_a_warning(caplog):
@@ -193,20 +193,20 @@ def _stage(category):
     return {"core": {"name": f"{category}-core"}, "bind": {"name": f"{category}-bind"}}
 
 
-def test_chapter_engine_without_biblio_is_rejected_before_processing():
-    # Only the biblio stage attaches pages to issues and volumes, and chapters
-    # are found per issue or volume, so this configuration cannot work. The
+def test_toc_engine_without_biblio_is_rejected_before_processing():
+    # Only the biblio stage attaches pages to issues and volumes, and TOC
+    # entries are found per issue or volume, so this configuration cannot work. The
     # engine-availability checks are stubbed: stub names are not real engines.
     with (
-        mock.patch.object(process_batch_module, "check_chapter_core_engine"),
+        mock.patch.object(process_batch_module, "check_toc_core_engine"),
         mock.patch.object(process_batch_module, "check_biblio_core_engine"),
     ):
         with pytest.raises(ValueError, match="requires the biblio engine"):
             process_batch_module._preflight_engine_requirements(
-                {"chapter": _stage("chapter")}
+                {"toc": _stage("toc")}
             )
         process_batch_module._preflight_engine_requirements(
-            {"biblio": _stage("biblio"), "chapter": _stage("chapter")}
+            {"biblio": _stage("biblio"), "toc": _stage("toc")}
         )
 
 

@@ -22,7 +22,7 @@ def _page(index, parent, page_type="normalPage", number=True):
             "pageType": {"text": page_type}, "pageNumber": {"text": str(index)} if number else None}
 
 
-def _report(stage="biblio", core_engine="biblio_core_engine_vlm_periodical", attempts=1, status="ok",
+def _report(stage="biblio", core_engine="biblio_core_engine_vlm_prompts_periodical", attempts=1, status="ok",
             cost=None, provider="Azure", zdr=True, images=()):
     return {
         "stage": stage, "core_engine": core_engine, "api_url": "https://openrouter.ai/api/v1",
@@ -61,7 +61,7 @@ def _periodical():
 
 
 def _job(pages=8, chapter=False):
-    definition = {"biblio": {}, **({"chapter": {}} if chapter else {})}
+    definition = {"biblio": {}, **({"toc": {}} if chapter else {})}
     return types.SimpleNamespace(id="3f2a9c1e-7d4b-4c1a-9e2f-0a6b5c8d9e10", engine_name="periodical",
                                  engine_version="v1.7.0", images=[None] * pages, engine_definition=definition,
                                  alto_required=True, page_required=False)
@@ -90,7 +90,7 @@ def _all_ids(data):
 def _summary(tmp_path, data, response=None, chapter=False, pages=8, mods="all", metadata=None):
     job_dir = _job_dir(tmp_path, data, mods=_all_ids(data) if mods == "all" else mods)
     return summarize_job(_job(pages, chapter), response or WorkerResponse.ok(), 125.0, job_dir=job_dir,
-                         has_chapter_stage=chapter, worker=WORKER, metadata=metadata)
+                         has_toc_stage=chapter, worker=WORKER, metadata=metadata)
 
 
 def test_the_header_names_the_job_its_engine_and_worker(tmp_path):
@@ -185,7 +185,7 @@ def test_the_vlm_total_and_each_engine_have_calls_images_and_time(tmp_path):
             " calls    3, 1 failed, 1 retry\n"
             " images   2, max 1100x1700, min text 20.0 px\n"
             " time     30.0 s, 0.0020 USD, partly unknown\n\n"
-            "biblio/biblio_core_engine_vlm_periodical\n"
+            "biblio/biblio_core_engine_vlm_prompts_periodical\n"
             " api      https://openrouter.ai/api/v1\n"
             " model    openai/gpt-6-luna medium\n"
             " provider 3 Azure, 1 Novita, 2 of 3 ZDR\n"
@@ -208,7 +208,7 @@ def test_a_failed_job_carries_its_error_and_traceback_but_not_in_the_user_text(t
         raise ValueError("broken")
     except ValueError as error:
         response = WorkerResponse.fail("Failed to download job data from server", exception=error)
-    summary = summarize_job(_job(), response, 3.0, job_dir=_job_dir(tmp_path, alto=3), has_chapter_stage=False,
+    summary = summarize_job(_job(), response, 3.0, job_dir=_job_dir(tmp_path, alto=3), has_toc_stage=False,
                             worker=WORKER)
 
     body = render_text(summary)
@@ -233,7 +233,7 @@ def test_the_log_has_a_line_for_the_job_each_document_and_each_engine(tmp_path):
         "  document 3: supplement < issue 2 < volume 1 < title 1, pages 5",
         "  document 4: issue < volume 2 < title 1, pages 6-8",
     ]
-    assert lines[5].startswith("  vlm biblio/biblio_core_engine_vlm_periodical: api https://openrouter.ai/api/v1")
+    assert lines[5].startswith("  vlm biblio/biblio_core_engine_vlm_prompts_periodical: api https://openrouter.ai/api/v1")
     assert len(lines) == 6
 
 

@@ -79,7 +79,7 @@ class JobSummary:
     succeeded: bool
     status: str
     duration_s: float
-    has_chapter_stage: bool
+    has_toc_stage: bool
     error: Optional[str] = None
     traceback: Optional[str] = None
     # input; overrides as "path = value"
@@ -101,7 +101,7 @@ class JobSummary:
     vlm: Tuple[VLMSummary, ...] = ()
 
 
-def summarize_job(job, response, duration_s: float, *, job_dir: Optional[Path], has_chapter_stage: bool,
+def summarize_job(job, response, duration_s: float, *, job_dir: Optional[Path], has_toc_stage: bool,
                   worker: str, metadata: Optional[Mapping[str, Any]] = None) -> JobSummary:
     """The summary of `job`, finished with `response` (a doc_worker WorkerResponse).
 
@@ -122,7 +122,7 @@ def summarize_job(job, response, duration_s: float, *, job_dir: Optional[Path], 
         job_id=str(job.id), engine_name=str(job.engine_name), engine_version=str(job.engine_version),
         worker=worker, succeeded=response.status == WorkerResponseStatus.OK,
         status={WorkerResponseStatus.OK: "OK", WorkerResponseStatus.ERROR: "ERROR",
-                WorkerResponseStatus.FAIL: "FAILED"}[response.status], duration_s=duration_s, has_chapter_stage=has_chapter_stage,
+                WorkerResponseStatus.FAIL: "FAILED"}[response.status], duration_s=duration_s, has_toc_stage=has_toc_stage,
         error=error, traceback=trace, images=len(job.images or []),
         meta=tuple(key for key in ("metakat_json", "proarc_json") if metadata.get(key) is not None),
         overrides=tuple(_override_settings(metadata.get("engine_config_override") or {})))
@@ -397,7 +397,7 @@ def _hierarchy_lines(summary: JobSummary) -> List[str]:
             lines.append(label)
             continue
         line = f"{label:<{label_width}}  p. {pages:<{page_width}}"
-        if summary.has_chapter_stage:
+        if summary.has_toc_stage:
             if len(pages) > page_width:
                 lines.append(line.rstrip())
                 line = " " * (label_width + 5 + page_width)
@@ -514,7 +514,7 @@ def render_log(summary: JobSummary) -> str:
     def walk(node: HierarchyNode, chain: Tuple[str, ...]):
         if node.is_document:
             line = f"  document {node.number}: {' < '.join((node.type, *chain))}, pages {_pages(node.pages)}"
-            if summary.has_chapter_stage:
+            if summary.has_toc_stage:
                 label = "articles" if summary.engine_name.split(".")[0] == "article" else "chapters"
                 line += f", {label} {node.chapters}"
             lines.append(line)

@@ -14,7 +14,7 @@
   - [YOLO + ALTO](#engine-yolo--alto-biblio_core_engine_yolo_monograph-biblio_core_engine_yolo_periodical)
     - [Label configuration](#label-configuration)
     - [Reading a page](#reading-a-page)
-  - [Vision-language model](#engine-vision-language-model-biblio_core_engine_vlm_monograph-biblio_core_engine_vlm_periodical)
+  - [Vision-language model](#engine-vision-language-model-biblio_core_engine_vlm_prompts_monograph-biblio_core_engine_vlm_prompts_periodical)
     - [Local models](#local-models)
     - [Another output schema](#another-output-schema)
 - [Available bind implementation](#available-bind-implementation)
@@ -122,7 +122,7 @@ creating those belongs to the [bind engine](#available-bind-implementation).
 How the pages of a span are read together is the core's: the
 [YOLO core](#engine-yolo--alto-biblio_core_engine_yolo_monograph-biblio_core_engine_yolo_periodical) reads each page on its
 own and merges them (`merge_span`, below), the
-[VLM core](#engine-vision-language-model-biblio_core_engine_vlm_monograph-biblio_core_engine_vlm_periodical) gives the model
+[VLM core](#engine-vision-language-model-biblio_core_engine_vlm_prompts_monograph-biblio_core_engine_vlm_prompts_periodical) gives the model
 all images and OCR of the span in one request.
 
 The classes are defined in `metakat/biblio/engines/core/models.py` and built
@@ -326,8 +326,8 @@ The registered core implementations are:
 |---|---|
 | `biblio_core_engine_yolo_monograph` | YOLO geometry aligned with ALTO text, with a detector trained on books. |
 | `biblio_core_engine_yolo_periodical` | The same, with a detector trained on periodicals. |
-| `biblio_core_engine_vlm_monograph` | A vision-language model reading the span's page images and ALTO text with the book prompt; its values located in the ALTO afterwards. |
-| `biblio_core_engine_vlm_periodical` | The same with the periodical prompt, on OCR with the body text cut out. |
+| `biblio_core_engine_vlm_prompts_monograph` | A vision-language model reading the span's page images and ALTO text with the book prompt; its values located in the ALTO afterwards. |
+| `biblio_core_engine_vlm_prompts_periodical` | The same with the periodical prompt, on OCR with the body text cut out. |
 
 ### Engine: YOLO + ALTO (`biblio_core_engine_yolo_monograph`, `biblio_core_engine_yolo_periodical`)
 
@@ -474,7 +474,7 @@ Configuring a label is what makes a type reachable. A `BiblioType` absent from
 `labels` is never read, so the hierarchy and issue behaviour it drives stays
 inactive for that engine.
 
-### Engine: vision-language model (`biblio_core_engine_vlm_monograph`, `biblio_core_engine_vlm_periodical`)
+### Engine: vision-language model (`biblio_core_engine_vlm_prompts_monograph`, `biblio_core_engine_vlm_prompts_periodical`)
 
 These engines ask a vision-language model for the bibliographic data of each span of title pages,
 through the shared client in [`metakat/common/vlm`](../common/vlm/README.md).
@@ -495,7 +495,7 @@ An API model:
 
 ```json
 {
-  "name": "biblio_core_engine_vlm_monograph",
+  "name": "biblio_core_engine_vlm_prompts_monograph",
   "vlm": {
     "api_url": "https://openrouter.ai/api/v1",
     "model": "qwen/qwen3-vl-235b-a22b-instruct",
@@ -511,7 +511,7 @@ A local model, with its files and prompt in the engine directory:
 
 ```json
 {
-  "name": "biblio_core_engine_vlm_monograph",
+  "name": "biblio_core_engine_vlm_prompts_monograph",
   "local": {
     "model_dir": "biblio/vlm/model",
     "served_model_name": "qwen-biblio",
@@ -526,7 +526,7 @@ A local model, with its files and prompt in the engine directory:
 |---|---|
 | `vlm` | How to call the model and ask it for JSON; every option is in the [client README](../common/vlm/README.md#configuration). For a local model without `api_url`, `model` and the key, which the local server sets. |
 | `local` | A local model: `model_dir` (its files, resolved against the engine directory), `served_model_name` (default: the directory's name) and `vllm_args`, the arguments of `vllm serve` that belong to the model. Host, port, GPU share and served name are set by the server and may not be given. |
-| `system_prompt_path`, `user_prompt_path` | The prompts, when not the engine's own in `engines/core/vlm/<kind>/`; resolved against the engine directory. |
+| `system_prompt_path`, `user_prompt_path` | The prompts, when not the engine's own in `engines/core/vlm_prompts/<kind>/`; resolved against the engine directory. |
 | `schema_path` | The output schema, only for an engine without its own (see [Another output schema](#another-output-schema)). |
 | `confidence` | The confidence every value gets, from 0 to 1; default `0.95`. The model gives none per value. |
 
@@ -563,7 +563,7 @@ before processing: its settings would start a process on the worker.
 #### Another output schema
 
 What differs between VLM engines is the JSON the model is asked for, so
-everything else lives in `BiblioCoreEngineVLMBase`: the API or local
+everything else lives in `BiblioCoreEngineVLMPromptsBase`: the API or local
 endpoint, prompts, span loop, ALTO location and confidence. A subclass
 implements `page_from_reply(reply, evidence, page_keys)`, the mapping of a
 reply in its schema onto a `BiblioSpanResult`, passing every value through
@@ -631,8 +631,8 @@ located on the wrong occurrence.
 
 | Config `name` | Prompt and schema | For |
 |---|---|---|
-| `biblio_core_engine_vlm_monograph` | `engines/core/vlm/monograph/` | books, with `biblio_bind_engine_monograph` |
-| `biblio_core_engine_vlm_periodical` | `engines/core/vlm/periodical/` | periodicals, with `biblio_bind_engine_periodical` |
+| `biblio_core_engine_vlm_prompts_monograph` | `engines/core/vlm_prompts/monograph/` | books, with `biblio_bind_engine_monograph` |
+| `biblio_core_engine_vlm_prompts_periodical` | `engines/core/vlm_prompts/periodical/` | periodicals, with `biblio_bind_engine_periodical` |
 
 The prompts and schemas are the newest of their development (smart_digiline
 `biblio.2026-10-20` and `periodical.2026-10-20`, `prompts/01_prompt_dev*`),

@@ -56,7 +56,7 @@ def test_a_call_is_reported_on_its_title_pages_and_the_issue_they_belong_to():
         keys = [[page.page_key for page in span] for span in spans]
         return BiblioCoreResult(
             spans=tuple(merge_span(k, [readings[key] for key in k if key in readings]) for k in keys),
-            reports=tuple(call.for_engine("biblio_core_engine_vlm_periodical", (), k) for k in keys))
+            reports=tuple(call.for_engine("biblio_core_engine_vlm_prompts_periodical", (), k) for k in keys))
 
     binder.core_engine = SimpleNamespace(process=process)
     io = MetakatIO(batch_id=pages[0].batch_id, elements=pages, engine=MetakatEngine(name="periodical", version="v1"),
@@ -68,7 +68,7 @@ def test_a_call_is_reported_on_its_title_pages_and_the_issue_they_belong_to():
     assert first.element_ids == [pages[0].id, pages[1].id, issues[0].id]
     assert second.element_ids == [pages[4].id, issues[1].id]
     assert (first.stage, first.metakat_engine.name, first.core_engine) == (
-        "biblio", "periodical", "biblio_core_engine_vlm_periodical")
+        "biblio", "periodical", "biblio_core_engine_vlm_prompts_periodical")
 
 
 def test_issues_run_in_volumes_in_scan_order():

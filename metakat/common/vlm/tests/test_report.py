@@ -150,13 +150,13 @@ def test_a_report_names_its_elements_images_and_prompts(tmp_path):
     Image.new("RGB", (400, 300), "white").save(image_path)
     client = _client(_config(), _reply('{"title": "Kytice"}', RESPONSES_USAGE))
     call = client.request(PROMPTS, [VLMImage.from_file(image_path)], SCHEMA).report
-    call = call.for_engine("biblio_core_engine_vlm_monograph", refs, ["page"])
+    call = call.for_engine("biblio_core_engine_vlm_prompts_monograph", refs, ["page"])
     page_id, volume_id = uuid4(), uuid4()
     report = call.to_metakat([page_id], stage="biblio", engine=MetakatEngine(name="e", version="v1"),
                              also=[volume_id, page_id])
     assert report.element_ids == [page_id, volume_id]
     assert report.images[0].page_id == page_id and report.images[0].sent == (400, 300)
-    assert report.core_engine == "biblio_core_engine_vlm_monograph" and report.stage == "biblio"
+    assert report.core_engine == "biblio_core_engine_vlm_prompts_monograph" and report.stage == "biblio"
 
     localize_prompt_paths([report], tmp_path / "engine")
     assert [(ref.origin, ref.path) for ref in report.prompts] == [

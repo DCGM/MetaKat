@@ -12,14 +12,14 @@ import xml.etree.ElementTree as ET
 from natsort import natsorted
 from PIL import Image
 
-from metakat.chapter.engines.bind.definitions import load_chapter_bind_engine
+from metakat.toc.engines.bind.definitions import load_toc_bind_engine
 from metakat.page_number.engines.bind.definitions import (
     load_page_number_bind_engine,
 )
 from metakat.page_type.engines.bind.definitions import load_page_type_bind_engine
 from metakat.biblio.engines.bind.definitions import load_biblio_bind_engine
 from metakat.biblio.engines.core.definitions import check_biblio_core_engine
-from metakat.chapter.engines.core.definitions import check_chapter_core_engine
+from metakat.toc.engines.core.definitions import check_toc_core_engine
 from metakat.page_number.engines.core.definitions import (
     check_page_number_core_engine,
 )
@@ -58,7 +58,7 @@ def _stages():
         ("page_type", load_page_type_bind_engine, "process"),
         ("page_number", load_page_number_bind_engine, "process_final"),
         ("biblio", load_biblio_bind_engine, "process"),
-        ("chapter", load_chapter_bind_engine, "process"),
+        ("toc", load_toc_bind_engine, "process"),
     )
 
 
@@ -455,21 +455,21 @@ def _preflight_engine_requirements(pipeline_config: Mapping[str, Any]) -> None:
         ("page_number", check_page_number_core_engine),
         ("page_type", check_page_type_core_engine),
         ("biblio", check_biblio_core_engine),
-        ("chapter", check_chapter_core_engine),
+        ("toc", check_toc_core_engine),
     )
     for category, check in checks:
         component = _engine_pair(pipeline_config, category)
         if component is not None:
             check(component["core"])
 
-    # Only the biblio stage attaches pages to issues and volumes. Chapters are
-    # found per issue or volume, so without it they would have none.
+    # Only the biblio stage attaches pages to issues and volumes. TOC entries
+    # are found per issue or volume, so without it they would have none.
     if (
-        _engine_pair(pipeline_config, "chapter") is not None
+        _engine_pair(pipeline_config, "toc") is not None
         and _engine_pair(pipeline_config, "biblio") is None
     ):
         raise ValueError(
-            "Pipeline chapter engine requires the biblio engine, which is the "
+            "Pipeline toc engine requires the biblio engine, which is the "
             "only stage that attaches pages to issues and volumes"
         )
 

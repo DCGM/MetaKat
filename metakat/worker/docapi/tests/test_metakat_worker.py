@@ -230,7 +230,7 @@ def test_process_job_prepares_final_config_and_embedded_metadata(
                 "metakat_json": {"batch_id": "00000000-0000-0000-0000-000000000001"},
                 "proarc_json": {"elements": []},
                 "engine_config_override": {
-                    "chapter": {
+                    "toc": {
                         "core": {
                             "alignment": {
                                 "minimum_title_substring_similarity": 0.5,
@@ -243,23 +243,23 @@ def test_process_job_prepares_final_config_and_embedded_metadata(
         encoding="utf-8",
     )
     definition = {
-        "chapter": {
+        "toc": {
             "core": {
-                "name": "chapter_core_engine_pipeline",
+                "name": "toc_core_engine_pipeline",
                 "page_analysis": {
-                    "name": "chapter_page_analysis_engine_yolo_alto",
-                    "model_path": "chapter/analysis.pt",
+                    "name": "toc_page_analysis_engine_yolo_alto",
+                    "model_path": "toc/analysis.pt",
                 },
                 "extraction": {
-                    "name": "chapter_extraction_engine_yolo_alto",
-                    "model_path": "chapter/extraction.pt",
+                    "name": "toc_extraction_engine_yolo_alto",
+                    "model_path": "toc/extraction.pt",
                 },
                 "alignment": {
-                    "name": "chapter_alignment_engine_fuzzy",
+                    "name": "toc_alignment_engine_fuzzy",
                     "minimum_title_substring_similarity": 0.7,
                 },
             },
-            "bind": {"name": "chapter_bind_engine_base"},
+            "bind": {"name": "toc_bind_engine_base"},
         }
     }
 
@@ -282,11 +282,11 @@ def test_process_job_prepares_final_config_and_embedded_metadata(
         assert arguments["ocr_engine_config"] == {
             "backend": "ctc", "model_config_path": str(ocr_engine_dir / "model.json"),
         }
-    assert arguments["engine_config"]["chapter"]["core"]["page_analysis"][
+    assert arguments["engine_config"]["toc"]["core"]["page_analysis"][
         "model_path"
-    ] == str(engines / "chapter/analysis.pt")
+    ] == str(engines / "toc/analysis.pt")
     assert (
-        arguments["engine_config"]["chapter"]["core"]["alignment"][
+        arguments["engine_config"]["toc"]["core"]["alignment"][
             "minimum_title_substring_similarity"
         ]
         == 0.5
@@ -532,7 +532,7 @@ def _run_with_override(tmp_path, worker, workspace, definition, override):
 def test_an_override_setting_up_a_local_model_fails_the_job(tmp_path, worker, workspace):
     definition = {"biblio": {"core": {"name": "biblio_core_engine_yolo_monograph"},
                              "bind": {"name": "biblio_bind_engine_monograph"}}}
-    override = {"biblio": {"core": {"name": "biblio_core_engine_vlm_monograph", "local": {"model_dir": "model"}}}}
+    override = {"biblio": {"core": {"name": "biblio_core_engine_vlm_prompts_monograph", "local": {"model_dir": "model"}}}}
 
     response, process = _run_with_override(tmp_path, worker, workspace, definition, override)
 
@@ -543,7 +543,7 @@ def test_an_override_setting_up_a_local_model_fails_the_job(tmp_path, worker, wo
 
 def test_an_override_may_replace_one_api_model_with_another(tmp_path, worker, workspace):
     def api_core(model):
-        return {"name": "biblio_core_engine_vlm_monograph",
+        return {"name": "biblio_core_engine_vlm_prompts_monograph",
                 "vlm": {"api_url": "https://openrouter.ai/api/v1", "model": model,
                         "api_key_env": "OPENROUTER_API_KEY"}}
 

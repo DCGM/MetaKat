@@ -4,7 +4,7 @@
 part of every engine that reads pages with a model, so such an engine only
 brings its prompts, its JSON schema and the mapping of the reply to its
 result. The first are the biblio cores
-[`biblio_core_engine_vlm_monograph` and `biblio_core_engine_vlm_periodical`](../../biblio/README.md#engine-vision-language-model-biblio_core_engine_vlm_monograph-biblio_core_engine_vlm_periodical).
+[`biblio_core_engine_vlm_prompts_monograph` and `biblio_core_engine_vlm_prompts_periodical`](../../biblio/README.md#engine-vision-language-model-biblio_core_engine_vlm_prompts_monograph-biblio_core_engine_vlm_prompts_periodical).
 
 It needs the `[vlm]` extra (`pip install -e ".[vlm]"`), which the worker
 extra includes.
@@ -205,7 +205,7 @@ worker rejects a job override that sets a `local` key anywhere
    the report names the prompt files, `prompt_refs(prompt_sources(...))`.
 3. Map the reply onto the stage's core result; locate values in the ALTO with
    the text aligner as the biblio engine does when the result needs boxes.
-   `BiblioCoreEngineVLMBase` shows the split: everything but the mapping in a
+   `BiblioCoreEngineVLMPromptsBase` shows the split: everything but the mapping in a
    base class, the mapping of one output schema per subclass.
 4. Register the engine with `requires` including `openai`, `jsonschema` and
    `jinja2`, and `extra='vlm'`.
