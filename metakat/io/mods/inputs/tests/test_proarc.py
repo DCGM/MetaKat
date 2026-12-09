@@ -73,15 +73,6 @@ def test_an_issue_with_no_volume_before_it_goes_under_the_title():
     assert issue.parent_id == title_id
 
 
-def test_a_unit_in_a_monograph_package_is_left_out(caplog):
-    package = {"type": "monograph", "objects": [_object("volume"), _object("unit")]}
-
-    records = read_proarc_package(package)
-
-    assert [record.id for record in records] == _ids(package)[:1]
-    assert "leaving it out" in caplog.text
-
-
 @pytest.mark.parametrize("package", [
     None,
     [],
@@ -94,10 +85,10 @@ def test_a_unit_in_a_monograph_package_is_left_out(caplog):
     {"type": "monograph", "objects": [_object("monograph"), _object("picture")]},
     {"type": "periodical", "objects": [_object("periodical"), _object("periodicalitem")]},
     {"type": "monograph", "objects": [_object("volume", metadata=None)]},
-    {"type": "monograph", "objects": [_object("unit")]},
+    {"type": "monograph", "objects": [_object("volume"), _object("unit")]},
 ], ids=["none", "list", "unknown type", "objects not a list", "object not a mapping", "no objects",
         "one invalid pid", "pid without prefix", "legacy monograph models", "legacy periodical models",
-        "no metadata", "only left-out objects"])
+        "no metadata", "issue in a monograph"])
 def test_an_unusable_package_yields_nothing(package):
     assert read_proarc_package(package) is None
 

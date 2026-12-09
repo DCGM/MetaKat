@@ -14,9 +14,9 @@ is:
 
 The package carries no parent links. The objects are taken to be in the
 order of the scan, each under the nearest object before it one level up - a
-title, then its volumes, each volume followed by its issues. Until that is
-confirmed by the ProArc side (#36), so is that a `unit` never occurs in a
-monograph package: one that does is left out with a warning.
+title, then its volumes, each volume followed by its issues - until the
+ProArc side confirms it (#36). A `unit` is how ProArc marks an issue, so it
+never occurs in a monograph package: there it is an unknown model.
 
 Reading is best effort and never raises: a package that cannot be read must
 not stop the batch, which then runs as if none had been supplied. Every pid
@@ -47,8 +47,6 @@ _MODELS = {
     ("periodical", "volume"): (DocumentType.VOLUME, 1),
     ("periodical", "unit"): (DocumentType.ISSUE, 2),
 }
-# Models that may occur but are not read yet (#36): left out, the rest kept.
-_SKIPPED_MODELS = {("monograph", "unit")}
 
 
 def _pid_to_uuid(pid: Any) -> Optional[UUID]:
@@ -97,10 +95,6 @@ def read_proarc_package(data: Any) -> Optional[List[ModsRecord]]:
             logger.warning("ProArc object pid %r carries no valid UUID; discarding the whole package "
                            "rather than passing down a hierarchy with a record missing", pid)
             return None
-        if (package_type, model) in _SKIPPED_MODELS:
-            logger.warning("ProArc object %s has model %r, which a %s package is not read with yet; "
-                           "leaving it out", pid, model, package_type)
-            continue
         if (package_type, model) not in _MODELS:
             logger.warning("ProArc object %s has model %r, unknown in a %s package; discarding the "
                            "whole package", pid, model, package_type)
