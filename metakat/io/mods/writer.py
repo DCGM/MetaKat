@@ -55,9 +55,11 @@ from metakat.io.mods.mapping import (
     MODS_NS,
     MODS_SCHEMA_LOCATION,
     NAME_DETAIL_FIELDS,
+    ORIGIN_INFO_EVENTS,
     PROVENANCE_NS,
     REAL_NAME_NOTES,
     ROLE_CODES,
+    SERIES_FIELDS,
     TERMS_FIELDS,
     TITLE_LEAF,
     TOC_AGENT_FIELDS,
@@ -526,25 +528,9 @@ _SECTION_WRITERS = {
     "titleInfo": _title_infos,
     "name": _names,
     "genre": _genre,
-    "originInfo:publication": lambda record: _origin_info(
-        record, GroupType.ORIGIN_INFO_PUBLICATION.value, "publication", "publisher", {
-            "placeTerm": ("place",), "publisher": ("agent",), "publisherStatement": ("statement", "publisher"),
-            "dateIssued": ("dateIssued", {}), "edition": ("edition", {}), "frequency": ("frequency", {}),
-        }),
-    "originInfo:distribution": lambda record: _origin_info(
-        record, GroupType.ORIGIN_INFO_DISTRIBUTION.value, "distribution", "distributor", {
-            "distributionPlaceTerm": ("place",), "distributor": ("agent",),
-            "distributionDate": ("dateOther", {"type": "distribution"}),
-        }),
-    "originInfo:manufacture": lambda record: _origin_info(
-        record, GroupType.ORIGIN_INFO_MANUFACTURE.value, "manufacture", "manufacturer", {
-            "manufacturePlaceTerm": ("place",), "manufacturePublisher": ("agent",),
-            "manufacturePublisherStatement": ("statement", "manufacturePublisher"),
-            "manufactureDate": ("dateOther", {"type": "manufacture"}),
-        }),
-    # No group type binds a copyright date to anything: each is its own event.
-    "originInfo:copyright": lambda record: _origin_info(
-        record, None, "copyright", None, {"copyrightDate": ("copyrightDate", {})}),
+    **{f"originInfo:{event.event_type}": (lambda record, event=event: _origin_info(
+        record, event.group_type, event.event_type, event.role, event.fields))
+       for event in ORIGIN_INFO_EVENTS},
     "provenance:dateIssued": _provenance_only_dates,
     "language": _languages,
     "physicalDescription": _physical_description,
@@ -553,10 +539,7 @@ _SECTION_WRITERS = {
                                 if field_name in type(record.element).model_fields],
     "note": lambda record: _notes(record),
     "subject": lambda record: _simple(record, "keywords", "subject", child=("topic", {}), lang=True),
-    "relatedItem:series": lambda record: _related_items(record, GroupType.SERIES.value, "series", {
-        "seriesName": "title", "seriesPartNumber": "partNumber", "seriesPartName": "partName",
-        "seriesIssn": "identifier", "seriesEditor": "name",
-    }),
+    "relatedItem:series": lambda record: _related_items(record, GroupType.SERIES.value, "series", SERIES_FIELDS),
     "relatedItem:reviewOf": lambda record: _related_items(record, GroupType.REVIEWED_WORK.value, "reviewOf", {
         "reviewedWorkTitle": "title", "reviewedWorkTitleTocPage": "title",
         "reviewedWorkAuthor": "name", "reviewedWorkAuthorTocPage": "name",

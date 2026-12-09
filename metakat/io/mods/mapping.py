@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from metakat.schemas.base_objects import DocumentType, MetakatElement
+from dataclasses import dataclass
+from typing import Optional
+
+from metakat.schemas.base_objects import DocumentType, GroupType, MetakatElement
 
 MODS_NS = "http://www.loc.gov/mods/v3"
 PROVENANCE_NS = "https://github.com/DCGM/MetaKat/ns/provenance/1.0"
@@ -62,6 +65,48 @@ NAME_DETAIL_FIELDS = (*TERMS_FIELDS, *DATE_FIELDS, *AFFILIATION_FIELDS, *DESCRIP
 TITLE_LEAF = {
     "title": "title", "subTitle": "subTitle", "partNumber": "partNumber", "partName": "partName",
     "titleTocPage": "title", "subTitleTocPage": "subTitle", "partNumberTocPage": "partNumber",
+}
+
+
+@dataclass(frozen=True)
+class OriginInfoEvent:
+    """One eventType of <originInfo> and where each of its fields sits in it.
+
+    A field's path is ("place",) for <place><placeTerm type="text">, ("agent",)
+    for <agent><namePart> (MODS 3.8; 3.6 and earlier have <publisher>), a
+    ("statement", field) for a phrase printed instead of that field's name,
+    written as an agent too, and (tag, attributes) for a leaf of its own.
+    `group_type` is the group that binds the fields of one event, None when
+    nothing binds them; `role` is the agent's roleTerm.
+    """
+    event_type: str
+    group_type: Optional[str]
+    role: Optional[str]
+    fields: dict
+
+
+ORIGIN_INFO_EVENTS = (
+    OriginInfoEvent("publication", GroupType.ORIGIN_INFO_PUBLICATION.value, "publisher", {
+        "placeTerm": ("place",), "publisher": ("agent",), "publisherStatement": ("statement", "publisher"),
+        "dateIssued": ("dateIssued", {}), "edition": ("edition", {}), "frequency": ("frequency", {}),
+    }),
+    OriginInfoEvent("distribution", GroupType.ORIGIN_INFO_DISTRIBUTION.value, "distributor", {
+        "distributionPlaceTerm": ("place",), "distributor": ("agent",),
+        "distributionDate": ("dateOther", {"type": "distribution"}),
+    }),
+    OriginInfoEvent("manufacture", GroupType.ORIGIN_INFO_MANUFACTURE.value, "manufacturer", {
+        "manufacturePlaceTerm": ("place",), "manufacturePublisher": ("agent",),
+        "manufacturePublisherStatement": ("statement", "manufacturePublisher"),
+        "manufactureDate": ("dateOther", {"type": "manufacture"}),
+    }),
+    # No group type binds a copyright date to anything: each is its own event.
+    OriginInfoEvent("copyright", None, None, {"copyrightDate": ("copyrightDate", {})}),
+)
+
+# The fields of a <relatedItem type="series">, by the MODS element each is.
+SERIES_FIELDS = {
+    "seriesName": "title", "seriesPartNumber": "partNumber", "seriesPartName": "partName",
+    "seriesIssn": "identifier", "seriesEditor": "name",
 }
 
 
