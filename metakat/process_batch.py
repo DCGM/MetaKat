@@ -30,6 +30,8 @@ from metakat.logging_utils import redacted_for_logging
 from metakat.schemas.base_objects import (
     MetakatEngine,
     MetakatIO,
+    credit_run,
+    value_ids,
 )
 from metakat.io.mods.writer import export_mods
 from metakat.io.pdf.writer import DEFAULT_PAGE_HEIGHT, create_interactive_pdf
@@ -282,6 +284,7 @@ def process_batch(
     )
     if engine_name is not None:
         metakat_io.engine = MetakatEngine(name=engine_name, version=engine_version)
+    supplied_values = value_ids(metakat_io)
 
     with runtime_device_scope(device), shared_ocr_scope(ocr_engine_config, ocr_engine_dir):
         for category, load_bind_engine, method in _stages():
@@ -300,6 +303,9 @@ def process_batch(
             finally:
                 del bind_engine_obj
                 release_gpu_memory()
+
+    credited = credit_run(metakat_io, supplied_values)
+    logger.info("%d value(s) read in this run name it as their source", credited)
 
     if metakat_io.vlm_processing_reports:
         reports = metakat_io.vlm_processing_reports

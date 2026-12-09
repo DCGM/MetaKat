@@ -3,7 +3,9 @@ from pathlib import Path
 from PIL import Image
 
 from metakat.io.batch import init_io
-from metakat.schemas.base_objects import MetakatPage, MetakatPageDimensions
+from uuid import uuid4
+
+from metakat.schemas.base_objects import MetakatIO, MetakatPage, MetakatPageDimensions, MetakatVolume
 
 
 def _write_alto(path: Path, width: int, height: int) -> None:
@@ -72,3 +74,51 @@ def test_init_io_refreshes_dimensions_on_existing_pages(tmp_path):
     assert refreshed_page.id == page_id
     assert refreshed_page.imageDim == MetakatPageDimensions(width=640, height=960)
     assert refreshed_page.altoDim == MetakatPageDimensions(width=640, height=960)
+
+
+_TITLE = ('<mods:mods xmlns:mods="http://www.loc.gov/mods/v3"><mods:titleInfo><mods:title>Kytice</mods:title>'
+          '</mods:titleInfo></mods:mods>')
+
+
+def _package(*pids):
+    return {"type": "monograph", "objects": [{"pid": f"uuid:{pid}", "model": "volume", "metadata": _TITLE}
+                                             for pid in pids]}
+
+
+def test_init_io_puts_a_proarc_package_first_with_its_ids_and_sources(tmp_path):
+    Image.new("RGB", (32, 48)).save(tmp_path / "page.jpg")
+    first, second = uuid4(), uuid4()
+
+    metakat_io = init_io(str(tmp_path), proarc_data=_package(first, second), ordered_image_filenames=["page.jpg"])
+
+    volumes = [element for element in metakat_io.elements if isinstance(element, MetakatVolume)]
+    assert [volume.id for volume in volumes] == [first, second]
+    assert isinstance(metakat_io.elements[2], MetakatPage)
+    [title] = volumes[0].title
+    source = metakat_io.sources[title.source]
+    assert (title.text, title.annotated, title.confidence) == ("Kytice", True, None)
+    assert (source.role, source.name, source.identifier) == ("catalogue", "ProArc", f"uuid:{first}")
+
+
+def test_init_io_keeps_the_metakat_jsons_element_over_the_packages(tmp_path, caplog):
+    Image.new("RGB", (32, 48)).save(tmp_path / "page.jpg")
+    known = MetakatVolume(id=uuid4(), hierarchy="monograph")
+    metakat_data = MetakatIO(batch_id=uuid4(), elements=[known]).model_dump(mode="json")
+
+    metakat_io = init_io(str(tmp_path), metakat_data=metakat_data, proarc_data=_package(known.id, uuid4()),
+                         ordered_image_filenames=["page.jpg"])
+
+    volumes = [element for element in metakat_io.elements if isinstance(element, MetakatVolume)]
+    assert [volume.id for volume in volumes].count(known.id) == 1 and len(volumes) == 2
+    assert next(v for v in volumes if v.id == known.id).title is None
+    assert len(metakat_io.sources) == 1 and "already has" in caplog.text
+
+
+def test_init_io_runs_without_a_package_it_cannot_read(tmp_path):
+    Image.new("RGB", (32, 48)).save(tmp_path / "page.jpg")
+
+    metakat_io = init_io(str(tmp_path), proarc_data={"type": "monograph", "objects": [{"pid": "x"}]},
+                         ordered_image_filenames=["page.jpg"])
+
+    assert [type(element) for element in metakat_io.elements] == [MetakatPage]
+    assert metakat_io.sources is None

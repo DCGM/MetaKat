@@ -43,6 +43,9 @@ from metakat.schemas.base_objects import (
     MetakatElement,
     MetakatIO,
     MetakatPage,
+    MetakatSource,
+    SourceRole,
+    SourceType,
     Value,
     is_annotated,
 )
@@ -58,6 +61,7 @@ from metakat.io.mods.mapping import (
     NAME_DETAIL_FIELDS,
     ORIGIN_INFO_EVENTS,
     PROVENANCE_NS,
+    PROVENANCE_VERSION,
     REAL_NAME_NOTES,
     ROLE_CODES,
     SERIES_FIELDS,
@@ -93,9 +97,10 @@ class _Classification:
     property: str
     field: str
     label: str
-    confidence: float
+    confidence: Optional[float]
     event_id: str
     page_ref: Optional[UUID]
+    source: Optional[UUID]
 
 
 @dataclass
@@ -490,10 +495,11 @@ def _page_runs(record: _Record, start_field: str, end_field: str, part_type: str
 
 
 def _classified(record: _Record, target: str, prop: str, field_name: str,
-                label: str, confidence: float, page_ref: Optional[UUID] = None) -> None:
+                value, page_ref: Optional[UUID] = None) -> None:
+    label = str(value.text)
     record.classifications.append(_Classification(
-        target, prop, field_name, label, confidence,
-        f"{record.element.id}-{field_name}-{label}", page_ref,
+        target, prop, field_name, label, value.confidence,
+        f"{record.element.id}-{field_name}-{label}", page_ref, value.source,
     ))
 
 
@@ -514,7 +520,7 @@ def _genre(record: _Record) -> None:
     genre, genre_id = record.container(record.root, "genre", **attributes)
     genre.text = element.type
     if genre_type:
-        _classified(record, genre_id, "type", "articleGenre", genre_type.text, genre_type.confidence)
+        _classified(record, genre_id, "type", "articleGenre", genre_type)
 
 
 def _languages(record: _Record) -> None:
@@ -525,10 +531,9 @@ def _languages(record: _Record) -> None:
         # The supplied languages are the record's, as any annotated value is (_prefer_annotated).
         values = [value for value in values if is_annotated(value)] or values
         for value in values:
-            code, confidence = value.text, value.confidence
             language, target = record.container(record.root, "language", **attributes)
-            record.leaf(language, "languageTerm", code, type="code", authority="iso639-2b")
-            _classified(record, target, "languageTerm", field_name, code, confidence)
+            record.leaf(language, "languageTerm", value.text, type="code", authority="iso639-2b")
+            _classified(record, target, "languageTerm", field_name, value)
 
 
 def _physical_description(record: _Record) -> None:
@@ -542,7 +547,7 @@ def _physical_description(record: _Record) -> None:
     description, target = record.container(record.root, "physicalDescription")
     if form is not None:
         record.leaf(description, "form", form.text, authority="marcform")
-        _classified(record, target, "form", "form", form.text, form.confidence)
+        _classified(record, target, "form", "form", form)
     for value in notes:
         record.leaf(description, "note", value.text, type="physical details")
         record.value(target, description, "note", value, "illustrativeContent")
@@ -615,11 +620,11 @@ def _page_record(record: _Record) -> None:
     if page.side is not None:
         note, target = record.container(record.root, "note")
         note.text = page.side.text
-        _classified(record, target, "note", "side", page.side.text, page.side.confidence, page.id)
+        _classified(record, target, "note", "side", page.side, page.id)
     genre, genre_id = record.container(record.root, "genre", **({"type": page_type} if page_type else {}))
     genre.text = "reprePage" if page.representative else "page"
     if page_type:
-        _classified(record, genre_id, "type", "pageType", page_type, page.pageType.confidence, page.id)
+        _classified(record, genre_id, "type", "pageType", page.pageType, page.id)
     _identifier(record)
 
 
@@ -639,7 +644,7 @@ def _provenance(record: _Record) -> Optional[ET.Element]:
         return None
     io = record.metakat_io
     extension = ET.Element(_m("extension"), {"type": "metakatProvenance"})
-    provenance = ET.SubElement(extension, _p("provenance"), {"version": "1.0"})
+    provenance = ET.SubElement(extension, _p("provenance"), {"version": PROVENANCE_VERSION})
 
     for assertion in record.assertions:
         attributes = {"property": assertion.property, "index": str(assertion.index),
@@ -648,38 +653,58 @@ def _provenance(record: _Record) -> Optional[ET.Element]:
             attributes["target"] = f"#{assertion.target}"
         node = ET.SubElement(provenance, _p("assertion"), attributes)
         for value, field_name in assertion.values:
-            event = ET.SubElement(node, _p("event"), {"id": str(value.id), "action": "extract", "field": field_name})
+            source = (io.sources or {}).get(value.source) if value.source else None
+            event = ET.SubElement(node, _p("event"), {
+                "id": str(value.id), "action": _action(source, "extract"), "field": field_name})
             observed = ET.SubElement(event, _p("observedValue"), {"lang": value.lang} if value.lang else {})
             observed.text = value.text
-            ET.SubElement(event, _p("confidence")).text = repr(value.confidence)
+            if value.confidence is not None:
+                ET.SubElement(event, _p("confidence")).text = repr(value.confidence)
             _evidence(event, io, value.id)
-            _source(event, io)
+            _source(event, source)
 
     for item in record.classifications:
         node = ET.SubElement(provenance, _p("assertion"), {
             "target": f"#{item.target}", "property": item.property, "index": "1", "selectedEvent": item.event_id,
         })
-        event = ET.SubElement(node, _p("event"), {"id": item.event_id, "action": "classify", "field": item.field})
+        source = (io.sources or {}).get(item.source) if item.source else None
+        event = ET.SubElement(node, _p("event"), {
+            "id": item.event_id, "action": _action(source, "classify"), "field": item.field})
         ET.SubElement(event, _p("observedValue")).text = item.label
-        ET.SubElement(event, _p("confidence")).text = repr(item.confidence)
+        if item.confidence is not None:
+            ET.SubElement(event, _p("confidence")).text = repr(item.confidence)
         if item.page_ref is not None:
             ET.SubElement(event, _p("evidence"), {"page": item.page_ref.urn})
-        _source(event, io)
+        _source(event, source)
     return extension
 
 
-def _source(event: ET.Element, io: MetakatIO) -> None:
-    # One event, two software agents told apart by their role, as PREMIS
-    # links several agents to one event: MetaKat, and the engine it ran,
-    # when known.
-    ET.SubElement(event, _p("source"), {
-        "type": "software", "role": "application",
-        "name": io.application.name, "version": io.application.version,
-    })
-    if io.engine is not None:
-        engine = {"type": "software", "role": "engine", "name": io.engine.name}
-        if io.engine.version:
-            engine["version"] = io.engine.version
+# What a source of each role did to produce its values; MetaKat's own either
+# read a value ("extract") or chose it with a classifier ("classify").
+_ACTIONS = {SourceRole.CATALOGUE.value: "import", SourceRole.ANNOTATOR.value: "annotate"}
+
+
+def _action(source: Optional[MetakatSource], own: str) -> str:
+    return _ACTIONS.get(source.role, own) if source is not None else own
+
+
+def _source(event: ET.Element, source: Optional[MetakatSource]) -> None:
+    # Who produced the value, from its MetakatIO source; nothing when it is
+    # unknown (a MetaKat JSON written before sources existed). An application
+    # is two software agents told apart by their role, as PREMIS links
+    # several agents to one event: MetaKat, and the engine it ran, when known.
+    if source is None:
+        return
+    attributes = {"type": source.type, "role": source.role, "name": source.name}
+    if source.version:
+        attributes["version"] = source.version
+    if source.identifier:
+        attributes["identifier"] = source.identifier
+    ET.SubElement(event, _p("source"), attributes)
+    if source.role == SourceRole.APPLICATION.value and source.engine is not None:
+        engine = {"type": SourceType.SOFTWARE.value, "role": "engine", "name": source.engine.name}
+        if source.engine.version:
+            engine["version"] = source.engine.version
         ET.SubElement(event, _p("source"), engine)
 
 

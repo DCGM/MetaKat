@@ -7,6 +7,9 @@ from metakat.io.mods.reader import read_mods_record, read_mods_records
 from metakat.io.mods.record import ModsRecord
 from metakat.io.mods.writer import build_mods
 from metakat.schemas.base_objects import (
+    MetakatSource,
+    SourceRole,
+    SourceType,
     DocumentType,
     GroupType,
     HierarchyType,
@@ -56,8 +59,13 @@ def test_every_value_is_an_annotated_catalogue_value():
                    "<mods:language><mods:languageTerm type='code' authority='iso639-2b'>cze</mods:languageTerm>"
                    "</mods:language>")
 
+    # A catalogue gives no confidence; the source is the record's.
     for value in (*volume.title, *volume.language):
-        assert (value.annotated, value.confidence) == (True, 1.0)
+        assert (value.annotated, value.confidence, value.source) == (True, None, None)
+
+    source = MetakatSource(type=SourceType.SOFTWARE, role=SourceRole.CATALOGUE, name="ProArc")
+    volume = _read("<mods:titleInfo><mods:title>Kytice</mods:title></mods:titleInfo>", source=source)
+    assert volume.title[0].source == source.id
 
 
 def test_a_title_info_is_one_group_with_a_part_group_per_part():

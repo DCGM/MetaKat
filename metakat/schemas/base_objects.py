@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator, StrictBool
-from typing import Any, Optional, Tuple, List, Union, Dict, Annotated, Literal, Generic, TypeVar
+from typing import Any, Iterable, Iterator, Optional, Tuple, List, Union, Dict, Annotated, Literal, Generic, TypeVar
 from uuid import UUID, uuid4
 
 # MetaKat
@@ -225,6 +225,27 @@ class GroupType(str, enum.Enum):
     # a distinct language, and none repeats one.
 
 
+class SourceType(str, enum.Enum):
+    """What kind of agent produced a value: the PREMIS agentType vocabulary."""
+    SOFTWARE = "software"
+    PERSON = "person"
+    ORGANIZATION = "organization"
+    HARDWARE = "hardware"
+
+
+class SourceRole(str, enum.Enum):
+    """The part a source played in producing its values.
+
+    It decides the action the MODS provenance records for them: MetaKat's own
+    values are read ("extract") or chosen by a classifier ("classify"), a
+    catalogue's are imported ("import"), and a person's are annotated
+    ("annotate").
+    """
+    APPLICATION = "application"
+    CATALOGUE = "catalogue"
+    ANNOTATOR = "annotator"
+
+
 class MetakatBaseModel(BaseModel):
     # extra="forbid": an unknown field name is an error rather than silently
     # dropped, so a stale or misspelt field in a constructor or in input JSON
@@ -256,13 +277,20 @@ class Value(MetakatBaseModel):
     its parallel translation.
 
     `id` identifies this value, and is what a MetakatGroup lists as a member.
+
+    `source` says who produced the value: a key of MetakatIO.sources. MetaKat
+    is a source like any other - process_batch gives every value its run
+    creates the run's source. None means unknown, as in a MetaKat JSON
+    written before sources existed. `confidence` is how sure that source is
+    of the value; None when it gives none, as a catalogue does.
     """
 
     text: str
-    confidence: Confidence
+    confidence: Optional[Confidence]
     lang: Optional[str] = None  # iso639-2b
     id: UUID
     annotated: Optional[StrictBool] = Field(default=None, exclude_if=lambda value: value is None)
+    source: Optional[UUID] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentValue(Value):
@@ -315,10 +343,11 @@ class ClassifiedValue(MetakatBaseModel, Generic[ClassifiedType]):
     Classifier values have no OCR detection, so generate an identity when omitted.
     """
     text: ClassifiedType
-    confidence: Confidence
+    confidence: Optional[Confidence]
     lang: Optional[str] = None
     id: UUID = Field(default_factory=uuid4)
     annotated: Optional[StrictBool] = Field(default=None, exclude_if=lambda value: value is None)
+    source: Optional[UUID] = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='before')
     @classmethod
@@ -335,6 +364,7 @@ class BooleanValue(MetakatBaseModel):
     lang: Optional[str] = None
     id: UUID = Field(default_factory=uuid4)
     annotated: Optional[StrictBool] = Field(default=None, exclude_if=lambda value: value is None)
+    source: Optional[UUID] = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='before')
     @classmethod
@@ -342,6 +372,18 @@ class BooleanValue(MetakatBaseModel):
         if isinstance(value, (tuple, list)) and len(value) == 2:
             return {'val': value[0], 'confidence': value[1]}
         return value
+
+
+AnyValue = Union[Value, ClassifiedValue, BooleanValue]
+
+
+def iter_values(element) -> Iterator[AnyValue]:
+    """Every value an element holds, a field at a time, in field order."""
+    for field_name in type(element).model_fields:
+        held = getattr(element, field_name, None)
+        for value in held if isinstance(held, list) else (held,):
+            if isinstance(value, (Value, ClassifiedValue, BooleanValue)):
+                yield value
 
 
 def is_annotated(value) -> bool:
@@ -1030,12 +1072,34 @@ class MetakatApplication(MetakatBaseModel):
     version: str = "1.0.0"
 
 
+class MetakatSource(MetakatBaseModel):
+    """Who produced values: MetaKat's run, a catalogue, a person.
+
+    Values name their source by its id (Value.source); the MODS provenance
+    writes it as <mkp:source>. For an application, `engine` is the engine it
+    ran. `identifier` says where in the source the values come from, such as
+    the catalogue record they were imported from.
+    """
+
+    id: UUID = Field(default_factory=uuid4)
+    type: SourceType
+    role: SourceRole
+    name: str
+    version: Optional[str] = None
+    engine: Optional[MetakatEngine] = None
+    identifier: Optional[str] = None
+
+
 class MetakatIO(MetakatBaseModel):
     batch_id: UUID
+    # The MetaKat that wrote this file, and the engine it ran. Each value
+    # names its own source in `sources`: values read in an earlier run, or
+    # supplied from a catalogue, keep theirs.
     application: MetakatApplication = Field(default_factory=MetakatApplication)
     # Optional: set when the caller knows which engine it ran, as the worker
     # does; a plain pipeline run without that knowledge leaves it empty.
     engine: Optional[MetakatEngine] = None
+    sources: Optional[Dict[UUID, MetakatSource]] = Field(default=None, exclude_if=lambda value: value is None)
     elements: List[MetakatElement] = Field(default_factory=list)
     detection_to_page_mapping: Optional[Dict[UUID, UUID]] = None
     page_to_alto_mapping: Optional[Dict[UUID, str]] = None
@@ -1050,3 +1114,30 @@ class MetakatIO(MetakatBaseModel):
         default=None, exclude_if=lambda value: value is None)
 
 MetakatIO.model_rebuild()
+
+
+def value_ids(metakat_io: MetakatIO) -> set:
+    """The ids of every value the elements of `metakat_io` hold."""
+    return {value.id for element in metakat_io.elements for value in iter_values(element)}
+
+
+def credit_run(metakat_io: MetakatIO, before: Iterable[UUID] = ()) -> int:
+    """Name this run as the source of the values it created; return how many.
+
+    MetaKat is a source like any other: its run - `metakat_io.application`,
+    with the engine it ran - becomes one entry of `sources`, and every value
+    not among `before` that names no source of its own names it. Values
+    supplied with the batch (a catalogue's, an earlier run's) keep theirs.
+    """
+    before = set(before)
+    created = [value for element in metakat_io.elements for value in iter_values(element)
+               if value.id not in before and value.source is None]
+    if not created:
+        return 0
+    source = MetakatSource(type=SourceType.SOFTWARE, role=SourceRole.APPLICATION,
+                           name=metakat_io.application.name, version=metakat_io.application.version,
+                           engine=metakat_io.engine)
+    metakat_io.sources = {**(metakat_io.sources or {}), source.id: source}
+    for value in created:
+        value.source = source.id
+    return len(created)

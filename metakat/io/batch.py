@@ -134,12 +134,14 @@ def _add_catalogue(metakat_io: MetakatIO, proarc_data: Any) -> None:
         return
     present = {element.id for element in metakat_io.elements}
     elements = []
-    for element in read_mods_records(records):
+    for record, element in zip(records, read_mods_records(records)):
         if element.id in present:
             logger.warning("The MetaKat JSON already has %s %s; leaving out the ProArc package's",
                            element.type, element.id)
             continue
         elements.append(element)
+        if record.source is not None:
+            metakat_io.sources = {**(metakat_io.sources or {}), record.source.id: record.source}
     logger.info("ProArc package read: %s", ", ".join(f"{element.type} {element.id}" for element in elements))
     metakat_io.elements = [*elements, *metakat_io.elements]
 

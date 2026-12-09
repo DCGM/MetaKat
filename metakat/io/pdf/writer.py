@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 from uuid import UUID
 
 from PIL import Image
@@ -429,7 +429,14 @@ def _side_color(side):
     if side is None:
         return _UNKNOWN_COLOR
     color = _SIDE_COLORS.get(side.text, _UNKNOWN_COLOR)
-    return tuple(1. - side.confidence * (1. - channel) for channel in color)
+    # A side given without a confidence (supplied, not classified) is shown as certain.
+    strength = 1. if side.confidence is None else side.confidence
+    return tuple(1. - strength * (1. - channel) for channel in color)
+
+
+def _confidence_label(value) -> str:
+    # "--" for no value, and for one its source gave no confidence for.
+    return "--" if value is None or value.confidence is None else f"{value.confidence:.2f}"
 
 
 def _insert_page_info_panel(pymupdf, document, rendered_by_page_id):
@@ -448,12 +455,12 @@ def _insert_page_info_panel(pymupdf, document, rendered_by_page_id):
             (_boundary_color(starts),
              None, "--" if starts is None else f"{_boundary_probability(starts):.2f}"),
             (_PAGE_TYPE_COLORS.get(kind.text, _UNKNOWN_COLOR) if kind else _UNKNOWN_COLOR,
-             "NONE" if kind is None else kind.text, "--" if kind is None else f"{kind.confidence:.2f}"),
+             "NONE" if kind is None else kind.text, _confidence_label(kind)),
             (_side_color(side),
-             "NONE" if side is None else side.text, "--" if side is None else f"{side.confidence:.2f}"),
+             "NONE" if side is None else side.text, _confidence_label(side)),
             (_PAGE_NUMBER_COLORS[number_states[rendered.page.id]],
              "NONE" if number is None or not number.text.strip() else " ".join(number.text.split()),
-             "--" if number is None or not number.text.strip() else f"{number.confidence:.2f}"),
+             "--" if number is None or not number.text.strip() else _confidence_label(number)),
         )
         # One confidence line for starts; a value and confidence for the other
         # three. Allocate all remaining height equally to the color patches.
@@ -1212,11 +1219,11 @@ def _chapter_annotation_text(
             lines.append(_bibliographic_line(field_name, value))
     if chapter.articleGenre is not None:
         genre_text = getattr(chapter.articleGenre.text, "value", chapter.articleGenre.text)
-        lines.append(f"articleGenre: {genre_text} ({chapter.articleGenre.confidence:.2f})")
+        lines.append(f"articleGenre: {genre_text}{_confidence_suffix(chapter.articleGenre.confidence)}")
     lines.append(f"level: {level}")
     if chapter.entryKindTocPage is not None:
         lines.append(f"entryKindTocPage: {TocEntryKind(chapter.entryKindTocPage.text).value} "
-                     f"({chapter.entryKindTocPage.confidence:.2f})")
+                     f"{_confidence_suffix(chapter.entryKindTocPage.confidence).strip()}")
     lines.append(f"pageIndexTocPage: {chapter.pageIndexTocPage}")
     lines.append(f"pageIndexStart: {_indices(chapter.pageIndexStart)}")
     lines.append(f"pageIndexEnd: {_indices(chapter.pageIndexEnd)}")
@@ -1440,8 +1447,13 @@ def _bibliographic_evidence(element):
             yield field_name, value
 
 
+def _confidence_suffix(confidence: Optional[float]) -> str:
+    # A value its source gave no confidence for (a catalogue's) shows none.
+    return "" if confidence is None else f" ({confidence:.2f})"
+
+
 def _bibliographic_line(field_name: str, value: Value) -> str:
-    return f"{field_name}: {value.text} ({value.confidence:.2f})"
+    return f"{field_name}: {value.text}{_confidence_suffix(value.confidence)}"
 
 
 def _evidence_rectangle(
@@ -1488,8 +1500,8 @@ def _detection_rectangle(
     return rendered, rectangle
 
 
-def _detection_note_text(field_name: str, value, confidence: float) -> str:
-    return f"{field_name}: {value} ({confidence:.2f})"
+def _detection_note_text(field_name: str, value, confidence: Optional[float]) -> str:
+    return f"{field_name}: {value}{_confidence_suffix(confidence)}"
 
 
 def _add_sticky_note(page, point, content: str, *, subject: str) -> None:

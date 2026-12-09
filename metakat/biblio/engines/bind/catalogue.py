@@ -99,9 +99,14 @@ def adopt(supplied: MetakatElement, read: Optional[MetakatElement]) -> MetakatEl
     A list field gets the read values after the supplied ones; a single
     field keeps the supplied value and takes the read one only when it has
     none. The read groups are added to the supplied ones. Identity and place
-    are the supplied element's."""
+    are the supplied element's.
+
+    A supplied title that nothing read on the unit resembles is warned
+    about: the supplied structure may describe another scan. It is kept all
+    the same - the supplied elements are the consumer's."""
     if read is None:
         return supplied
+    _warn_if_unlike(supplied, read)
     fields = type(supplied).model_fields
     for field_name in type(read).model_fields:
         if field_name in _IDENTITY_FIELDS or field_name not in fields:
@@ -120,6 +125,25 @@ def adopt(supplied: MetakatElement, read: Optional[MetakatElement]) -> MetakatEl
 
 
 # ----------------------------------------------------------------- matching
+
+# Below this title similarity a supplied title and every title read for its
+# unit name different works: on the real packages, titles of the same work
+# read with OCR errors score 0.8 and up, those of other works 0.3 and below.
+UNLIKE_TITLE = 0.35
+
+
+def _warn_if_unlike(supplied: MetakatElement, read: MetakatElement) -> None:
+    own, seen = _texts(getattr(supplied, "title", None)), _texts(getattr(read, "title", None))
+    if not own or not seen or _best_similarity(own, seen) >= UNLIKE_TITLE:
+        return
+    # A short title within a longer one ("Spisy" in "Spisy Boženy Němcové")
+    # is the same work.
+    normalized = [(normalize_text(a), normalize_text(b)) for a in own for b in seen]
+    if any(a and b and (a in b or b in a) for a, b in normalized):
+        return
+    logger.warning("Supplied %s %s is titled %r, but its pages read %r: the supplied structure may not "
+                   "describe this scan; keeping it as supplied", supplied.type, supplied.id, own[0], seen[0])
+
 
 def _texts(values: Optional[list]) -> List[str]:
     return [value.text for value in values or () if isinstance(value, Value) and value.text]

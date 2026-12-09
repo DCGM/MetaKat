@@ -108,7 +108,7 @@ written as read.
 ## Provenance
 
 `<extension type="metakatProvenance">` holds one `<mkp:provenance
-version="1.0">`, in namespace
+version="1.1">`, in namespace
 `https://github.com/DCGM/MetaKat/ns/provenance/1.0`, with one `assertion` per
 written value:
 
@@ -117,8 +117,10 @@ written value:
   holding the value; `index` - its position among such elements in the
   container. `selectedEvent` - the event whose value was written.
 - `event` - `id` is the MetaKat `Value.id` (for a classification, the unit id,
-  field and label); `action` is `extract` for read text and `classify` for a
-  label chosen by a classifier; `field` is the MetaKat field. Its children
+  field and label); `field` is the MetaKat field. `action` is what the
+  value's source did: a MetaKat run reads text (`extract`) or chooses a label
+  with a classifier (`classify`), a catalogue's value is imported (`import`),
+  and a person's is annotated (`annotate`). Its children
   follow the PREMIS event: when, the outcome, who. The outcome is everything
   the producer gave - the value, how sure it is, and where on the page it
   found it:
@@ -133,7 +135,8 @@ written value:
   - `confidence` - a number from 0 to 1, how confident the producer is in
     the value. How it is computed is the producer's business; the format
     fixes only the range, which the MetaKat schema enforces on every
-    confidence it holds;
+    confidence it holds. Absent when the producer gives none, as a catalogue
+    does;
   - `evidence` - `page` is the page it was read on as a `urn:uuid:` URN
     (RFC 4122), and `xywh` the region as a W3C Media Fragments spatial
     dimension, `pixel:x,y,w,h`: whole pixels of the page image from its
@@ -155,12 +158,16 @@ written value:
     from the PREMIS agentType vocabulary (`software`, `person`,
     `organization`, `hardware`), `role` says what part the agent played, and
     every `software` source is identified the same way, by `name` and
-    `version`. The exporter writes two:
-    - `role="application"` - MetaKat itself, from `MetakatIO.application`.
-      Its version is a fixed `1.0.0` until the worker exposes the running
-      version;
-    - `role="engine"` - the engine MetaKat ran, from `MetakatIO.engine`,
-      when set.
+    `version`. They come from the value's own source in `MetakatIO.sources`
+    (see [Sources](../../README.md#sources)); a value with none gets no
+    `source`:
+    - a MetaKat run is two: `role="application"`, MetaKat itself (its
+      version is a fixed `1.0.0` until
+      [#38](https://github.com/DCGM/MetaKat/issues/38)), and `role="engine"`,
+      the engine it ran, when known;
+    - any other source is one, with its role (`catalogue`, `annotator`) and
+      `identifier` when it has one - for ProArc, the pid of the record the
+      value was imported from.
 
 `--no-provenance` writes plain MODS without the extension.
 
@@ -176,8 +183,9 @@ reading:
   both by recognising both namespaces.
 - **`version` on `<mkp:provenance>` - the minor version.** An additive change,
   such as a new optional element, attribute or `action` value, keeps the
-  namespace and raises `version` (1.0 → 1.1). Readers that do not know the
-  addition skip it.
+  namespace and raises `version`. Readers that do not know the addition skip
+  it. 1.1 added the `import` and `annotate` actions, the `catalogue` and
+  `annotator` roles, `identifier` on `source`, and leaving out `confidence`.
 
 The `<mkp:provenance>` wrapper exists for this attribute: `<mods:extension>`
 admits no `version` of its own, and `type="metakatProvenance"` is a label, not
@@ -191,7 +199,7 @@ this README together.
 reads catalogue records into `MetakatTitle`, `MetakatVolume`, `MetakatIssue`
 and `MetakatSupplement` elements. It reads the fields where the export writes
 them, through the same tables in `mapping.py`. Every value read has
-`annotated: true` and confidence 1. Each MODS container becomes a group, as
+`annotated: true`, no confidence, and the record's `source`. Each MODS container becomes a group, as
 the export writes each group as one container.
 
 A record comes in as a `ModsRecord` (`record.py`): the element's `id`, type,

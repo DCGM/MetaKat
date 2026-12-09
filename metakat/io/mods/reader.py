@@ -1,7 +1,7 @@
 """Read MODS records into MetaKat bibliographic elements: the reverse of writer.py.
 
-Every value read is a catalogue value: `annotated` is true and the confidence
-1. A record becomes one element of its record's type, with the record's id,
+Every value read is a catalogue value: `annotated` is true, it names the
+record's source, and it has no confidence - a catalogue gives none. A record becomes one element of its record's type, with the record's id,
 hierarchy and parent, and with the fields MetaKat models filled in from its
 MODS. What MetaKat does not model - classification, subjects, locations,
 other identifiers, most notes - is not read: the archive keeps it, and nothing
@@ -98,16 +98,21 @@ def _clean(text: Optional[str]) -> Optional[str]:
 class _Reader:
     """The fields and groups of one element, as they are read."""
 
-    def __init__(self) -> None:
+    def __init__(self, source: Optional[UUID] = None) -> None:
         self.fields: Dict[str, list] = {}
         self.groups: List[MetakatGroup] = []
+        self.source = source
+
+    def classified(self, cls, text):
+        return cls(text=text, confidence=None, annotated=True, source=self.source)
 
     def value(self, field_name: str, text: Optional[str], cls=Value, lang: Optional[str] = None,
               **extra) -> Optional[UUID]:
         text = _clean(text)
         if text is None:
             return None
-        value = cls(text=text, confidence=1.0, id=uuid4(), annotated=True, lang=lang, **extra)
+        value = cls(text=text, confidence=None, id=uuid4(), annotated=True, lang=lang, source=self.source,
+                    **extra)
         self.fields.setdefault(field_name, []).append(value)
         return value.id
 
@@ -282,8 +287,7 @@ def _languages(reader: _Reader, mods: ET.Element) -> None:
         for term in language.findall(_m("languageTerm")):
             code = _clean(term.text)
             if code and term.get("type") == "code" and term.get("authority") == "iso639-2b":
-                reader.fields.setdefault(field_name, []).append(
-                    ClassifiedValue[str](text=code, confidence=1.0, annotated=True))
+                reader.fields.setdefault(field_name, []).append(reader.classified(ClassifiedValue[str], code))
 
 
 def _physical_description(reader: _Reader, mods: ET.Element) -> Optional[ClassifiedValue]:
@@ -292,7 +296,7 @@ def _physical_description(reader: _Reader, mods: ET.Element) -> Optional[Classif
         for element in description.findall(_m("form")):
             text = _clean(element.text)
             if form is None and element.get("authority") == "marcform" and text in FormType._value2member_map_:
-                form = ClassifiedValue[FormType](text=text, confidence=1.0, annotated=True)
+                form = reader.classified(ClassifiedValue[FormType], text)
         for note in description.findall(_m("note")):
             if note.get("type") == "physical details":
                 reader.value("illustrativeContent", note.text)
@@ -314,8 +318,8 @@ def _series(reader: _Reader, mods: ET.Element) -> None:
         reader.group(GroupType.SERIES.value, members)
 
 
-def _fields_of(mods: ET.Element) -> dict:
-    reader = _Reader()
+def _fields_of(mods: ET.Element, source: Optional[UUID] = None) -> dict:
+    reader = _Reader(source)
     for title_info in mods.findall(_m("titleInfo")):
         # A uniform, abbreviated or alternative title is the catalogue's own
         # access point, not a title printed on the item.
@@ -349,7 +353,7 @@ def read_mods_record(record: ModsRecord) -> MetakatBibliographic:
         mods = _find_mods(ET.fromstring(record.mods))
         if mods is None:
             raise ValueError("no <mods:mods> element")
-        fields = _fields_of(mods)
+        fields = _fields_of(mods, record.source.id if record.source else None)
     except (ET.ParseError, ValueError) as error:
         logger.warning("Could not read the MODS of %s %s; keeping it with its identity only: %s",
                        element_type.model_fields["type"].default, record.id, error)

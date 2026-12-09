@@ -10,6 +10,7 @@ from metakat.io.mods.writer import (
     MODS_NS, PROVENANCE_NS, _media_fragment_xywh, export_mods, section_order,
 )
 from metakat.schemas.base_objects import (
+    credit_run,
     AgentValue,
     GroupType,
     HierarchyType,
@@ -122,6 +123,8 @@ class _Batch:
                 v.title[0].id: MetakatAltoRefs(blocks=["TB1"], lines=["TL1", "TL2"]),
             },
         )
+        # Every value was read by this run, as process_batch credits it.
+        credit_run(self.io)
 
     def v(self, text, confidence, page_index, lang=None):
         value = Value(text=text, confidence=confidence, lang=lang, id=uuid4())
@@ -728,3 +731,55 @@ def test_an_annotated_value_is_the_records_and_what_was_read_for_its_field_backs
     # The readings stay in provenance, behind the value they back.
     observed = texts(".//mkp:event/mkp:observedValue")
     assert {"Problem alkoholove vyroby", "Edvard Beneš", "1884"} <= set(observed)
+
+
+def test_a_value_names_its_own_source_and_a_catalogues_is_imported_without_a_confidence():
+    from metakat.io.mods.writer import build_mods
+    from metakat.schemas.base_objects import ClassifiedValue, MetakatSource, SourceRole, SourceType
+
+    proarc = MetakatSource(type=SourceType.SOFTWARE, role=SourceRole.CATALOGUE, name="ProArc",
+                           identifier="uuid:96b516ac-4214-4830-9983-506622a9e864")
+    supplied = TitleValue(text="Kytice", confidence=None, id=uuid4(), annotated=True, source=proarc.id)
+    read = TitleValue(text="KYTICE", confidence=.9, id=uuid4())
+    unknown = Value(text="1853", confidence=.8, id=uuid4())
+    language = ClassifiedValue[str](text="cze", confidence=None, annotated=True, source=proarc.id)
+    volume = MetakatVolume(id=uuid4(), hierarchy=HierarchyType.MONOGRAPH, title=[supplied, read],
+                           dateIssued=[unknown], language=[language])
+    io = MetakatIO(batch_id=uuid4(), engine=MetakatEngine(name="monograph", version="v1.9.0"),
+                   elements=[volume], sources={proarc.id: proarc})
+    credit_run(io, before=[unknown.id])
+
+    root = etree.fromstring(ET.tostring(build_mods(volume, io)))
+
+    def event(value_id):
+        [found] = root.xpath(f"//mkp:event[@id='{value_id}']", namespaces=NS)
+        return (found.get("action"), [child.get("role") for child in found.findall("mkp:source", NS)],
+                found.find("mkp:confidence", NS) is not None)
+
+    assert event(supplied.id) == ("import", ["catalogue"], False)
+    assert event(read.id) == ("extract", ["application", "engine"], True)
+    # A value from before sources existed: no source is claimed for it.
+    assert event(unknown.id) == ("extract", [], True)
+    [imported] = root.xpath(f"//mkp:event[@id='{supplied.id}']/mkp:source", namespaces=NS)
+    assert dict(imported.attrib) == {"type": "software", "role": "catalogue", "name": "ProArc",
+                                     "identifier": "uuid:96b516ac-4214-4830-9983-506622a9e864"}
+    [language_event] = root.xpath("//mkp:event[@field='language']", namespaces=NS)
+    assert language_event.get("action") == "import"
+    assert root.xpath("//mkp:provenance/@version", namespaces=NS) == ["1.1"]
+
+
+def test_a_run_credits_only_the_values_it_created():
+    from metakat.schemas.base_objects import MetakatSource, SourceRole, SourceType
+
+    earlier, supplied = Value(text="a", confidence=.5, id=uuid4()), Value(text="b", confidence=None, id=uuid4(),
+                                                                          source=uuid4())
+    created = Value(text="c", confidence=.7, id=uuid4())
+    volume = MetakatVolume(id=uuid4(), hierarchy=HierarchyType.MONOGRAPH, title=[earlier, supplied, created])
+    io = MetakatIO(batch_id=uuid4(), elements=[volume])
+
+    assert credit_run(io, before=[earlier.id, supplied.id]) == 1
+
+    [run] = io.sources.values()
+    assert (run.type, run.role, run.name, run.engine) == ("software", "application", "MetaKat", None)
+    assert [value.source for value in volume.title] == [None, supplied.source, run.id]
+    assert credit_run(io, before=[]) == 1 and len(io.sources) == 2

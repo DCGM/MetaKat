@@ -32,7 +32,7 @@ from typing import Any, List, Optional
 from uuid import UUID
 
 from metakat.io.mods.record import ModsRecord
-from metakat.schemas.base_objects import DocumentType, HierarchyType
+from metakat.schemas.base_objects import DocumentType, HierarchyType, MetakatSource, SourceRole, SourceType
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ def read_proarc_package(data: Any) -> Optional[List[ModsRecord]]:
             logger.warning("ProArc object %s has no MODS string in metadata; discarding the whole "
                            "package", pid)
             return None
-        read.append((record_id, *_MODELS[(package_type, model)], metadata))
+        read.append((record_id, *_MODELS[(package_type, model)], metadata, pid))
 
     ids = [record_id for record_id, *_ in read]
     if len(set(ids)) != len(ids):
@@ -113,12 +113,12 @@ def read_proarc_package(data: Any) -> Optional[List[ModsRecord]]:
         logger.warning("No usable record could be read from the ProArc JSON; continuing without it")
         return None
 
-    has_title = any(element_type == DocumentType.TITLE for _, element_type, _, _ in read)
+    has_title = any(element_type == DocumentType.TITLE for _, element_type, _, _, _ in read)
     records = []
     # The last record seen on each level: a record's parent is the one on the
     # level above it, or failing that the nearest one higher up.
     last_on_level: dict[int, UUID] = {}
-    for record_id, element_type, level, metadata in read:
+    for record_id, element_type, level, metadata, pid in read:
         parent_id = next((last_on_level[upper] for upper in range(level - 1, -1, -1)
                           if upper in last_on_level), None)
         records.append(ModsRecord(
@@ -127,6 +127,9 @@ def read_proarc_package(data: Any) -> Optional[List[ModsRecord]]:
             hierarchy=_hierarchy(package_type, element_type, has_title),
             parent_id=parent_id,
             mods=metadata,
+            # Each record is its own source: the catalogue record its values come from.
+            source=MetakatSource(type=SourceType.SOFTWARE, role=SourceRole.CATALOGUE, name="ProArc",
+                                 identifier=pid),
         ))
         last_on_level[level] = record_id
         for lower in [lower for lower in last_on_level if lower > level]:

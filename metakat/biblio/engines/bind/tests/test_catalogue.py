@@ -208,3 +208,17 @@ def test_supplied_volumes_cut_the_issues_into_as_many_runs():
     issues = _of(io, MetakatIssue)
     assert [issue.parent_id for issue in issues] == [volumes[0].id] * 3 + [volumes[1].id]
     assert [volume.id for volume in _of(io, MetakatVolume)] == [volume.id for volume in volumes]
+
+
+@pytest.mark.parametrize("read, warned", [
+    ("Babička", True), ("KYTlCE", False), ("Kytice a jiné básně", False),
+], ids=["another work", "same work misread", "supplied title within the read one"])
+def test_adopt_warns_when_nothing_read_resembles_the_supplied_title(caplog, read, warned):
+    supplied = _volume("Kytice")
+    reading = MetakatVolume(id=uuid4(), hierarchy=HierarchyType.MONOGRAPH,
+                            title=[TitleValue(text=read, confidence=.8, id=uuid4())])
+
+    adopt(supplied, reading)
+
+    assert ("may not describe this scan" in caplog.text) is warned
+    assert _texts(supplied.title) == [("Kytice", True), (read, None)]

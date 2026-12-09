@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Optional
 from uuid import UUID
 
-from metakat.schemas.base_objects import DocumentType, HierarchyType
+from metakat.schemas.base_objects import DocumentType, HierarchyType, MetakatSource
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,9 @@ class ModsRecord:
     element type (title, volume, issue or supplement), `hierarchy` the
     element's hierarchy where its type has one, and `parent_id` the id of the
     record one level up, None at the top. `mods` is the record's MODS XML.
+    `source` is who the record comes from, as the input names it: every value
+    read from the record names it as its source. None when the input cannot
+    tell.
     """
 
     id: UUID
@@ -28,3 +31,4 @@ class ModsRecord:
     hierarchy: Optional[HierarchyType]
     parent_id: Optional[UUID]
     mods: str
+    source: Optional[MetakatSource] = None

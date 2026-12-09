@@ -16,6 +16,8 @@ from metakat.schemas.base_objects import DocumentType, GroupType, MetakatElement
 
 MODS_NS = "http://www.loc.gov/mods/v3"
 PROVENANCE_NS = "https://github.com/DCGM/MetaKat/ns/provenance/1.0"
+# The minor version of the provenance format: additions keep PROVENANCE_NS.
+PROVENANCE_VERSION = "1.1"
 XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
 MODS_SCHEMA_LOCATION = "http://www.loc.gov/mods/v3 http://www.loc.gov/standards/mods/v3/mods-3-8.xsd"
 ET.register_namespace("mods", MODS_NS)

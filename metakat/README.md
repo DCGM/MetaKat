@@ -303,6 +303,44 @@ confidence. It does not imply human verification. For example:
 }
 ```
 
+### Sources
+
+Every value can name who produced it in `source`: the id of an entry in
+`MetakatIO.sources`. A source has a `type` (the PREMIS agentType: `software`,
+`person`, `organization`, `hardware`), a `role`, a `name`, and optionally a
+`version`, the `engine` it ran, and an `identifier` (where in the source the
+values come from):
+
+| `role` | Who | Values |
+|---|---|---|
+| `application` | A MetaKat run, with the engine it ran | Read or classified by it |
+| `catalogue` | A catalogue, e.g. ProArc; `identifier` is the record's pid | Imported from the record, `annotated`, no `confidence` |
+| `annotator` | A person | Set or corrected by hand |
+
+MetaKat is a source like any other. `process_batch` gives every value its run
+created the run's source: `MetakatIO.application` with `MetakatIO.engine`.
+Values supplied with the batch keep theirs, so a value read in an earlier run
+still names that run. A value without a `source` has an unknown producer, as
+in a MetaKat JSON written before sources existed. `confidence` is how sure the
+source is of the value, and is null when it gives none.
+
+```json
+{
+  "sources": {
+    "5f0c9a52-…": {"id": "5f0c9a52-…", "type": "software", "role": "catalogue", "name": "ProArc",
+                   "identifier": "uuid:96b516ac-4214-4830-9983-506622a9e864"},
+    "a1e3b6c0-…": {"id": "a1e3b6c0-…", "type": "software", "role": "application", "name": "MetaKat",
+                   "version": "1.0.0", "engine": {"name": "monograph", "version": "v1.9.0"}}
+  },
+  "elements": [{"type": "volume", "title": [
+    {"text": "Problém alkoholové výroby a abstinence", "confidence": null, "id": "…",
+     "annotated": true, "source": "5f0c9a52-…"},
+    {"text": "PROBLEM ALKOHOLOVÉ VÝROBY A ABSTINENCE.", "confidence": 0.93, "id": "…",
+     "source": "a1e3b6c0-…"}
+  ]}]
+}
+```
+
 Pass a supplied MetaKatIO document to the CLI with
 `--metakat-json /data/batch/supplied-metakat.json`; the JSON object above illustrates
 fields inside a page element, not a complete input document.

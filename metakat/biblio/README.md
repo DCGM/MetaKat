@@ -797,6 +797,10 @@ elements:
 - **Values.** What the binder reads for a unit is added after the supplied
   element's own values (`adopt`). The supplied values are annotated and the
   read ones are not. A single field, such as `form`, keeps the supplied value.
+- **Mismatches.** When no title read on a unit resembles the supplied
+  element's title (similarity below `UNLIKE_TITLE`, 0.35, and neither title
+  contained in the other), the binder warns that the supplied structure may
+  not describe this scan. The element is kept as supplied all the same.
 
 `fit_documents` cuts the scan into the supplied number of units. It
 considers these starts:

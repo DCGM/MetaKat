@@ -983,3 +983,17 @@ def test_toc_heading_entries_are_marked_and_preserve_hierarchy_without_page_star
             [2, "Únorové číslo | 2", 2],
             [1, "[heading] RECENZE", 1],
         ]
+
+
+def test_a_value_without_a_confidence_is_listed_without_one():
+    from uuid import uuid4
+
+    from metakat.io.pdf.writer import _bibliographic_line, _detection_note_text
+    from metakat.schemas.base_objects import Value
+
+    supplied = Value(text="Kytice", confidence=None, id=uuid4(), annotated=True)
+    read = Value(text="KYTICE", confidence=.934, id=uuid4())
+
+    assert _bibliographic_line("title", supplied) == "title: Kytice"
+    assert _bibliographic_line("title", read) == "title: KYTICE (0.93)"
+    assert _detection_note_text("title", "Kytice", None) == "title: Kytice"

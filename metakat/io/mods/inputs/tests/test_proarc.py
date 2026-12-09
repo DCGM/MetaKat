@@ -97,3 +97,13 @@ def test_a_repeated_pid_discards_the_package():
     pid = f"uuid:{uuid4()}"
 
     assert read_proarc_package({"type": "monograph", "objects": [_object("title", pid), _object("volume", pid)]}) is None
+
+
+def test_each_record_names_its_proarc_object_as_its_source():
+    package = {"type": "monograph", "objects": [_object("volume"), _object("volume")]}
+
+    records = read_proarc_package(package)
+
+    assert [(r.source.type, r.source.role, r.source.name, r.source.identifier) for r in records] == [
+        ("software", "catalogue", "ProArc", item["pid"]) for item in package["objects"]]
+    assert records[0].source.id != records[1].source.id
