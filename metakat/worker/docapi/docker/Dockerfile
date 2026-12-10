@@ -49,6 +49,8 @@ FROM runtime AS test
 USER root
 RUN python -m pip install pytest==9.0.2 pytest-cov==7.0.0 lxml==4.9.4
 COPY metakat /tests/metakat
+# The engine registry's tests check the registry itself.
+COPY engines /tests/engines
 COPY conftest.py pyproject.toml /tests/
 RUN chown -R 10001:10001 /tests
 USER 10001:10001

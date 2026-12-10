@@ -9,6 +9,9 @@
 !libs/DocAPI/**
 !libs/text-geometry-aligner/
 !libs/text-geometry-aligner/**
+# The engine registry's data, for its tests in the test image only.
+!engines/
+!engines/**
 **/.git
 **/.git/**
 **/.*key*
