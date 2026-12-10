@@ -35,7 +35,6 @@ parts:
       - wiki: Deployment-guide
       - wiki: Deploying-DocAPI
       - wiki: Deploying-the-worker
-      - wiki: Engines-and-models
 
   - title: Technical description
     chapters:
@@ -50,4 +49,5 @@ parts:
       - wiki: Configuration-reference
 
 appendix:
+  - wiki: Engines-and-models
   - wiki: Settings-reference
