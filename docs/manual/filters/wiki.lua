@@ -331,20 +331,23 @@ local function estimated_lines(tbl)
   return lines
 end
 
--- A row whose only content is one bold cell heads a group of rows: mark it, so a rule
--- can follow it.
+-- A row with a bold cell and an empty last cell heads a group of rows: mark it, so a
+-- rule can follow it.
 local GROUP_MARK = "\\manualgroupmark{}"
 local function mark_groups(tbl)
   for _, body in ipairs(tbl.bodies) do
     for _, row in ipairs(body.body) do
-      local filled = {}
-      for _, cell in ipairs(row.cells) do
-        if #cell.contents > 0 then filled[#filled + 1] = cell end
+      local cells = row.cells
+      local bold
+      for _, cell in ipairs(cells) do
+        local blocks = cell.contents
+        if not bold and #blocks == 1 and blocks[1].content and #blocks[1].content == 1
+            and blocks[1].content[1].t == "Strong" then
+          bold = blocks[1]
+        end
       end
-      local blocks = #filled == 1 and filled[1].contents
-      if blocks and #blocks == 1 and blocks[1].content and #blocks[1].content == 1
-          and blocks[1].content[1].t == "Strong" then
-        blocks[1].content:insert(pandoc.RawInline("latex", GROUP_MARK))
+      if bold and #cells > 1 and #cells[#cells].contents == 0 then
+        bold.content:insert(pandoc.RawInline("latex", GROUP_MARK))
       end
     end
   end
