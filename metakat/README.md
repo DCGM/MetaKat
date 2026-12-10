@@ -119,8 +119,10 @@ of it, so an environment installs only the tiers it uses.
 | `inference` | ultralytics, text-geometry-aligner, numpy, OpenCV, OR-Tools, and the torch runtime | running the pipeline through `process_batch` |
 | `vlm` | `inference`, OpenAI-compatible API client, JSON Schema validation, Jinja2 | reading pages with vision-language models |
 | `worker` | `inference`, `vis`, `vlm`, and the DocAPI client layer | running `metakat/worker/docapi` |
-| `dev` | pytest, pytest-cov | running the test suite |
-| `all` | `worker`, `dev` | a full development machine |
+| `registry` | huggingface_hub, requests | building engine bundles from the [engine registry](../engines/README.md) and uploading them to DocAPI |
+| `flash` | flash-attn | optional: unpadded attention for the mmBERT page-text encoder on CUDA, about 1.6x faster; compiles against the installed torch and CUDA |
+| `dev` | pytest, pytest-cov, lxml | running the test suite |
+| `all` | `worker`, `registry`, `dev` | a full development machine |
 
 Engine implementations are imported only when a pipeline selects them, so a
 tier left uninstalled costs nothing at run time. A component whose dependencies
@@ -178,15 +180,19 @@ pip install -e ".[vis]"        # interactive PDF, article title page review; no 
 pip install -e ".[inference]"  # the pipeline through process_batch
 pip install -e ".[vlm]"        # the pipeline plus the engines reading pages with a VLM
 pip install -e ".[worker]"     # the DocAPI worker in metakat/worker/docapi
+pip install -e ".[registry]"   # building and uploading engine bundles
 pip install -e ".[dev]"        # the test suite
 pip install -e ".[all]"        # a full development machine
 ```
 
 ### Developing MetaKat
 
-Runtime versions are pinned to a known-good set rather than left to the
-resolver, so upgrading them is a deliberate, wholesale change rather than
-something that happens on a fresh install.
+`pyproject.toml` declares the minimum versions MetaKat supports, and an
+upper bound only where a newer release is known to break it (transformers
+`<5.1`); a fresh install may resolve newer releases. The exact tested set is
+the worker image's `requirements.lock`
+([docker README](worker/docapi/docker/README.md)); upgrading it is a
+deliberate, wholesale change.
 
 Working on MetaKat itself means the full tier and an editable install of the
 package under development:
@@ -266,13 +272,13 @@ local vLLM server - finds the GPU free.
 4. [`toc`](toc/README.md#purpose)
    - [`core`](toc/README.md#toc-core-engine-contract)
      - [`toc_core_engine_pipeline`](toc/README.md#replaceable-three-stage-pipeline-processing)
+       - [`extraction`](toc/README.md#stage-1-contract-toc-extraction)
+         - [`toc_extraction_engine_yolo_alto`](toc/README.md#engine-yolo--alto-toc_extraction_engine_yolo_alto)
+         - [`toc_extraction_engine_vlm_prompts`](toc/README.md#engine-vision-language-model-toc_extraction_engine_vlm_prompts)
+         - [`toc_extraction_engine_vlm_windowed`](toc/README.md#engine-windowed-vlm-toc_extraction_engine_vlm_windowed)
        - [`destination`](toc/README.md#stage-2-contract-toc-destination)
          - [`toc_destination_engine_yolo_alto`](toc/README.md#engine-yolo--alto-toc_destination_engine_yolo_alto)
          - [`toc_destination_engine_vlm_article_opening`](toc/README.md#engine-article-opening-vlm-toc_destination_engine_vlm_article_opening)
-       - [`extraction`](toc/README.md#stage-2-contract-toc-extraction)
-         - [`toc_extraction_engine_yolo_alto`](toc/README.md#engine-yolo--alto-toc_extraction_engine_yolo_alto)
-         - [`toc_extraction_engine_vlm_prompts`](toc/README.md#engine-vision-language-model-toc_extraction_engine_vlm_prompts)
-         - [`toc_extraction_engine_vlm_windowed`](toc/README.md#engine-local-windowed-vllm-toc_extraction_engine_vlm_windowed)
        - [`alignment`](toc/README.md#stage-3-contract-toc-alignment)
          - [`toc_alignment_engine_fuzzy`](toc/README.md#engine-fuzzy-alignment-toc_alignment_engine_fuzzy)
    - [`bind`](toc/README.md#available-bind-implementation)
@@ -725,7 +731,7 @@ than by the worker, so they apply to a standalone `process_batch` too:
   ([details](common/vlm/README.md#local-models)).
 
 A job's engine configuration override may choose or replace an API model, but
-one that sets up a local model (a `local` key anywhere) fails the job before
+one that sets up a local model (a `vllm_server` key anywhere) fails the job before
 processing: a local model is part of the engine, and its settings start a
 process on the worker.
 

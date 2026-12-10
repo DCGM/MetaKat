@@ -162,8 +162,8 @@ written value:
     (see [Sources](../../README.md#sources)); a value with none gets no
     `source`:
     - a MetaKat run is two: `role="application"`, MetaKat itself (its
-      version is a fixed `1.0.0` until
-      [#38](https://github.com/DCGM/MetaKat/issues/38)), and `role="engine"`,
+      version is the release of the worker image that ran, or `local`
+      for any other run), and `role="engine"`,
       the engine it ran, when known;
     - any other source is one, with its role (`catalogue`, `annotator`) and
       `identifier` when it has one - for ProArc, the pid of the record the

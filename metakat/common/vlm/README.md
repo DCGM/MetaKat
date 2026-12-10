@@ -115,7 +115,7 @@ the maxes only.
 
 The fine-tuned local Qwen3.5 models were trained on images scaled so that
 body text is 24 px high, and they expect the same scaling at inference. The
-two engines that run them, [`toc_extraction_engine_vlm_windowed`](../../toc/README.md#engine-local-windowed-vllm-toc_extraction_engine_vlm_windowed)
+two engines that run them, [`toc_extraction_engine_vlm_windowed`](../../toc/README.md#engine-windowed-vlm-toc_extraction_engine_vlm_windowed)
 and `toc_destination_engine_vlm_article_opening`, therefore do not use the
 `image_preprocessing` resizer above but other helpers in the same module:
 

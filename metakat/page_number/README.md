@@ -6,7 +6,7 @@
 - [Page-number core engine contract](#page-number-core-engine-contract)
   - [Implementing another core engine](#implementing-another-core-engine)
 - [Core and bind orchestration](#core-and-bind-orchestration)
-  - [Engine directory convention](#engine-directory-convention)
+  - [Pipeline configuration](#pipeline-configuration)
   - [Processing handoff](#processing-handoff)
 - [Available core implementation](#available-core-implementation)
   - [YOLO + ALTO](#engine-yolo--alto-page_number_core_engine_yolo)
@@ -1046,4 +1046,4 @@ that resolver, its focused tests, and the ranking table together.
 ## Detector training
 
 The Ultralytics training configuration and command are available in the
-[page-number detector model card](https://huggingface.co/BUT-FIT/metakat-page-number-yolo/tree/v1.0.2#training).
+[page-number detector model card](https://huggingface.co/BUT-FIT/metakat-page-number-yolo/tree/v1.0.3#training).

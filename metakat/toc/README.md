@@ -673,68 +673,6 @@ requirements of the pipeline.
 | [TOC destination](#engine-article-opening-vlm-toc_destination_engine_vlm_article_opening) | `toc_destination_engine_vlm_article_opening` | Local Qwen3.5 VLM article/review opening proposals on non-TOC pages |
 | [TOC alignment](#stage-3-toc-alignment) | `toc_alignment_engine_fuzzy` | Entry-to-destination alignment via physical-number anchors, attribute-based matching, and global CP-SAT resolution |
 
-### Stage 2: TOC destination
-
-The following engines implement the
-[stage-2 contract](#stage-2-contract-toc-destination). Both receive only
-non-TOC pages (TOC scan selection is performed upstream by
-`toc_pages_from_page_types` from the `page_type` stage, and physical page
-numbers are supplied externally by the `page_number` stage).
-
-#### Engine: YOLO + ALTO (`toc_destination_engine_yolo_alto`)
-
-This engine detects `DestinationTitle` regions on non-TOC pages with YOLO,
-aligns their text from ALTO, and returns one `DestinationEntry(title=...)` per
-usable detection.
-
-##### Configuration
-
-```json
-{
-  "name": "toc_destination_engine_yolo_alto",
-  "model_path": "toc/destination/model.pt",
-  "labels": {
-    "Level1Title": "kapitola",
-    "Level2Title": "jiny nadpis",
-    "PageNumber": "cislo strany",
-    "DestinationTitle": "nadpis v textu"
-  },
-  "label_deduplication_groups": [
-    {
-      "labels": ["kapitola", "jiny nadpis"],
-      "minimum_coverage": 0.8
-    }
-  ]
-}
-```
-
-##### Geometry and text loading
-
-`model_path` must identify the YOLO `.pt` model explicitly. For every non-TOC
-page, the engine runs YOLO + ALTO alignment via `EngineYOLOALTO` and emits a
-`DestinationEntry(title=...)` for each usable `DestinationTitle` region.
-Optional settings are `yolo_batch_size` (default `32`),
-`yolo_confidence_threshold` (`0.25`), `yolo_image_size` (`640`),
-`minimum_overlap_coverage` (`0.65`), and optional `device` (defaults to MetaKat's runtime device; omit for standard portable configs)
-`label_deduplication_groups`.
-
-#### Engine: article-opening VLM (`toc_destination_engine_vlm_article_opening`)
-
-This implementation proposes article and review openings on non-TOC pages of
-periodical issues. Once TOC extraction returns entries, it serves the
-fine-tuned Qwen3.5 model in `vlm.vllm_server.model_dir` (in the `article.vlm`
-engine, [metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen)
-v1.0.1) through the shared local vLLM launcher and sends one request per
-non-TOC scan. Each request carries the scan's ALTO text and a `line24` image
-resized through `metakat.common.vlm.image_preprocessing.line_height_target_size`.
-
-The local model and request settings are configured under `destination.vlm`
-(with `vlm.vllm_server` for the vLLM process; defaults: `response_format="json"`,
-`max_tokens=null`, `temperature=0`, `max_attempts=1`). Each proposal is
-returned as a structured `DestinationEntry` carrying the opening page's
-title, subtitle, parallel titles, part number, agents, author cipher, reviewed
-works, genre, date, languages, abstracts and keywords.
-
 ### Stage 1: TOC extraction
 
 The following engines implement the
@@ -1478,6 +1416,68 @@ For each selected TOC scan in order:
 }
 ```
 
+### Stage 2: TOC destination
+
+The following engines implement the
+[stage-2 contract](#stage-2-contract-toc-destination). Both receive only
+non-TOC pages (TOC scan selection is performed upstream by
+`toc_pages_from_page_types` from the `page_type` stage, and physical page
+numbers are supplied externally by the `page_number` stage).
+
+#### Engine: YOLO + ALTO (`toc_destination_engine_yolo_alto`)
+
+This engine detects `DestinationTitle` regions on non-TOC pages with YOLO,
+aligns their text from ALTO, and returns one `DestinationEntry(title=...)` per
+usable detection.
+
+##### Configuration
+
+```json
+{
+  "name": "toc_destination_engine_yolo_alto",
+  "model_path": "toc/destination/model.pt",
+  "labels": {
+    "Level1Title": "kapitola",
+    "Level2Title": "jiny nadpis",
+    "PageNumber": "cislo strany",
+    "DestinationTitle": "nadpis v textu"
+  },
+  "label_deduplication_groups": [
+    {
+      "labels": ["kapitola", "jiny nadpis"],
+      "minimum_coverage": 0.8
+    }
+  ]
+}
+```
+
+##### Geometry and text loading
+
+`model_path` must identify the YOLO `.pt` model explicitly. For every non-TOC
+page, the engine runs YOLO + ALTO alignment via `EngineYOLOALTO` and emits a
+`DestinationEntry(title=...)` for each usable `DestinationTitle` region.
+Optional settings are `yolo_batch_size` (default `32`),
+`yolo_confidence_threshold` (`0.25`), `yolo_image_size` (`640`),
+`minimum_overlap_coverage` (`0.65`), and optional `device` (defaults to MetaKat's runtime device; omit for standard portable configs)
+`label_deduplication_groups`.
+
+#### Engine: article-opening VLM (`toc_destination_engine_vlm_article_opening`)
+
+This implementation proposes article and review openings on non-TOC pages of
+periodical issues. Once TOC extraction returns entries, it serves the
+fine-tuned Qwen3.5 model in `vlm.vllm_server.model_dir` (in the `article.vlm`
+engine, [metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen)
+v1.0.1) through the shared local vLLM launcher and sends one request per
+non-TOC scan. Each request carries the scan's ALTO text and a `line24` image
+resized through `metakat.common.vlm.image_preprocessing.line_height_target_size`.
+
+The local model and request settings are configured under `destination.vlm`
+(with `vlm.vllm_server` for the vLLM process; defaults: `response_format="json"`,
+`max_tokens=null`, `temperature=0`, `max_attempts=1`). Each proposal is
+returned as a structured `DestinationEntry` carrying the opening page's
+title, subtitle, parallel titles, part number, agents, author cipher, reviewed
+works, genre, date, languages, abstracts and keywords.
+
 ### Stage 3: TOC alignment
 
 The following engine implements the
@@ -2179,13 +2179,15 @@ range, opening-page metadata, and the TOC reading with their own provenance.
 
 Article configurations extend periodical processing with
 `toc_core_engine_pipeline`, `toc_destination_engine_vlm_article_opening`,
-`toc_alignment_engine_fuzzy`, and `toc_bind_engine_article`. The local
-`article` configuration reads the TOC with `toc_extraction_engine_vlm_windowed`
-(using the fine-tuned article TOC checkpoint), while the `article.luna`
-configuration selects `toc_extraction_engine_vlm_prompts` with the `article`
-profile and a remote Luna endpoint. Both use the local
-[BUT-FIT/metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen/tree/758846e80fe19cce30c10dfcc4efe515ff03cef9)
-checkpoint for opening pages.
+`toc_alignment_engine_fuzzy`, and `toc_bind_engine_article`. The released
+`article.vlm` engine ([registry](../../engines/README.md)) reads the TOC with
+`toc_extraction_engine_vlm_windowed` and
+[metakat-article-toc-qwen](https://huggingface.co/BUT-FIT/metakat-article-toc-qwen/tree/v1.0.0),
+and the opening pages with
+[metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen/tree/v1.0.1),
+both served locally with vLLM. `toc_extraction_engine_vlm_prompts` with the
+`article` profile can read the TOC through an API model instead; no released
+engine does.
 
 ### Run in development
 

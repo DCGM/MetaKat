@@ -26,7 +26,7 @@ dependencies = [
 # Visualization, with no engine or model runtime present: the interactive PDF
 # output (--output-metakat-pdf, metakat/io/pdf/writer.py, which
 # reaches only the schemas and the document grouping helper, so a processed
-# batch can be rendered anywhere), and metakat/chapter/download_articles, which
+# batch can be rendered anywhere), and metakat/toc/download_articles, which
 # samples article title pages from digital libraries and shows them in a review
 # window. PyMuPDF renders and reads PDFs, OpenCV and numpy show the window.
 # Fetching a KNAV volume whose contents page has no ALTO also needs easyocr,

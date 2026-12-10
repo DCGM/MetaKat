@@ -556,7 +556,7 @@ The pipeline releases every stage's engines and PyTorch's cached GPU memory
 as soon as the stage ends, so vLLM, a separate process, finds the GPU free of
 the earlier stages' models.
 
-A job override that sets a `local` key anywhere is rejected by the worker
+A job override that sets a `vllm_server` key anywhere is rejected by the worker
 before processing: its settings would start a process on the worker.
 
 #### Another output schema
