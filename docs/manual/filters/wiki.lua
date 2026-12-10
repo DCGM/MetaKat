@@ -11,7 +11,8 @@ Turns wiki pages into chapters of one document.
 - Every table and diagram is numbered and captioned with the heading it stands under, or
   with the text of a `<!-- pdf:caption ... -->` comment right before it. A paragraph that
   leads into it with a colon refers to it by number. Short tables float to the top of a
-  page; long ones stay in place and break across pages.
+  page; long ones stay in place and break across pages. A diagram after
+  `<!-- pdf:place b -->` goes to the bottom of a page instead.
 - A page is a chapter or a section (build.py). Its own `##` headings become unnumbered
   subsections, left out of the table of contents, and `###` and deeper become paragraphs
   that open with the heading in bold, so the manual numbers only chapters and sections (x.y).
@@ -182,7 +183,7 @@ end
 
 -- Gives each table and diagram a caption and a label.
 local function caption_floats(div, page)
-  local heading, explicit, n = nil, nil, 0
+  local heading, explicit, place, n = nil, nil, nil, 0
   local function take()
     local caption = explicit or heading or pandoc.Inlines(page:gsub("-", " "))
     explicit = nil
@@ -203,10 +204,20 @@ local function caption_floats(div, page)
           })
           return {}
         end
+        local where = r.text:match("^%s*<!%-%-%s*pdf:place%s+(%a+)%s*%-%->%s*$")
+        if where then
+          place = where
+          return {}
+        end
       elseif r.format == "latex" and r.text:match("^\\manualdiagram") then
         local caption, k = take()
         local label = "fig:" .. page .. ":" .. k
-        return pandoc.RawBlock("latex", (r.text:gsub("%s+$", "")) .. "{" .. caption .. "}{" .. label .. "}")
+        local text = (r.text:gsub("%s+$", ""))
+        if place then
+          text = text:gsub("^\\manualdiagram", "\\manualdiagram[" .. place .. "]")
+          place = nil
+        end
+        return pandoc.RawBlock("latex", text .. "{" .. caption .. "}{" .. label .. "}")
       end
     end,
     Table = function(t)

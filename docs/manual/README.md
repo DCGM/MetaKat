@@ -63,7 +63,7 @@ browser; the system Chrome renders the diagrams.
   overview, is the chapter's text under the part's title, and its other pages
   are the chapter's numbered sections (2.1, 2.2, …). Pages outside parts and
   in the appendix are chapters. Only chapters start a new page.
-- Three comment markers, invisible on the wiki, adapt a page to the PDF:
+- Four comment markers, invisible on the wiki, adapt a page to the PDF:
 
   ```markdown
   <!-- pdf:skip -->
@@ -75,10 +75,13 @@ browser; the system Chrome renders the diagrams.
   -->
 
   <!-- pdf:caption The caption of the table or diagram right below -->
+
+  <!-- pdf:place b -->
   ```
 
   Give a caption where the heading does not say what a table or diagram
-  shows, or where one section holds two of them.
+  shows, or where one section holds two of them. `pdf:place b` puts the
+  diagram right below it at the bottom of a page instead of the top.
 
   Use them sparingly: text that differs much between the two belongs in the
   wiki in the form the manual needs.

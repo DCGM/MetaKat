@@ -74,11 +74,12 @@
 \renewcommand{\textfraction}{0.1}
 \renewcommand{\floatpagefraction}{0.7}
 % Every diagram is drawn at one scale (build.py), so their text is the same size; only a
-% diagram larger than the page allows is reduced. #1 file, #2 scale, #3 caption, #4 label.
-\newcommand{\manualdiagram}[4]{%
-  \begin{figure}[tp]
-    \centering\includegraphics[scale=#2, max width=\linewidth, max height=0.6\textheight]{#1}
-    \caption{#3}\label{#4}
+% diagram larger than the page allows is reduced. #1 placement (tp, or b after
+% <!-- pdf:place b -->), #2 file, #3 scale, #4 caption, #5 label.
+\newcommand{\manualdiagram}[5][tp]{%
+  \begin{figure}[#1]
+    \centering\includegraphics[scale=#3, max width=\linewidth, max height=0.6\textheight]{#2}
+    \caption{#4}\label{#5}
   \end{figure}}
 
 % Figures and tables are numbered per chapter and captioned; a table's caption is above it,
