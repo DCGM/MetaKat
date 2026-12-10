@@ -1,0 +1,34 @@
+name: chapter.openai.gpt-6-luna.medium
+version: v1.10.0
+description: |
+  CS
+  DŮLEŽITÉ — NEVEŘEJNÁ DATA: Vybrané snímky stran a rozpoznaný text se odesílají externí službě AI přes OpenRouter. Požadavky používají politiku Zero Data Retention (ZDR). Neveřejná data odesílejte pouze tehdy, pokud tomuto zpracování rozumíte a sami jste posoudili, že ZDR splňuje vaše požadavky na ochranu dat.
+
+  Získává bibliografické údaje o knihách a obsah propojený se stranami kapitol. Zároveň rozpoznává čísla a typy stran a odděluje jednotlivé knihy či díly v dávce.
+
+  Použijte pro jednu samostatnou knihu, několik vzájemně nesouvisejících samostatných knih nebo díly jednoho vícedílného díla. Zachovejte pořadí snímků. Nekombinujte samostatné knihy s díly vícedílného díla, různá vícedílná díla ani knihy s časopisy či novinami.
+
+  Obsah zpracovává samostatně pro každou knihu či díl. Není určen pro časopisecké obsahy článků a recenzí ani pro získávání údajů o jednotlivých článcích.
+
+  Orientační poplatky za externí zpracování: 0,003–0,005 USD za snímek titulní strany a 0,002–0,003 USD za snímek obsahu. Tyto poplatky se vztahují pouze na snímky odeslané k externímu zpracování. Skutečná cena se může lišit, zejména u dlouhých či hustě popsaných obsahů.
+
+  EN
+  IMPORTANT — PRIVATE DATA: Selected page images and recognized text are sent to an external AI service via OpenRouter. Requests use Zero Data Retention (ZDR). Do not submit private data unless you understand this processing and have decided for yourself that ZDR is sufficient for your requirements.
+
+  Extracts book details and a table of contents linked to the chapter pages. Also identifies page numbers, page types and separate books or parts within the scan.
+
+  Use for one standalone book, several unrelated standalone books, or parts of one multipart work. Keep pages in scan order. Do not mix standalone books with multipart works, combine different multipart works, or include journals or newspapers.
+
+  Processes the contents of each book or part separately. Not intended for article or review contents in journals, or for extracting article details.
+
+  Approximate external processing fees: USD 0.003–0.005 per title-page image and USD 0.002–0.003 per table-of-contents image. Only pages sent for external processing incur these fees. Actual costs may vary, especially for long or dense tables of contents.
+stages:
+  biblio:
+    stage: biblio/openai-gpt-6-luna-medium-monograph
+    override:
+      core:
+        vlm:
+          max_attempts: 1
+  toc: toc/openai-gpt-6-luna-medium-chapter-title-page-qwen
+  page_type: page_type/metakat-page-type-v1.0.4
+  page_number: page_number/metakat-page-number-yolo-v1.0.3
