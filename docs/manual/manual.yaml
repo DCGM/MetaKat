@@ -4,6 +4,9 @@
 # Its chapter title is the page name with dashes as spaces unless `title:` is given.
 # `local:` names a Markdown file in this directory, for text that belongs only to the manual.
 # Wiki pages not listed here are not in the manual; links to them point to the online wiki.
+#
+# A part has no heading of its own: its first chapter, the part's overview page, takes the
+# part's title. The table of contents sets these chapters off from the ones inside a part.
 
 title: MetaKat
 subtitle: Automatic metadata extraction for digitized books and periodicals
@@ -22,7 +25,6 @@ parts:
   - title: User guide
     chapters:
       - wiki: User-guide
-        title: Overview
       - wiki: Preparing-input
       - wiki: Running-jobs-through-DocAPI
       - wiki: Output-formats
@@ -30,7 +32,6 @@ parts:
   - title: Deployment guide
     chapters:
       - wiki: Deployment-guide
-        title: Overview
       - wiki: Deploying-DocAPI
       - wiki: DocAPI-administration
       - wiki: Engines-and-models
@@ -42,7 +43,6 @@ parts:
   - title: Technical description
     chapters:
       - wiki: Technical-description
-        title: Overview
       - wiki: Page-number-processing
       - wiki: Page-type-processing
       - wiki: Bibliographic-processing

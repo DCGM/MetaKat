@@ -14,8 +14,6 @@
 % Headings in the accent colour, sans serif.
 \setkomafont{disposition}{\sffamily\bfseries\color{manualaccent}}
 \setkomafont{chapter}{\huge}
-\setkomafont{part}{\LARGE}
-\setkomafont{partnumber}{\normalsize}
 \setkomafont{descriptionlabel}{\sffamily\bfseries}
 \RedeclareSectionCommand[beforeskip=0pt, afterskip=1.2\baselineskip]{chapter}
 \RedeclareSectionCommand[beforeskip=-1.6\baselineskip, afterskip=0.6\baselineskip]{section}
@@ -85,27 +83,26 @@
 \captionsetup[table]{position=top}
 \newenvironment{manualtable}{\begin{table}[tp]\small\centering}{\end{table}}
 
-% A part has no page of its own: its title heads the page of its first chapter.
-\newif\ifmanualkeeppage
-\AtBeginDocument{%
-  \let\manualclearpage\clearpage
-  \renewcommand{\clearpage}{\ifmanualkeeppage\global\manualkeeppagefalse\else\manualclearpage\fi}}
-\newcommand{\manualpartbanner}[2]{%
-  {\usekomafont{disposition}{\usekomafont{partnumber}#1\par}%
-   \vspace{0.15\baselineskip}{\usekomafont{part}#2\par}}%
-  \vspace{0.3\baselineskip}{\color{manualrule}\rule{\linewidth}{0.6pt}}\par
-  \vspace{1.8\baselineskip}%
-  \global\manualkeeppagetrue}
-\newcommand{\manualpart}[1]{%
-  \clearpage
-  \refstepcounter{part}\addparttocentry{\thepart}{#1}%
-  \manualpartbanner{\partname~\thepart}{#1}}
+% Parts have no heading in the text: a part's overview chapter carries the part's title.
+% In the table of contents, such chapters (and the appendix) are set off in bold with
+% space above; the chapters inside a part are in normal weight.
+\newif\ifmanualtocgroup
+\newcommand{\manualtocgroup}{\addtocontents{toc}{\protect\addvspace{0.9em}\protect\global\protect\manualtocgrouptrue}}
+\newcommand{\manualtocentry}[1]{%
+  \ifmanualtocgroup{\sffamily\bfseries#1}\else{\normalfont#1}\fi}
+\newcommand{\manualtocpage}[1]{%
+  \ifmanualtocgroup{\sffamily\bfseries#1}\else{\normalfont#1}\fi
+  \global\manualtocgroupfalse}
+\setkomafont{partentry}{\sffamily\bfseries}
+\setkomafont{partentrypagenumber}{\sffamily\bfseries}
+\RedeclareSectionCommand[tocbeforeskip=0.9em]{part}
+\RedeclareSectionCommand[tocentryformat=\manualtocentry, tocpagenumberformat=\manualtocpage,
+  tocbeforeskip=0.15em]{chapter}
 
-% Appendix chapters are lettered and the part title says so.
+% Appendix chapters are lettered; the table of contents names the appendix.
 \newcommand{\manualappendix}{%
   \clearpage\appendix
-  \phantomsection\addcontentsline{toc}{part}{Appendix}%
-  \manualpartbanner{}{Appendix}}
+  \addcontentsline{toc}{part}{Appendix}}
 
 % Lists a little tighter than the paragraph spacing.
 \usepackage{enumitem}

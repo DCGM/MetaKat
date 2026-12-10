@@ -53,8 +53,10 @@ browser; the system Chrome renders the diagrams.
 - The manual numbers chapters and sections (x.y) only. A wiki page's `###`
   and deeper headings become paragraphs that open with the heading in bold;
   links to them still work.
-- A part has no page of its own: its title heads the page of its first
-  chapter. Every chapter starts a new page.
+- Parts have no heading in the text. A part's first chapter, its overview
+  page, takes the part's title, so the overview text follows its title
+  directly; the table of contents sets these chapters in bold, with the
+  chapters inside the part below them. Every chapter starts a new page.
 - Three comment markers, invisible on the wiki, adapt a page to the PDF:
 
   ```markdown

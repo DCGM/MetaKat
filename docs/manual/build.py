@@ -120,19 +120,24 @@ def page_markdown(wiki: Path, name: str, title: str, diagrams: Diagrams) -> str:
 
 
 def entries(manifest: dict):
-    """Yields ('part', title), ('appendix', None) and ('page', name, title) in manual order."""
-    def page(entry):
+    """Yields ('page', name, title, group) and ('appendix',) in manual order.
+
+    A part has no heading of its own: its first chapter, the part's overview, takes the
+    part's title, and `group` marks it so the table of contents sets it off.
+    """
+    def page(entry, title=None, group=False):
         name = entry["wiki"]
-        return ("page", name, entry.get("title") or name.replace("-", " "))
+        return ("page", name, title or entry.get("title") or name.replace("-", " "), group)
 
     for entry in manifest.get("chapters", []):
-        yield page(entry)
+        yield page(entry, group=True)
     for part in manifest.get("parts", []):
-        yield ("part", part["title"])
-        for entry in part["chapters"]:
+        first, *rest = part["chapters"]
+        yield page(first, title=part["title"], group=True)
+        for entry in rest:
             yield page(entry)
     if manifest.get("appendix"):
-        yield ("appendix", None)
+        yield ("appendix",)
         for entry in manifest["appendix"]:
             yield page(entry)
 
@@ -183,13 +188,13 @@ def main() -> None:
 
     pages, chunks = [], []
     for item in entries(manifest):
-        if item[0] == "part":
-            chunks.append(f"```{{=latex}}\n\\manualpart{{{latex_escape(item[1])}}}\n```\n")
-        elif item[0] == "appendix":
+        if item[0] == "appendix":
             chunks.append("```{=latex}\n\\manualappendix\n```\n")
         else:
-            _, name, title = item
+            _, name, title, group = item
             pages.append(name)
+            if group:
+                chunks.append("```{=latex}\n\\manualtocgroup\n```\n")
             chunks.append(page_markdown(wiki, name, title, diagrams))
     source = build / "manual.md"
     source.write_text("\n".join(chunks))
