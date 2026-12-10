@@ -147,7 +147,10 @@ local function size_columns(tbl)
           -- Inline code counts only up to where it may break (breakable_code), its
           -- characters as wider ones; a field keeps its `.text`.
           pandoc.walk_block(pandoc.Div(row.cells[i].contents), {
-            Str = function(str) word = math.max(word, utf8.len(str.text) or 0) end,
+            -- LaTeX breaks a word after its hyphens, so only the pieces between them count.
+            Str = function(str)
+              for piece in str.text:gmatch("[^%-]+%-?") do word = math.max(word, utf8.len(piece) or 0) end
+            end,
             Code = function(code)
               local text = code.text:gsub("(%l)(%u)", "%1 %2"):gsub("[_/%-,;:%[%]%(@=\"|]", " ")
               for piece in text:gmatch("%S+") do
