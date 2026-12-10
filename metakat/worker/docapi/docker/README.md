@@ -18,6 +18,15 @@ A local build reports the version `local`: only the release workflow passes
 the latter without external networking and publishes only the former on release
 tags. Both install the same locked runtime and the checked-out submodules.
 
+The stages are ordered so that what changes least is lowest: `base` (system
+packages and the locked wheels, about 9 GB), then MetaKat and the release
+version. A release that changes only MetaKat rebuilds only those top layers: the
+release workflow keeps every stage's layers in a build cache in GHCR
+(`metakat-worker:buildcache` and `:buildcache-vllm`) and reuses them while their
+inputs are unchanged. The base image is pinned by digest (`PYTHON_IMAGE`), so a
+republished `python:3.12-slim-bookworm` changes nothing until the pin is bumped,
+which rebuilds every layer once.
+
 ```bash
 docker build --target test -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:test .
 docker run --rm --network none metakat-worker:test
@@ -107,22 +116,30 @@ Every release publishes two images from one workflow:
   also runs engines with a local VLM (`article.vlm`, `chapter.vlm`). Its tags
   follow the worker's: `vX.Y-vllm`, `vX-vllm`, `latest-vllm`.
 
-The vLLM image is the worker image with one more layer: vLLM in an environment
-of its own, `/opt/vllm`, and `VLLM_EXECUTABLE=/opt/vllm/bin/vllm`. MetaKat never
+The vLLM image is the worker image with one more layer, right above `base`:
+vLLM in an environment of its own, `/opt/vllm`, and
+`VLLM_EXECUTABLE=/opt/vllm/bin/vllm`. MetaKat never
 imports vLLM; it starts `VLLM_EXECUTABLE serve` as a separate process on
 127.0.0.1 while a local-VLM stage runs (`metakat/common/vlm/local_server.py`).
 The environments are separate because each vLLM release pins its own PyTorch
 and CUDA wheels, which differ from MetaKat's: `requirements-vllm.lock` holds
 vLLM 0.24.0 with PyTorch 2.11.0 / CUDA 13.0, beside MetaKat's PyTorch 2.13.0 /
 CUDA 12.9. Its stage, `vllm-env`, contains nothing of MetaKat, so a MetaKat
-change never rebuilds it. The two images share every layer below the vLLM one,
-in GHCR and on a machine that pulls both; the vLLM layer adds about 5 GB. The
+change never rebuilds it. The two images share `base`, in GHCR and on a machine
+that pulls both; the vLLM layer adds about 10 GB, and lies below MetaKat's code,
+so a new release reuses it unless vLLM's lock changed. The
 host driver must support CUDA 13.0 for it. CI has no GPU: it checks that vLLM
 starts its command line, while serving a model is validated on a GPU before a
 release. Optional FlashAttention is in neither image.
 
-Build it locally with `--target worker-vllm`. The `VLLM_*` settings in
-`worker.env.example` tune it.
+Build it locally on `base-vllm` instead of `base`:
+
+```bash
+docker build --target worker --build-arg APP_BASE=base-vllm \
+  -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:local-vllm .
+```
+
+The `VLLM_*` settings in `worker.env.example` tune it.
 
 The image sets `VLLM_USE_FLASHINFER_SAMPLER=0`: flashinfer's top-k/top-p sampler
 compiles a CUDA kernel when vLLM starts, with `nvcc` from a CUDA toolkit the

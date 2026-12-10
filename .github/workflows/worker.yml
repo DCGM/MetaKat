@@ -47,13 +47,25 @@ jobs:
             /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
           docker image prune --all --force
           df -h /
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The build cache is read and written there before the release is published.
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/metakat-worker" >> "$GITHUB_ENV"
       - name: Build test image
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DOCAPI_COMMIT: ${{ steps.version.outputs.docapi }}
           BUILD_DATE: ${{ steps.version.outputs.created }}
         run: |
-          docker build --target test -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:test \
+          # Every layer below the release's own comes from the cache when its inputs are
+          # unchanged; the cache then gets what this build made (mode=max: every stage).
+          docker buildx build --load --target test -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:test \
+            --cache-from "type=registry,ref=$IMAGE:buildcache" \
+            --cache-to "type=registry,ref=$IMAGE:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
             --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$GITHUB_SHA" \
             --build-arg DOCAPI_COMMIT="$DOCAPI_COMMIT" --build-arg BUILD_DATE="$BUILD_DATE" .
       - name: Test installed worker (no external network)
@@ -67,7 +79,8 @@ jobs:
           DOCAPI_COMMIT: ${{ steps.version.outputs.docapi }}
           BUILD_DATE: ${{ steps.version.outputs.created }}
         run: |
-          docker build --target worker -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:release \
+          # The test build's layers are in this builder already.
+          docker buildx build --load --target worker -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:release \
             --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$GITHUB_SHA" \
             --build-arg DOCAPI_COMMIT="$DOCAPI_COMMIT" --build-arg BUILD_DATE="$BUILD_DATE" .
       - name: Check runtime startup and shutdown
@@ -93,7 +106,12 @@ jobs:
           # The test image is not needed any more; the runner's disk is tight.
           docker rmi metakat-worker:test
           df -h / /var/lib/docker
-          docker build --target worker-vllm -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:release-vllm \
+          # Its own cache: vLLM's environment and base-vllm; base is in both.
+          docker buildx build --load --target worker --build-arg APP_BASE=base-vllm \
+            -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:release-vllm \
+            --cache-from "type=registry,ref=$IMAGE:buildcache" \
+            --cache-from "type=registry,ref=$IMAGE:buildcache-vllm" \
+            --cache-to "type=registry,ref=$IMAGE:buildcache-vllm,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true" \
             --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$GITHUB_SHA" \
             --build-arg DOCAPI_COMMIT="$DOCAPI_COMMIT" --build-arg BUILD_DATE="$BUILD_DATE" .
           df -h / /var/lib/docker
@@ -101,13 +119,20 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # The production image's layers, then only its own.
+          # The production image's layers with one more, /opt/vllm, below MetaKat's own:
+          # the heavy layers are shared, and a MetaKat change does not touch the vLLM one.
           python - <<'PY'
-          import json, subprocess
+          import json, re, subprocess
           layers = lambda image: json.loads(subprocess.check_output(
               ["docker", "image", "inspect", "--format", "{{json .RootFS.Layers}}", image]))
-          base, vllm = layers("metakat-worker:release"), layers("metakat-worker:release-vllm")
-          assert vllm[:len(base)] == base and len(vllm) > len(base), "the vLLM image must extend the production image"
+          plain, vllm = layers("metakat-worker:release"), layers("metakat-worker:release-vllm")
+          assert len(vllm) == len(plain) + 1, (len(plain), len(vllm))
+          shared = next(i for i, (a, b) in enumerate(zip(plain, vllm)) if a != b)
+          dockerfile = open("metakat/worker/docapi/docker/Dockerfile").read()
+          runtime = dockerfile.split("AS runtime\n", 1)[1].split("\nFROM ", 1)[0]
+          own = len(re.findall(r"^(RUN|COPY|ADD|WORKDIR) ", runtime, re.M))
+          assert len(plain) - shared == own, f"{len(plain) - shared} layers above the shared ones, runtime has {own}"
+          print(f"shared {shared} layers, then vLLM's, then runtime's {own}")
           PY
           # vLLM's own environment. Its command line needs a GPU even for --version, which
           # the runner lacks, so this checks the installation; serving is checked on a GPU.
@@ -119,11 +144,18 @@ jobs:
             < metakat/worker/docapi/docker/check_outputs.py
       - name: Publish tagged release to GHCR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/metakat-worker"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # A registry error is often transient (GHCR denied the first push to a new
+          # package); retried, it does not throw the build away.
+          push() {
+            for attempt in 1 2 3 4; do
+              docker push "$1" && return 0
+              echo "Push of $1 failed (attempt $attempt)" >&2
+              sleep $((attempt * 30))
+            done
+            return 1
+          }
           for TAG in "v$VERSION" "v$VERSION-vllm"; do
             if docker manifest inspect "$IMAGE:$TAG" >/dev/null 2> /tmp/manifest-error; then
               echo "Release $TAG already exists; choose a new version" >&2
@@ -136,7 +168,7 @@ jobs:
           # Each tag of the production image has its -vllm counterpart.
           for TAG in "v$VERSION" "v${VERSION%.*}" "v${VERSION%%.*}" latest; do
             docker tag metakat-worker:release "$IMAGE:$TAG"
-            docker push "$IMAGE:$TAG"
+            push "$IMAGE:$TAG"
             docker tag metakat-worker:release-vllm "$IMAGE:$TAG-vllm"
-            docker push "$IMAGE:$TAG-vllm"
+            push "$IMAGE:$TAG-vllm"
           done
