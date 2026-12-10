@@ -2428,7 +2428,7 @@ def _match_score(destination: DestinationEntry, entry: TocEntryBase) -> float:
             ev.text for ev in (entry.designation_toc_page, entry.part_number_toc_page) if ev is not None
         ]
         dest_markers = [
-            ev.text for ev in (destination.part_number, destination.title) if ev is not None
+            ev.text for ev in (destination.designation, destination.part_number, destination.title) if ev is not None
         ]
         base = max(base, _best_similarity(dest_markers, toc_markers))
 

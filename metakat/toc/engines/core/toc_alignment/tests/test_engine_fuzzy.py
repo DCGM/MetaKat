@@ -2795,3 +2795,10 @@ def test_attribute_alignment_matches_untitled_review_and_designation_fallback(ev
     dest_chapter = DestinationEntry(title=evidence("Kapitola III", "page-6"))
     assert _match_score(dest_chapter, designation_entry) == 1.0
 
+    dest_designation_only = DestinationEntry(
+        page_key="page-6",
+        designation=evidence("Kapitola III", "page-6"),
+        part_number=evidence("III", "page-6"),
+    )
+    assert _match_score(dest_designation_only, designation_entry) == 1.0
+

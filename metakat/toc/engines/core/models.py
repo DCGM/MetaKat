@@ -162,6 +162,7 @@ class DestinationEntry:
     subtitle: DetectionEvidence | None = field(default=None, kw_only=True)
     parallel_titles: tuple[TocTitleVersion, ...] = field(default=(), kw_only=True)
     part_number: DetectionEvidence | None = field(default=None, kw_only=True)
+    designation: DetectionEvidence | None = field(default=None, kw_only=True)
     agents: tuple[TocAgent, ...] = field(default=(), kw_only=True)
     author_cipher: DetectionEvidence | None = field(default=None, kw_only=True)
     reviewed_works: tuple[TocReviewedWork, ...] = field(default=(), kw_only=True)
@@ -183,6 +184,7 @@ class DestinationEntry:
         candidates = [
             self.title,
             self.subtitle,
+            self.designation,
             self.part_number,
             *(v.title for v in self.parallel_titles),
             *(v.subtitle for v in self.parallel_titles),
@@ -207,6 +209,8 @@ class DestinationEntry:
                 return work.title.text
             if work.citation is not None:
                 return work.citation.text
+        if self.designation is not None:
+            return self.designation.text
         if self.part_number is not None:
             return self.part_number.text
         return ""

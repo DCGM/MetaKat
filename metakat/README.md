@@ -279,6 +279,7 @@ local vLLM server - finds the GPU free.
        - [`destination`](toc/README.md#stage-2-contract-toc-destination)
          - [`toc_destination_engine_yolo_alto`](toc/README.md#engine-yolo--alto-toc_destination_engine_yolo_alto)
          - [`toc_destination_engine_vlm_article_opening`](toc/README.md#engine-article-opening-vlm-toc_destination_engine_vlm_article_opening)
+         - [`toc_destination_engine_vlm_chapter_opening`](toc/README.md#engine-chapter-opening-vlm-toc_destination_engine_vlm_chapter_opening)
        - [`alignment`](toc/README.md#stage-3-contract-toc-alignment)
          - [`toc_alignment_engine_fuzzy`](toc/README.md#engine-fuzzy-alignment-toc_alignment_engine_fuzzy)
    - [`bind`](toc/README.md#available-bind-implementation)

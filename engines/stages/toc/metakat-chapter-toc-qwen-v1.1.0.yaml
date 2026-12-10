@@ -1,0 +1,48 @@
+core:
+  name: toc_core_engine_pipeline
+  extraction:
+    name: toc_extraction_engine_vlm_windowed
+    vlm:
+      vllm_server:
+        model_dir: model:metakat-chapter-toc-qwen@v1.0.0
+        vllm_args:
+        - --max-model-len
+        - '8192'
+        - --limit-mm-per-prompt
+        - '{"image":1}'
+        - --default-chat-template-kwargs
+        - '{"enable_thinking":false}'
+        - --enforce-eager
+      response_format: json
+      max_tokens: null
+      temperature: 0
+      max_attempts: 1
+  destination:
+    name: toc_destination_engine_vlm_chapter_opening
+    vlm:
+      vllm_server:
+        model_dir: model:metakat-chapter-title-page-qwen@v1.0.0
+        vllm_args:
+        - --max-model-len
+        - '8192'
+        - --limit-mm-per-prompt
+        - '{"image":1}'
+        - --default-chat-template-kwargs
+        - '{"enable_thinking":false}'
+        - --enforce-eager
+      response_format: json
+      max_tokens: null
+      temperature: 0
+      max_attempts: 1
+  alignment:
+    name: toc_alignment_engine_fuzzy
+    minimum_title_substring_similarity: 0.7
+    maximum_destination_page_position_offset_from_expected: 2
+    toc_monotonic_order_constraints: auto
+    minimum_toc_number_monotonicity_ratio: 0.9
+    use_anchors: true
+    solver_time_limit_seconds: null
+    infer_chapter_ends: true
+    minimum_toc_monotonicity_score_for_end_inference: 0.9
+bind:
+  name: toc_bind_engine_base

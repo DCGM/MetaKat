@@ -57,7 +57,37 @@ class TocBindEngineBase(TocBindEngine):
         return None if resolved.destination is None else resolved.destination.title
 
     def _destination_fields(self, resolved: TocEntryResult, new_value):
-        return {}, []
+        destination = resolved.destination
+        if destination is None:
+            return {}, []
+
+        fields = {}
+        groups = []
+
+        def add(field, evidence, value_type=None, **attributes):
+            if evidence is None:
+                return None
+            args = (value_type,) if value_type is not None else ()
+            value = new_value(evidence, evidence.text, *args, **attributes)
+            fields.setdefault(field, []).append(value)
+            return value.id
+
+        add("partNumber", destination.part_number)
+
+        for version in destination.parallel_titles:
+            members = [
+                member
+                for member in (
+                    add("title", version.title, TitleValue, translated=True),
+                    add("subTitle", version.subtitle, TitleValue, translated=True),
+                    add("partNumber", version.part_number),
+                )
+                if member is not None
+            ]
+            if len(members) > 1:
+                groups.append(MetakatGroup(type=GroupType.TITLE_INFO, members=members))
+
+        return fields, groups
 
     def process(
         self,

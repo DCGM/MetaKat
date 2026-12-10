@@ -984,3 +984,36 @@ def test_the_kind_of_a_toc_entry_is_its_chapters(bind_engine, evidence):
     chapter = next(element for element in elements if element.type == "chapter")
     assert (chapter.entryKindTocPage.text, chapter.entryKindTocPage.confidence) == (TocEntryKind.HEADING, .9)
     assert MetakatChapter.model_validate_json(chapter.model_dump_json()).entryKindTocPage.text == TocEntryKind.HEADING
+
+
+def test_destination_part_number_and_parallel_titles_bind_onto_chapter(bind_engine, evidence):
+    batch_id, volume_id = uuid4(), uuid4()
+    pages = {
+        key: MetakatPage(id=uuid4(), batch_id=batch_id, batch_index=index, pageIndex=index + 1, parent_id=volume_id)
+        for index, key in enumerate(("toc", "destination"))
+    }
+    result = TocResult(
+        entries=(
+            TocEntryResult(
+                toc_page_key="toc",
+                title_toc_page=evidence("Britanie a Amerika", "toc"),
+                destination=DestinationEntry(
+                    title=evidence("Britanie a Amerika.", "destination"),
+                    page_key="destination",
+                    part_number=evidence("50", "destination"),
+                    designation=evidence("§. 50.", "destination"),
+                    parallel_titles=(TocTitleVersion(title=evidence("Britain and America", "destination")),),
+                ),
+                page_start_key="destination",
+            ),
+        ),
+    )
+
+    elements, _, _, _ = bind_engine.extract_metakat_elements_from_pipeline(result, pages, container_id=volume_id)
+
+    chapter = next(element for element in elements if element.type == "chapter")
+    assert _texts(chapter.title) == ["Britanie a Amerika.", "Britain and America"]
+    assert chapter.title[1].translated is True
+    assert _texts(chapter.partNumber) == ["50"]
+    title_groups = [group.members for group in (chapter.groups or ()) if group.type == "titleInfo"]
+    assert any(chapter.partNumber[0].id in members and chapter.title[0].id in members for members in title_groups)

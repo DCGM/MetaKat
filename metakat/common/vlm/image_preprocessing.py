@@ -27,6 +27,7 @@ This module holds both VLM image-sizing modes used across MetaKat:
    `resize_to_line_height`, `image_tokens`):
    Used by task-specific fine-tuned Qwen3.5 VLM engines (e.g.
    `toc_extraction_engine_vlm_windowed`, `toc_destination_engine_vlm_article_opening`,
+   `toc_destination_engine_vlm_chapter_opening`,
    and future fine-tuned biblio VLM engines) that must match their training
    preprocessing (`line24`, etc.):
    - scales by the *character-weighted median body* text line height

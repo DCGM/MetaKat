@@ -69,6 +69,12 @@ _STAGE_ENGINES = {
             requires=("openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
             extra="vlm",
         ),
+        "toc_destination_engine_vlm_chapter_opening": EngineEntry(
+            module="metakat.toc.engines.core.toc_destination.engine_vlm_chapter_opening",
+            attribute="TocDestinationEngineVLMChapterOpening",
+            requires=("openai", "jsonschema", "PIL", "text_geometry_aligner", "ortools"),
+            extra="vlm",
+        ),
         "toc_destination_engine_yolo_alto": EngineEntry(
             module=(
                 "metakat.toc.engines.core.toc_destination"

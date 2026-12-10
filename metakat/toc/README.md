@@ -671,6 +671,7 @@ requirements of the pipeline.
 | [TOC extraction](#engine-windowed-vlm-toc_extraction_engine_vlm_windowed) | `toc_extraction_engine_vlm_windowed` | Local windowed Qwen3.5 line24 + OCR TOC extraction over vLLM (book or article checkpoints) |
 | [TOC destination](#stage-2-toc-destination) | `toc_destination_engine_yolo_alto` | Destination-page title detection on non-TOC pages via YOLO + ALTO |
 | [TOC destination](#engine-article-opening-vlm-toc_destination_engine_vlm_article_opening) | `toc_destination_engine_vlm_article_opening` | Local Qwen3.5 VLM article/review opening proposals on non-TOC pages |
+| [TOC destination](#engine-chapter-opening-vlm-toc_destination_engine_vlm_chapter_opening) | `toc_destination_engine_vlm_chapter_opening` | Local Qwen3.5 VLM book chapter/section opening proposals on non-TOC pages |
 | [TOC alignment](#stage-3-toc-alignment) | `toc_alignment_engine_fuzzy` | Entry-to-destination alignment via physical-number anchors, attribute-based matching, and global CP-SAT resolution |
 
 ### Stage 1: TOC extraction
@@ -1419,7 +1420,7 @@ For each selected TOC scan in order:
 ### Stage 2: TOC destination
 
 The following engines implement the
-[stage-2 contract](#stage-2-contract-toc-destination). Both receive only
+[stage-2 contract](#stage-2-contract-toc-destination). They receive only
 non-TOC pages (TOC scan selection is performed upstream by
 `toc_pages_from_page_types` from the `page_type` stage, and physical page
 numbers are supplied externally by the `page_number` stage).
@@ -1477,6 +1478,25 @@ The local model and request settings are configured under `destination.vlm`
 returned as a structured `DestinationEntry` carrying the opening page's
 title, subtitle, parallel titles, part number, agents, author cipher, reviewed
 works, genre, date, languages, abstracts and keywords.
+
+#### Engine: chapter-opening VLM (`toc_destination_engine_vlm_chapter_opening`)
+
+This implementation proposes book chapter and section openings on non-TOC pages
+of monographs and multipart works. Once TOC extraction returns entries, it
+serves the fine-tuned Qwen3.5 model in `vlm.vllm_server.model_dir` (in the
+`chapter.vlm` engine,
+[metakat-chapter-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-chapter-title-page-qwen)
+v1.0.0) through the shared local vLLM launcher and sends one request per
+non-TOC scan. Each request carries the scan's ALTO text and a `line24` image
+resized through `metakat.common.vlm.image_preprocessing.line_height_target_size`.
+
+The local model and request settings are configured under `destination.vlm`
+(with `vlm.vllm_server` for the vLLM process; defaults: `response_format="json"`,
+`max_tokens=null`, `temperature=0`, `max_attempts=1`). The model outputs
+`{"entries": [...]}` (or `{"entries": []}` on negative pages), and each
+proposal is grounded against ALTO and returned as a structured
+`DestinationEntry` carrying the opening page's title, parallel titles,
+designation, and part number.
 
 ### Stage 3: TOC alignment
 
