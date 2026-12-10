@@ -66,7 +66,7 @@ docker compose -f compose.worker.yml config --quiet
 docker compose -f compose.worker.yml up -d
 ```
 
-Full deployment instructions, GPU setup, migration and rollback:
+Deployment, GPU setup and updates:
 [Deploying the worker](https://github.com/DCGM/MetaKat/wiki/Deploying-the-worker).
 Version policy, lock updates and publishing: [Releasing](#releasing) below.
 
@@ -99,7 +99,18 @@ For an intentional refresh, resolve to a temporary candidate file with `uv pip
 compile --upgrade --torch-backend cu129 --emit-find-links`, review its diff, then
 test that exact selection in a clean image and representative jobs. Adopt it only after validation; retain or bound
 older versions when newer ones fail, and release it as described in
-[Releasing](#releasing).
+[Releasing](#releasing). The candidate is resolved from the
+repository root with:
+
+```bash
+uv pip compile metakat/worker/docapi/docker/requirements.in --upgrade --python-version 3.12 \
+  --python-platform x86_64-manylinux_2_28 --torch-backend cu129 --emit-find-links \
+  --no-emit-package metakat --no-emit-package doc-api --no-emit-package text-geometry-aligner \
+  --output-file /tmp/metakat-worker-candidate.lock --no-header --no-annotate
+```
+
+To check edited package requirements while keeping the tested versions, omit
+`--upgrade` and pass the existing lock as `--constraint`.
 
 The release tag is the version. Release tags are `vMAJOR.MINOR.PATCH`
 (`check_version.py`); the release workflow builds the image with `VERSION`
