@@ -12,6 +12,28 @@ These models are independent from similarly shaped objects in lower-level
 libraries. Engines explicitly copy library geometry into MetaKat models when
 data crosses that boundary.
 
+## Page geometry
+
+MetaKat gives every box in pixels of the page image (`MetakatBBoxCoordinates`).
+A box taken from ALTO words is in ALTO coordinates, which differ from image
+pixels when the ALTO was made from a scan of another resolution or uses
+physical units. `metakat.common.page_geometry` converts between them:
+
+- `AltoToImage.for_page(image, alto)` takes the page's image and ALTO page
+  `PageDimensions` and scales each axis by image size / ALTO size; with either
+  size missing it copies boxes unchanged. `box(geometry)` returns a MetaKat
+  `BoundingBox` from anything with `x`, `y`, `width` and `height`, rounded to
+  six decimals so a conversion there and back is exact;
+- `read_image_dimensions(path)` reads an image's size from its header, `None`
+  with a warning when it cannot;
+- `alto_page_dimensions(alto_page)` gives a parsed ALTO page's `WIDTH` and
+  `HEIGHT`, `None` when it has none.
+
+Every engine that gives out a box found in the ALTO converts it with the page's
+`AltoToImage`: the biblio and TOC VLM engines, the article-opening destination,
+the page-number ALTO recovery, and `EngineYOLOALTO`, whose boxes the aligner
+scales to the ALTO to find their words.
+
 ## Runtime device selection
 
 `metakat.common.device` centralizes execution-device selection for all

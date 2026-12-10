@@ -107,7 +107,8 @@ from metakat.toc.engines.core.models import (
     TocTitleVersion,
     TocBase,
 )
-from metakat.common.models import AgentRole, AltoRefs, BoundingBox, DetectionEvidence
+from metakat.common.models import AgentRole, AltoRefs, DetectionEvidence
+from metakat.common.page_geometry import AltoToImage
 from metakat.common.vlm import (
     VLMCallReport,
     VLMClient,
@@ -119,6 +120,7 @@ from metakat.common.vlm import (
     prompt_sources,
     render_prompts,
 )
+from metakat.toc.engines.core.pipeline_utils import toc_page_to_image
 from metakat.common.vlm.local_server import LocalModelConfig, serve
 from metakat.common.vlm.word_regions import words_region
 from metakat.engine_config import require_config_mapping, require_known_keys
@@ -196,7 +198,10 @@ class TocExtractionEngineVLMPrompts:
         reply, report = answer.data, self._report(answer.report, keys)
 
         entries = [entry for entry in reply.get("entries") or () if isinstance(entry, Mapping)]
-        return entries_to_toc_base(entries, alto_pages, keys, self.confidence, reports=(report,))
+        return entries_to_toc_base(
+            entries, alto_pages, keys, self.confidence, reports=(report,),
+            to_image=[toc_page_to_image(page, alto_page) for page, alto_page in zip(pages, alto_pages)],
+        )
 
     def _report(self, report: VLMCallReport, page_keys: Sequence[str]) -> VLMCallReport:
         return report.for_engine(self.config.get("name") or "toc_extraction_engine_vlm_prompts", self.prompt_refs, page_keys)
@@ -251,8 +256,13 @@ def entries_to_toc_base(
     confidence: float = DEFAULT_CONFIDENCE,
     *,
     reports: Sequence[VLMCallReport] = (),
+    to_image: Sequence[AltoToImage] | None = None,
 ) -> TocBase:
-    """Ground flat TOC entry dicts in ALTO and build the shared TocBase hierarchy."""
+    """Ground flat TOC entry dicts in ALTO and build the shared TocBase hierarchy.
+
+    to_image converts each page's boxes, found in ALTO coordinates, to pixels
+    of its image (toc_page_to_image), in the order of alto_pages; without it
+    they are given as they are."""
     located = locate_entries(entries, alto_pages)
 
     def evidence(index: int, field: str, text: Any, item: tuple = (),
@@ -265,8 +275,8 @@ def entries_to_toc_base(
         return DetectionEvidence(
             text=text.strip(),
             confidence=confidence,
-            bbox=None if geometry is None else BoundingBox(
-                geometry.x, geometry.y, geometry.width, geometry.height),
+            bbox=None if geometry is None else (
+                AltoToImage() if to_image is None else to_image[page_index]).box(geometry),
             page_key=page_keys[page_index],
             alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),
             lang=lang if isinstance(lang, str) else None,

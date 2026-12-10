@@ -368,6 +368,10 @@ def test_restored_boxes_have_no_floating_point_error():
                 ),
             )
         ],
+        image_width=1371,
+        image_height=1371,
+        alto_width=2000,
+        alto_height=2000,
         input_geometry_scale=(scale, scale),
     )
 

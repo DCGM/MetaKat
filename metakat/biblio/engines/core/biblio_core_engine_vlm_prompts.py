@@ -75,7 +75,8 @@ from metakat.biblio.engines.core.models import (
     BiblioSpanResult,
     container_values,
 )
-from metakat.common.models import AgentRole, AltoRefs, BoundingBox, DetectionEvidence
+from metakat.common.models import AgentRole, AltoRefs, DetectionEvidence
+from metakat.common.page_geometry import AltoToImage, alto_page_dimensions, read_image_dimensions
 from metakat.common.vlm import (
     VLMCallReport,
     VLMClient,
@@ -236,6 +237,11 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
 
         # Per JSON path, the page of the span the value is printed on, and its words there.
         with_alto = [(page, alto_page) for page, alto_page in zip(span, alto_pages) if alto_page is not None]
+        # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
+        to_image = {
+            page.page_key: AltoToImage.for_page(read_image_dimensions(page.image), alto_page_dimensions(alto_page))
+            for page, alto_page in with_alto
+        }
         located: dict[tuple, tuple[str, Any]] = {
             path: (with_alto[page_index][0].page_key, region)
             for path, (page_index, region) in self._locate([alto_page for _, alto_page in with_alto], reply).items()
@@ -249,8 +255,7 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
             return DetectionEvidence(
                 text=text.strip(),
                 confidence=self.confidence,
-                bbox=None if geometry is None else BoundingBox(
-                    geometry.x, geometry.y, geometry.width, geometry.height),
+                bbox=None if geometry is None else to_image[page_key].box(geometry),
                 page_key=page_key,
                 alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),
             )

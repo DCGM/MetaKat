@@ -19,6 +19,8 @@ from text_geometry_aligner import (
 )
 
 from metakat.common.engines.engine_yolo import EngineYOLO
+from metakat.common.models import PageDimensions
+from metakat.common.page_geometry import AltoToImage
 from metakat.engine_config import require_config_mapping
 
 logger = logging.getLogger(__name__)
@@ -142,24 +144,20 @@ def _restore_image_pixels(page: AlignmentPage) -> None:
     The aligner matches in ALTO coordinates, scaling the boxes by ALTO size /
     image size when they differ (page.input_geometry_scale). MetaKat keeps
     detection boxes in image pixels (MetakatBBoxCoordinates), so they are
-    scaled back; the detector's centers and sizes are whole pixels, so
-    rounding removes the floating-point error. The words' alto_geometry stays
-    in ALTO coordinates.
+    converted back (AltoToImage, which rounds away the floating-point error
+    of the round trip). The words' alto_geometry stays in ALTO coordinates.
     """
     scale = page.input_geometry_scale
     if scale is None or scale == (1.0, 1.0):
         return
-    scale_x, scale_y = scale
+    to_image = AltoToImage.for_page(
+        PageDimensions(page.image_width, page.image_height),
+        PageDimensions(page.alto_width, page.alto_height),
+    )
     for region in page.regions:
-        if region.input_geometry is None:
-            continue
-        box = region.input_geometry.bounds
-        region.input_geometry = BoundingBox(
-            x=round(box.x / scale_x, 6),
-            y=round(box.y / scale_y, 6),
-            width=round(box.width / scale_x, 6),
-            height=round(box.height / scale_y, 6),
-        )
+        if region.input_geometry is not None:
+            box = to_image.box(region.input_geometry.bounds)
+            region.input_geometry = BoundingBox(box.x, box.y, box.width, box.height)
 
 
 def _parse_label_deduplication_groups(

@@ -456,3 +456,17 @@ def test_a_kind_the_schema_does_not_know_is_not_read():
     [entry] = build_hierarchy([{"kind": "chapter"}], lambda *args, **kwargs: None, ["p"])
 
     assert entry.kind_toc_page is None
+
+
+def test_located_boxes_are_in_pixels_of_an_image_of_another_size(tmp_path):
+    # The ALTO describes the pages at 1000x1500, the images are half that size.
+    pages = []
+    for position, (key, alto) in enumerate((("0007", _FIRST), ("0008", _SECOND))):
+        Image.new("RGB", (500, 750), "white").save(tmp_path / f"{key}.jpg")
+        (tmp_path / f"{key}.xml").write_text(alto, encoding="utf-8")
+        pages.append(TocPageInput(key, 6 + position, tmp_path / f"{key}.jpg", tmp_path / f"{key}.xml"))
+    engine = TocExtractionEngineVLMPrompts(_config(), client=_Endpoint(_REPLY).client())
+
+    first = engine.process(pages).entries[0]
+
+    assert first.title_toc_page.bbox == BoundingBox(70, 100, 50, 15)

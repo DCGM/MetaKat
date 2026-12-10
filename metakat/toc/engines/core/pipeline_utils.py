@@ -7,7 +7,23 @@ from typing import Any
 from text_geometry_aligner import AlignmentRegion
 
 from metakat.common.models import AltoRefs, BoundingBox, DetectionEvidence
+from metakat.common.page_geometry import (
+    AltoToImage,
+    alto_page_dimensions,
+    read_image_dimensions,
+)
 from metakat.schemas.base_objects import ChapterType
+
+
+def toc_page_to_image(page: Any, alto_page: Any = None) -> AltoToImage:
+    """The ALTO-to-image conversion of a TocPageInput's boxes.
+
+    Uses the sizes the binder gave the page, else reads the image's header
+    and the parsed ALTO page (alto_page) for the missing one.
+    """
+    image = page.image_dimensions or read_image_dimensions(page.image_path)
+    alto = page.alto_dimensions or alto_page_dimensions(alto_page)
+    return AltoToImage.for_page(image, alto)
 
 
 def load_chapter_label_mapping(

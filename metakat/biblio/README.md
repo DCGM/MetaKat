@@ -623,9 +623,10 @@ For each span the engine sends one request:
    is found once and copied to its identical values;
 4. builds the `BiblioSpanResult` from the reply.
 
-A located value gets its page, the box of its words in ALTO coordinates - the
-space the YOLO engine's boxes are in too - and its words' block, line and word
-IDs. A value that cannot be located, because the model read the image
+A located value gets its page, the box of its words converted from ALTO
+coordinates to pixels of the page image (`AltoToImage`, by the image's size over
+the ALTO page's), the space the YOLO engine's boxes are in too, and its words'
+block, line and word IDs. A value that cannot be located, because the model read the image
 differently from the OCR or no page has ALTO, keeps only the span's first page:
 `bbox` is `None` and `alto` is empty. Text printed twice may occasionally be
 located on the wrong occurrence.

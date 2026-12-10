@@ -893,3 +893,14 @@ def test_the_periodical_prompt_reads_several_pages_together(page, second_page):
     text = _prompt_text(endpoint.requests[0])
     assert "you are given 2 consecutive pages of one periodical" in text
     assert "--- Page 2 of 2 ---\nDÍL DRUHÝ" in text and "The images of the pages follow, in page order." in text
+
+
+def test_located_boxes_are_in_pixels_of_an_image_of_another_size(tmp_path):
+    # The ALTO describes the page at 1000x1500, the image is half that size.
+    Image.new("RGB", (500, 750), "white").save(tmp_path / "0001_page.jpg")
+    (tmp_path / "0001_page.xml").write_text(_ALTO, encoding="utf-8")
+    engine = BiblioCoreEngineVLMPromptsMonograph(_config(), client=_Endpoint(_REPLY).client())
+
+    result = engine.process(_span((str(tmp_path / "0001_page.jpg"), str(tmp_path / "0001_page.xml"))))
+
+    assert _values(result.spans[0])[("BiblioTitleInfo", "title")].bbox == BoundingBox(175, 200, 150, 40)

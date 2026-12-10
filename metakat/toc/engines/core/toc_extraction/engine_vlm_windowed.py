@@ -19,6 +19,7 @@ from statistics import median
 from typing import Any
 
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
+from metakat.toc.engines.core.pipeline_utils import toc_page_to_image
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize
 from metakat.engine_config import require_config_mapping, require_known_keys
@@ -269,4 +270,7 @@ class TocExtractionEngineVLMWindowed:
             if previous_image is not None:
                 previous_image.close()
 
-        return entries_to_toc_base(all_entries, alto_pages, keys, self.confidence, reports=reports)
+        return entries_to_toc_base(
+            all_entries, alto_pages, keys, self.confidence, reports=reports,
+            to_image=[toc_page_to_image(page, alto_page) for page, alto_page in zip(pages, alto_pages)],
+        )
