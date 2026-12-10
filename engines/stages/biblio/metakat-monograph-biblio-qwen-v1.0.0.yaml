@@ -1,0 +1,19 @@
+core:
+  name: biblio_core_engine_vlm_monograph
+  vlm:
+    vllm_server:
+      model_dir: model:metakat-monograph-biblio-qwen@v1.0.0
+      vllm_args:
+      - --max-model-len
+      - '8192'
+      - --limit-mm-per-prompt
+      - '{"image":1}'
+      - --default-chat-template-kwargs
+      - '{"enable_thinking":false}'
+      - --enforce-eager
+    response_format: json
+    max_tokens: null
+    temperature: 0
+    max_attempts: 1
+bind:
+  name: biblio_bind_engine_monograph
