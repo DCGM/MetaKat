@@ -2206,8 +2206,9 @@ Article configurations extend periodical processing with
 and the opening pages with
 [metakat-article-title-page-qwen](https://huggingface.co/BUT-FIT/metakat-article-title-page-qwen/tree/v1.0.1),
 both served locally with vLLM. `toc_extraction_engine_vlm_prompts` with the
-`article` profile can read the TOC through an API model instead; no released
-engine does.
+`article` profile reads the TOC through an API model instead: the
+`article.openai.gpt-6-luna.medium` engine does so with the same article-opening
+destination.
 
 ### Run in development
 
