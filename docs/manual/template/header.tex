@@ -14,20 +14,26 @@
 % Headings in the accent colour, sans serif.
 \setkomafont{disposition}{\sffamily\bfseries\color{manualaccent}}
 \setkomafont{chapter}{\huge}
+\setkomafont{section}{\Large}
+\setkomafont{subsection}{\large}
 \setkomafont{descriptionlabel}{\sffamily\bfseries}
 \RedeclareSectionCommand[beforeskip=0pt, afterskip=1.2\baselineskip]{chapter}
-\RedeclareSectionCommand[beforeskip=-1.6\baselineskip, afterskip=0.6\baselineskip]{section}
-% Two levels only, chapter and section (x.y); the filter turns deeper wiki headings into
-% paragraphs that open with the heading in bold.
+\RedeclareSectionCommand[beforeskip=-2.2\baselineskip, afterskip=0.8\baselineskip]{section}
+\RedeclareSectionCommand[beforeskip=-1.5\baselineskip, afterskip=0.5\baselineskip]{subsection}
+% Numbers go to two levels, chapter and section (x.y). A part is a chapter and its wiki
+% pages are sections; a page's own headings are unnumbered subsections, and deeper ones
+% paragraphs that open with the heading in bold (filters/wiki.lua).
 \setcounter{secnumdepth}{1}
 \RedeclareSectionCommand[tocnumwidth=2.1em]{chapter}
 
-% Running heads: chapter on the left, page on the right.
+% Running heads: the chapter on the left, the section on the right.
 \usepackage[headsepline, plainheadsepline=false]{scrlayer-scrpage}
 \clearpairofpagestyles
-\automark[chapter]{chapter}
+\automark[section]{chapter}
+\renewcommand*{\chaptermark}[1]{\markboth{\chaptermarkformat #1}{}}
+\renewcommand*{\sectionmark}[1]{\markright{\sectionmarkformat #1}}
 \ihead{\sffamily\small\color{gray}\leftmark}
-\ohead{\sffamily\small\color{gray}MetaKat documentation}
+\ohead{\sffamily\small\color{gray}\rightmark}
 \cfoot*{\sffamily\small\pagemark}
 \setkomafont{pageheadfoot}{\normalfont}
 \addtokomafont{headsepline}{\color{manualrule}}
@@ -83,31 +89,8 @@
 \captionsetup[table]{position=top}
 \newenvironment{manualtable}{\begin{table}[tp]\small\centering}{\end{table}}
 
-% Parts have no heading in the text: a part's overview chapter carries the part's title.
-% The table of contents keeps the hierarchy: such top chapters (and the appendix) are
-% headings in bold, and the chapters of a part are indented below them. build.py marks
-% each chapter with \manualtocgroup or \manualtocmember before it.
-\newif\ifmanualmember
-\newcommand{\manualtocgroup}{\global\manualmemberfalse}
-\newcommand{\manualtocmember}{\global\manualmembertrue}
-\RedeclareSectionCommand[tocentryformat=\sffamily\bfseries, tocpagenumberformat=\sffamily\bfseries,
-  tocbeforeskip=1.1em]{chapter}
-\DeclareTOCStyleEntry[level=0, indent=1.8em, numwidth=2.1em, beforeskip=0.15em,
-  entryformat=\normalfont, pagenumberformat=\normalfont, linefill=\TOCLineLeaderFill]{tocline}{manualmember}
-\renewcommand{\addchaptertocentry}[2]{%
-  \ifmanualmember\addtocentrydefault{manualmember}{#1}{#2}\else\addtocentrydefault{chapter}{#1}{#2}\fi}
-\setkomafont{partentry}{\sffamily\bfseries}
-\setkomafont{partentrypagenumber}{\sffamily\bfseries}
-\RedeclareSectionCommand[tocbeforeskip=1.1em]{part}
-% PDF bookmarks nest the same way.
-\makeatletter
-\AtBeginDocument{\def\toclevel@manualmember{1}\def\toclevel@section{2}\def\toclevel@subsection{3}}
-\makeatother
-
 % Appendix chapters are lettered; the table of contents names the appendix.
-\newcommand{\manualappendix}{%
-  \clearpage\appendix
-  \addcontentsline{toc}{part}{Appendix}}
+\newcommand{\manualappendix}{\appendix}
 
 % Lists a little tighter than the paragraph spacing.
 \usepackage{enumitem}

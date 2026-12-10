@@ -12,8 +12,9 @@ Turns wiki pages into chapters of one document.
   with the text of a `<!-- pdf:caption ... -->` comment right before it. A paragraph that
   leads into it with a colon refers to it by number. Short tables float to the top of a
   page; long ones stay in place and break across pages.
-- Headings below the second level (wiki `###` and deeper) become paragraphs that open
-  with the heading in bold, so the manual numbers only chapters and sections (x.y).
+- A page is a chapter or a section (build.py). Its own `##` headings become unnumbered
+  subsections, left out of the table of contents, and `###` and deeper become paragraphs
+  that open with the heading in bold, so the manual numbers only chapters and sections (x.y).
 ]==]
 
 local manual_pages = {}
@@ -315,7 +316,11 @@ local function finish_blocks(blocks)
   local out, i = pandoc.List(), 1
   while i <= #blocks do
     local block = blocks[i]
-    if block.t == "Header" and block.level >= 3 then
+    local own = block.t == "Header" and block.identifier:find("--", 1, true)
+    if own and block.level == 2 then
+      block.level = 3
+      block.classes:extend({ "unnumbered", "unlisted" })
+    elseif own and block.level >= 3 then
       local lead = run_in_lead(block)
       local following = blocks[i + 1]
       if following and following.t == "Para" then

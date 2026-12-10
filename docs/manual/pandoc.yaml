@@ -4,7 +4,7 @@ pdf-engine-opts:
   - -interaction=nonstopmode
 standalone: true
 toc: true
-toc-depth: 1
+toc-depth: 2
 number-sections: true
 top-level-division: chapter
 highlight-style: tango
@@ -30,6 +30,11 @@ variables:
   fontsize: 10pt
   linestretch: 1.1
   colorlinks: true
+  hyperrefoptions:
+    - bookmarksopen=true
+    - bookmarksopenlevel=1
+    - bookmarksnumbered=true
+    - pdfpagemode=UseOutlines
   linkcolor: "blue!55!black"
   urlcolor: "blue!55!black"
   toccolor: black

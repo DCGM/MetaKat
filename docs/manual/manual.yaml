@@ -5,8 +5,9 @@
 # `local:` names a Markdown file in this directory, for text that belongs only to the manual.
 # Wiki pages not listed here are not in the manual; links to them point to the online wiki.
 #
-# A part has no heading of its own: its first chapter, the part's overview page, takes the
-# part's title. The table of contents sets these chapters off from the ones inside a part.
+# A part is a chapter: its first page, the part's overview, is the chapter's text under the
+# part's title, and its other pages are the chapter's sections. Pages outside parts and in
+# the appendix are chapters of their own.
 
 title: MetaKat
 subtitle: Automatic metadata extraction for digitized books and periodicals

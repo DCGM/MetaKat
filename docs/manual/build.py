@@ -112,7 +112,7 @@ class Diagrams:
         return pdf
 
 
-def page_markdown(wiki: Path, name: str, title: str, diagrams: Diagrams) -> str:
+def page_markdown(wiki: Path, name: str, title: str, level: int, diagrams: Diagrams) -> str:
     path = wiki / f"{name}.md"
     if not path.exists():
         sys.exit(f"manual.yaml names the wiki page {name}, but {path} does not exist.")
@@ -136,30 +136,31 @@ def page_markdown(wiki: Path, name: str, title: str, diagrams: Diagrams) -> str:
                 f"```{{=latex}}\n\\manualdiagram{{{pdf}}}{{{fit:.3f}}}\n```")
 
     text = SVG_FIGURE.sub(figure, text)
-    return f'::: {{.wikipage page="{name}"}}\n# {title} {{#{name}}}\n\n{text}\n\n:::\n'
+    return f'::: {{.wikipage page="{name}"}}\n{"#" * level} {title} {{#{name}}}\n\n{text}\n\n:::\n'
 
 
 def entries(manifest: dict):
-    """Yields ('page', name, title, group) and ('appendix',) in manual order.
+    """Yields ('page', name, title, level) and ('appendix',) in manual order.
 
-    A part has no heading of its own: its first chapter, the part's overview, takes the
-    part's title, and `group` marks it so the table of contents sets it off.
+    A part is a chapter (level 1): its first page, the part's overview, takes the part's
+    title, and its other pages are the chapter's sections (level 2). The pages outside
+    parts and in the appendix are chapters.
     """
-    def page(entry, title=None, group=False):
+    def page(entry, level, title=None):
         name = entry["wiki"]
-        return ("page", name, title or entry.get("title") or name.replace("-", " "), group)
+        return ("page", name, title or entry.get("title") or name.replace("-", " "), level)
 
     for entry in manifest.get("chapters", []):
-        yield page(entry, group=True)
+        yield page(entry, 1)
     for part in manifest.get("parts", []):
         first, *rest = part["chapters"]
-        yield page(first, title=part["title"], group=True)
+        yield page(first, 1, title=part["title"])
         for entry in rest:
-            yield page(entry)
+            yield page(entry, 2)
     if manifest.get("appendix"):
         yield ("appendix",)
         for entry in manifest["appendix"]:
-            yield page(entry)
+            yield page(entry, 1)
 
 
 def latex_escape(text: str) -> str:
@@ -211,11 +212,9 @@ def main() -> None:
         if item[0] == "appendix":
             chunks.append("```{=latex}\n\\manualappendix\n```\n")
         else:
-            _, name, title, group = item
+            _, name, title, level = item
             pages.append(name)
-            mark = "manualtocgroup" if group else "manualtocmember"
-            chunks.append(f"```{{=latex}}\n\\{mark}\n```\n")
-            chunks.append(page_markdown(wiki, name, title, diagrams))
+            chunks.append(page_markdown(wiki, name, title, level, diagrams))
     source = build / "manual.md"
     source.write_text("\n".join(chunks))
 

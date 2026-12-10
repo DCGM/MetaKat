@@ -55,13 +55,14 @@ browser; the system Chrome renders the diagrams.
   reference to it, as in "these settings (Table 9.4):". Diagrams and short
   tables float to the top of a page; long tables stay in place and break
   across pages.
-- The manual numbers chapters and sections (x.y) only. A wiki page's `###`
-  and deeper headings become paragraphs that open with the heading in bold;
-  links to them still work.
-- Parts have no heading in the text. A part's first chapter, its overview
-  page, takes the part's title, so the overview text follows its title
-  directly; the table of contents sets these chapters in bold, with the
-  chapters inside the part below them. Every chapter starts a new page.
+- The manual numbers chapters and sections (x.y) only. A wiki page's own
+  `##` headings become unnumbered subsections, and `###` and deeper become
+  paragraphs that open with the heading in bold; links to them still work.
+- The PDF opens with its bookmarks shown, numbered and expanded to sections.
+- Each part of `manual.yaml` is a chapter: its first page, the part's
+  overview, is the chapter's text under the part's title, and its other pages
+  are the chapter's numbered sections (2.1, 2.2, …). Pages outside parts and
+  in the appendix are chapters. Only chapters start a new page.
 - Three comment markers, invisible on the wiki, adapt a page to the PDF:
 
   ```markdown
