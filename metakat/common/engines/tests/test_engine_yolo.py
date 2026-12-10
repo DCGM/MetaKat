@@ -7,6 +7,7 @@ import pytest
 
 from metakat.common import device as device_module
 from metakat.common.device import runtime_device_scope
+from metakat.common.models import PageDimensions
 
 # Priming sys.modules with a stub lets the YOLO engine import without the real
 # ultralytics package; the plain imports below then reuse the primed module.
@@ -183,3 +184,16 @@ def test_engine_yolo_uses_runtime_device_and_preserves_legacy_gpu_index(tmp_path
                 assert engine_yolo.EngineYOLO(model_path=model_path).device == "cuda:1"
                 assert engine_yolo.EngineYOLO(model_path=model_path, device=0).device == "cuda:0"
                 assert engine_yolo.EngineYOLO(model_path=model_path, device="cpu").device == "cpu"
+
+
+def test_summary_reports_each_images_size_from_the_results(tmp_path):
+    images = [tmp_path / "a.jpg", tmp_path / "b.jpg"]
+    for image in images:
+        image.touch()
+    sized = _result("a.jpg", [])
+    sized.orig_shape = (1500, 1000)
+    model = mock.Mock(side_effect=[[sized, _result("b.jpg", [])]])
+
+    summary = _create_engine(tmp_path, model).process(images, tmp_path / "labels")
+
+    assert summary.image_dimensions == (PageDimensions(1000, 1500), None)

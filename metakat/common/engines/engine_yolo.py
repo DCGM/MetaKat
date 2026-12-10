@@ -11,6 +11,7 @@ import ultralytics
 from ultralytics import YOLO
 
 from metakat.common.device import resolve_device
+from metakat.common.models import PageDimensions
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,9 @@ class YOLOProcessSummary:
     detection_count: int
     class_counts: Tuple[YOLOClassCount, ...]
     label_files: Tuple[Path, ...]
+    # The size of each image as the detector read it, the space of its
+    # boxes, parallel to label_files; None where the result gives none.
+    image_dimensions: Tuple[Optional[PageDimensions], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,7 @@ class EngineYOLO:
         started_at = time.perf_counter()
         total_class_counts: Counter[ClassKey] = Counter()
         label_files: List[Path] = []
+        image_dimensions: List[Optional[PageDimensions]] = []
 
         logger.info(
             "Starting YOLO inference: images=%d, batches=%d, batch_size=%d, "
@@ -182,6 +187,7 @@ class EngineYOLO:
                 label_file = output_path / f"{source_image.stem}.txt"
                 self._write_label_file(label_file, detections, source_image)
                 label_files.append(label_file)
+                image_dimensions.append(_image_dimensions(result))
 
                 logger.info(
                     "YOLO result: image=%s, detections=%d, classes=%s",
@@ -226,6 +232,7 @@ class EngineYOLO:
             detection_count=detection_count,
             class_counts=class_counts,
             label_files=tuple(label_files),
+            image_dimensions=tuple(image_dimensions),
         )
 
     @staticmethod
@@ -294,6 +301,17 @@ class EngineYOLO:
             len(lines),
             label_file,
         )
+
+
+def _image_dimensions(result) -> Optional[PageDimensions]:
+    """The image's size from a result's orig_shape (height, width); None without one."""
+    shape = getattr(result, "orig_shape", None)
+    if not isinstance(shape, (tuple, list)):
+        return None
+    try:
+        return PageDimensions(float(shape[1]), float(shape[0]))
+    except (IndexError, TypeError, ValueError):
+        return None
 
 
 def _get_class_name(names, class_id: int) -> str:

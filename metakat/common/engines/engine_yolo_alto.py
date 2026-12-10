@@ -2,6 +2,7 @@ import argparse
 import logging
 import os
 import tempfile
+from pathlib import Path
 from collections.abc import Mapping, Sequence
 from typing import Any, List
 
@@ -20,7 +21,7 @@ from text_geometry_aligner import (
 
 from metakat.common.engines.engine_yolo import EngineYOLO
 from metakat.common.models import PageDimensions
-from metakat.common.page_geometry import AltoToImage
+from metakat.common.page_geometry import AltoToImage, read_image_dimensions
 from metakat.engine_config import require_config_mapping
 
 logger = logging.getLogger(__name__)
@@ -114,8 +115,9 @@ class EngineYOLOALTO:
         """Detect on the images and read each detection's words from the ALTO.
 
         A page whose image and ALTO differ in size has its boxes scaled to the
-        ALTO to find the words; the regions returned keep the boxes in image
-        pixels, as the detector gave them (see _restore_image_pixels).
+        ALTO to find the words, by the image size the detector read it at
+        (_image_sizes); the regions returned keep the boxes in image pixels,
+        as the detector gave them (see _restore_image_pixels).
         """
         with tempfile.TemporaryDirectory() as tmp_yolo_output_dir:
             logger.debug(
@@ -130,12 +132,33 @@ class EngineYOLOALTO:
                 alto_files=alto_files,
                 input_files=yolo_summary.label_files,
                 input_format=InputFormat.YOLO,
-                image_files=images,
+                image_sizes=_image_sizes(images, yolo_summary),
             )
 
         for page in document.pages:
             _restore_image_pixels(page)
         return document
+
+
+def _image_sizes(images: List[str], yolo_summary) -> dict[str, tuple[float, float]]:
+    """Each image's width and height by page key (its stem), for the aligner.
+
+    The detector reports the size it read each image at, the space of its
+    boxes, so no image is opened again; one it gives no size for is read
+    from its header (read_image_dimensions), and one that cannot be read is
+    left out, its boxes then taken as ALTO coordinates.
+    """
+    known = dict(zip(
+        (Path(label_file).stem for label_file in yolo_summary.label_files),
+        getattr(yolo_summary, "image_dimensions", ()) or (),
+    ))
+    sizes = {}
+    for image in images:
+        key = Path(image).stem
+        dimensions = known.get(key) or read_image_dimensions(image)
+        if dimensions is not None:
+            sizes[key] = (dimensions.width, dimensions.height)
+    return sizes
 
 
 def _restore_image_pixels(page: AlignmentPage) -> None:

@@ -18,6 +18,7 @@ with mock.patch.dict(sys.modules, {"ultralytics": ultralytics_stub}):
     importlib.import_module("metakat.common.engines.engine_yolo")
 
 from metakat.common.engines import engine_yolo_alto
+from metakat.common.models import PageDimensions
 from text_geometry_aligner import (
     GeometryOverlapStrategy,
     WordAssignmentStrategy,
@@ -380,3 +381,47 @@ def test_restored_boxes_have_no_floating_point_error():
     assert page.regions[0].input_geometry == engine_yolo_alto.BoundingBox(
         7.5, 12.5, 15, 9
     )
+
+
+def test_the_detectors_image_size_is_used_without_opening_the_image(tmp_path):
+    # The image file is not an image: only the size the detector reports
+    # can scale the box (100x100 image, ALTO 300x300).
+    engine_dir = _engine_dir(tmp_path, {})
+    image = tmp_path / "page.jpg"
+    image.write_bytes(b"not an image")
+    alto = tmp_path / "page.xml"
+    alto.write_text(_alto_xml("12", scale=3), encoding="utf-8")
+
+    class _SizedYOLOEngine(_FakeYOLOEngine):
+        def process(self, images, output_dir):
+            summary = super().process(images, output_dir)
+            return types.SimpleNamespace(
+                label_files=summary.label_files,
+                image_dimensions=(PageDimensions(100, 100),),
+            )
+
+    fake_yolo = _SizedYOLOEngine("0 25 25 30 10 0.9 PageNumber\n")
+    with mock.patch.object(engine_yolo_alto, "EngineYOLO", return_value=fake_yolo):
+        engine = engine_yolo_alto.EngineYOLOALTO(_engine_config(engine_dir), yolo_device="cpu")
+        document = engine.process([str(image)], [str(alto)])
+
+    (region,) = document.pages[0].regions
+    assert document.pages[0].input_geometry_scale == (3.0, 3.0)
+    assert region.alto_text == "12"
+    assert region.input_geometry == engine_yolo_alto.BoundingBox(10, 20, 30, 10)
+
+
+def test_image_sizes_fall_back_to_the_header_and_skip_unreadable_images(tmp_path):
+    _write_image(tmp_path / "read.png", (40, 50))
+    (tmp_path / "broken.png").write_bytes(b"not an image")
+    summary = types.SimpleNamespace(
+        label_files=(tmp_path / "given.txt", tmp_path / "read.txt", tmp_path / "broken.txt"),
+        image_dimensions=(PageDimensions(10, 20), None, None),
+    )
+
+    sizes = engine_yolo_alto._image_sizes(
+        [str(tmp_path / name) for name in ("given.png", "read.png", "broken.png")],
+        summary,
+    )
+
+    assert sizes == {"given": (10, 20), "read": (40, 50)}
