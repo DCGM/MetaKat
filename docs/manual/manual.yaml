@@ -51,7 +51,3 @@ parts:
       - wiki: Shared-components
       - wiki: Input-parsing
       - wiki: Exporters
-
-appendix:
-  - wiki: Datasets
-  - wiki: Publications
