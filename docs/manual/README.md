@@ -65,7 +65,7 @@ browser; the system Chrome renders the diagrams.
   overview, is the chapter's text under the part's title, and its other pages
   are the chapter's numbered sections (2.1, 2.2, …). Pages outside parts and
   in the appendix are chapters. Only chapters start a new page.
-- Four comment markers, invisible on the wiki, adapt a page to the PDF:
+- Five comment markers, invisible on the wiki, adapt a page to the PDF:
 
   ```markdown
   <!-- pdf:skip -->
@@ -79,11 +79,21 @@ browser; the system Chrome renders the diagrams.
   <!-- pdf:caption The caption of the table or diagram right below -->
 
   <!-- pdf:place b -->
+
+  <!-- pdf:appendix Output fields -->
+  Reference material, such as exhaustive tables, that the PDF moves to an
+  appendix chapter of this title.
+  <!-- /pdf:appendix -->
   ```
 
   Give a caption where the heading does not say what a table or diagram
   shows, or where one section holds two of them. `pdf:place b` puts the
   diagram right below it at the bottom of a page instead of the top.
+  `pdf:appendix` keeps the wiki page whole while the PDF's chapter stays
+  short: the marked parts of all pages with the same title make one appendix
+  chapter, placed before the appendix pages of `manual.yaml`. Their anchors
+  stay those of their page, and a link to one from the body says
+  “(Appendix A)” after it.
 
   Use them sparingly: text that differs much between the two belongs in the
   wiki in the form the manual needs.

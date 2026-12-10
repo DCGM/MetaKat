@@ -2,7 +2,8 @@
 """Build the MetaKat PDF manual from the wiki pages listed in manual.yaml.
 
 The wiki stays the source: this script only selects pages, applies the PDF markers
-(`<!-- pdf:skip -->`, `<!-- pdf:only ... -->`), renders mermaid diagrams, and hands
+(`<!-- pdf:skip -->`, `<!-- pdf:only ... -->`, `<!-- pdf:appendix ... -->`), renders mermaid
+diagrams, and hands
 the assembled Markdown to pandoc with the Lua filter and LaTeX settings in this
 directory.
 """
@@ -26,6 +27,8 @@ READER = "commonmark_x+wikilinks_title_before_pipe"
 
 SKIP = re.compile(r"<!--\s*pdf:skip\s*-->.*?<!--\s*/pdf:skip\s*-->\n?", re.S)
 ONLY = re.compile(r"<!--\s*pdf:only\s*\n(.*?)-->", re.S)
+# A part of a page the PDF moves to an appendix chapter of the given title.
+APPENDIX = re.compile(r"<!--\s*pdf:appendix\s+(.+?)\s*-->\n?(.*?)<!--\s*/pdf:appendix\s*-->\n?", re.S)
 MERMAID = re.compile(r"^```mermaid\s*\n(.*?)^```\s*$", re.S | re.M)
 # A figure the wiki keeps as an SVG file, alone in its paragraph: ![caption](images/name.svg)
 SVG_FIGURE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+\.svg)\)\s*$", re.M)
@@ -112,12 +115,35 @@ class Diagrams:
         return pdf
 
 
-def page_markdown(wiki: Path, name: str, title: str, level: int, diagrams: Diagrams) -> str:
+def page_markdown(wiki: Path, name: str, title: str, level: int, diagrams: Diagrams,
+                  appendices: dict[str, list[tuple[str, str]]]) -> str:
+    """A wiki page as a chapter or section; its `pdf:appendix` parts go to `appendices`."""
     path = wiki / f"{name}.md"
     if not path.exists():
         sys.exit(f"manual.yaml names the wiki page {name}, but {path} does not exist.")
     text = path.read_text()
     text = SKIP.sub("", text)
+
+    def appendix(match: re.Match) -> str:
+        appendices.setdefault(match.group(1), []).append((name, match.group(2)))
+        return ""
+
+    text = APPENDIX.sub(appendix, text)
+    return wikipage(wiki, name, title, level, text, diagrams)
+
+
+def appendix_markdown(wiki: Path, title: str, parts: list[tuple[str, str]], number: int, diagrams: Diagrams) -> str:
+    """An appendix chapter made of parts of wiki pages. Each part keeps its page, so its
+    anchors and links are those of the page; `label` keeps its float numbers apart."""
+    chapter = f"appendix-{number}"
+    chunks = [f"# {title} {{#{chapter}}}\n"]
+    for k, (name, text) in enumerate(parts):
+        chunks.append(wikipage(wiki, name, None, 1, text, diagrams, label=f"{name}-{chapter}-{k}", appendix=chapter))
+    return "\n".join(chunks)
+
+
+def wikipage(wiki: Path, name: str, title: str | None, level: int, text: str, diagrams: Diagrams,
+             label: str = "", appendix: str = "") -> str:
     text = ONLY.sub(lambda m: m.group(1), text)
 
     def diagram(match: re.Match) -> str:
@@ -136,7 +162,9 @@ def page_markdown(wiki: Path, name: str, title: str, level: int, diagrams: Diagr
                 f"```{{=latex}}\n\\manualdiagram{{{pdf}}}{{{fit:.3f}}}\n```")
 
     text = SVG_FIGURE.sub(figure, text)
-    return f'::: {{.wikipage page="{name}"}}\n{"#" * level} {title} {{#{name}}}\n\n{text}\n\n:::\n'
+    heading = f'{"#" * level} {title} {{#{name}}}\n\n' if title else ""
+    attrs = f' page="{name}"' + (f' label="{label}" appendix="{appendix}"' if appendix else "")
+    return f"::: {{.wikipage{attrs}}}\n{heading}{text}\n\n:::\n"
 
 
 def entries(manifest: dict):
@@ -207,14 +235,23 @@ def main() -> None:
     build.mkdir(parents=True, exist_ok=True)
     diagrams = Diagrams(build / "diagrams")
 
-    pages, chunks = [], []
+    pages, chunks, appendices = [], [], {}
+    appendix_at = None
     for item in entries(manifest):
         if item[0] == "appendix":
+            appendix_at = len(chunks)
             chunks.append("```{=latex}\n\\manualappendix\n```\n")
         else:
             _, name, title, level = item
             pages.append(name)
-            chunks.append(page_markdown(wiki, name, title, level, diagrams))
+            chunks.append(page_markdown(wiki, name, title, level, diagrams, appendices))
+    # Appendix chapters cut out of pages come first in the appendix, in the order of their pages.
+    moved = [appendix_markdown(wiki, title, parts, k, diagrams) for k, (title, parts) in enumerate(appendices.items())]
+    if moved:
+        if appendix_at is None:
+            appendix_at = len(chunks)
+            chunks.append("```{=latex}\n\\manualappendix\n```\n")
+        chunks[appendix_at + 1:appendix_at + 1] = moved
     source = build / "manual.md"
     source.write_text("\n".join(chunks))
 

@@ -14,6 +14,8 @@ Turns wiki pages into chapters of one document.
   a float without one is reported, as every float must be referred to. Short tables float
   to the top of a page; long ones stay in place and break across pages. A diagram after
   `<!-- pdf:place b -->` goes to the bottom of a page instead.
+- A part of a page that build.py moved to an appendix is a Div of its own with the same
+  `page`, so its anchors and links are the page's, and a `label` for its floats.
 - A page is a chapter or a section (build.py). Its own `##` headings become unnumbered
   subsections, left out of the table of contents, and `###` and deeper become paragraphs
   that open with the heading in bold, so the manual numbers only chapters and sections (x.y).
@@ -191,8 +193,9 @@ local function replace_plain(text, old, new)
   return text:sub(1, i - 1) .. new .. text:sub(j + 1), true
 end
 
--- Gives each table and diagram a caption and a label.
-local function caption_floats(div, page)
+-- Gives each table and diagram a caption and a label; `prefix` keeps the labels of a
+-- page's appendix parts apart from those of the page itself.
+local function caption_floats(div, page, prefix)
   local heading, explicit, place, n = nil, nil, nil, 0
   local function take()
     local caption = explicit or heading or pandoc.Inlines(page:gsub("-", " "))
@@ -221,7 +224,7 @@ local function caption_floats(div, page)
         end
       elseif r.format == "latex" and r.text:match("^\\manualdiagram") then
         local caption, k = take()
-        local label = "fig:" .. page .. ":" .. k
+        local label = "fig:" .. prefix .. ":" .. k
         local text = (r.text:gsub("%s+$", ""))
         if place then
           text = text:gsub("^\\manualdiagram", "\\manualdiagram[" .. place .. "]")
@@ -232,7 +235,7 @@ local function caption_floats(div, page)
     end,
     Table = function(t)
       local caption, k = take()
-      t.identifier = "tbl:" .. page .. ":" .. k
+      t.identifier = "tbl:" .. prefix .. ":" .. k
       t.attributes["caption-latex"] = caption
       return t
     end,
@@ -401,8 +404,22 @@ local function process_page(div)
     end,
     Table = size_columns,
   })
-  result = caption_floats(result, page)
+  result = caption_floats(result, page, div.attributes.label or page)
   return result:walk({ Blocks = finish_blocks })
+end
+
+-- A link from the body into a part moved to the appendix names the appendix, as the
+-- reader of the printed manual cannot follow it.
+local function point_to_appendix(blocks, moved)
+  return pandoc.Blocks(blocks):walk({
+    Link = function(l)
+      local chapter = moved[l.target:match("^#(.*)$") or ""]
+      if chapter then
+        return { l, pandoc.Space(), pandoc.Str("(Appendix"), pandoc.Space(),
+                 pandoc.RawInline("latex", "\\ref{" .. chapter .. "}"), pandoc.Str(")") }
+      end
+    end,
+  })
 end
 
 function Pandoc(doc)
@@ -410,12 +427,24 @@ function Pandoc(doc)
     manual_pages[pandoc.utils.stringify(name)] = true
   end
   wiki_url = pandoc.utils.stringify(doc.meta["wiki-url"] or "")
-  doc.blocks = doc.blocks:walk({
-    Div = function(div)
-      if div.classes:includes("wikipage") then
-        return process_page(div).content
+  -- Each top-level block, and whether it came from a part moved to the appendix.
+  local pieces, moved = {}, {}
+  for _, block in ipairs(doc.blocks) do
+    if block.t == "Div" and block.classes:includes("wikipage") then
+      local chapter = block.attributes.appendix
+      local content = process_page(block).content
+      if chapter then
+        pandoc.Blocks(content):walk({ Header = function(h) moved[h.identifier] = chapter end })
       end
-    end,
-  })
+      table.insert(pieces, { blocks = content, in_appendix = chapter ~= nil })
+    else
+      table.insert(pieces, { blocks = pandoc.Blocks({ block }), in_appendix = false })
+    end
+  end
+  local out = pandoc.List()
+  for _, piece in ipairs(pieces) do
+    out:extend(piece.in_appendix and piece.blocks or point_to_appendix(piece.blocks, moved))
+  end
+  doc.blocks = out
   return doc
 end
