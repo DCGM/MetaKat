@@ -36,7 +36,6 @@ parts:
       - wiki: Deploying-DocAPI
       - wiki: Deploying-the-worker
       - wiki: Engines-and-models
-      - wiki: Settings-reference
 
   - title: Technical description
     chapters:
@@ -49,3 +48,6 @@ parts:
       - wiki: Input-parsing
       - wiki: Exporters
       - wiki: Configuration-reference
+
+appendix:
+  - wiki: Settings-reference
