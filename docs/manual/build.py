@@ -213,8 +213,8 @@ def main() -> None:
         else:
             _, name, title, group = item
             pages.append(name)
-            if group:
-                chunks.append("```{=latex}\n\\manualtocgroup\n```\n")
+            mark = "manualtocgroup" if group else "manualtocmember"
+            chunks.append(f"```{{=latex}}\n\\{mark}\n```\n")
             chunks.append(page_markdown(wiki, name, title, diagrams))
     source = build / "manual.md"
     source.write_text("\n".join(chunks))

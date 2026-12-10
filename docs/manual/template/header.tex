@@ -84,20 +84,25 @@
 \newenvironment{manualtable}{\begin{table}[tp]\small\centering}{\end{table}}
 
 % Parts have no heading in the text: a part's overview chapter carries the part's title.
-% In the table of contents, such chapters (and the appendix) are set off in bold with
-% space above; the chapters inside a part are in normal weight.
-\newif\ifmanualtocgroup
-\newcommand{\manualtocgroup}{\addtocontents{toc}{\protect\addvspace{0.9em}\protect\global\protect\manualtocgrouptrue}}
-\newcommand{\manualtocentry}[1]{%
-  \ifmanualtocgroup{\sffamily\bfseries#1}\else{\normalfont#1}\fi}
-\newcommand{\manualtocpage}[1]{%
-  \ifmanualtocgroup{\sffamily\bfseries#1}\else{\normalfont#1}\fi
-  \global\manualtocgroupfalse}
+% The table of contents keeps the hierarchy: such top chapters (and the appendix) are
+% headings in bold, and the chapters of a part are indented below them. build.py marks
+% each chapter with \manualtocgroup or \manualtocmember before it.
+\newif\ifmanualmember
+\newcommand{\manualtocgroup}{\global\manualmemberfalse}
+\newcommand{\manualtocmember}{\global\manualmembertrue}
+\RedeclareSectionCommand[tocentryformat=\sffamily\bfseries, tocpagenumberformat=\sffamily\bfseries,
+  tocbeforeskip=1.1em]{chapter}
+\DeclareTOCStyleEntry[level=0, indent=1.8em, numwidth=2.1em, beforeskip=0.15em,
+  entryformat=\normalfont, pagenumberformat=\normalfont, linefill=\TOCLineLeaderFill]{tocline}{manualmember}
+\renewcommand{\addchaptertocentry}[2]{%
+  \ifmanualmember\addtocentrydefault{manualmember}{#1}{#2}\else\addtocentrydefault{chapter}{#1}{#2}\fi}
 \setkomafont{partentry}{\sffamily\bfseries}
 \setkomafont{partentrypagenumber}{\sffamily\bfseries}
-\RedeclareSectionCommand[tocbeforeskip=0.9em]{part}
-\RedeclareSectionCommand[tocentryformat=\manualtocentry, tocpagenumberformat=\manualtocpage,
-  tocbeforeskip=0.15em]{chapter}
+\RedeclareSectionCommand[tocbeforeskip=1.1em]{part}
+% PDF bookmarks nest the same way.
+\makeatletter
+\AtBeginDocument{\def\toclevel@manualmember{1}\def\toclevel@section{2}\def\toclevel@subsection{3}}
+\makeatother
 
 % Appendix chapters are lettered; the table of contents names the appendix.
 \newcommand{\manualappendix}{%
