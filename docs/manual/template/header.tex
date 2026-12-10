@@ -2,7 +2,8 @@
 
 % Glyphs missing from the text fonts (arrows, symbols) come from DejaVu.
 \directlua{luaotfload.add_fallback("manualfallback", {"DejaVu Sans:mode=harf;", "DejaVu Sans Mono:mode=harf;"})}
-\setmainfont{Libertinus Serif}[RawFeature={fallback=manualfallback}]
+% calt is off: it only swaps Q before u for a long swash-tailed Q.
+\setmainfont{Libertinus Serif}[RawFeature={fallback=manualfallback;-calt}]
 \setsansfont{Inter}[Scale=0.92, RawFeature={fallback=manualfallback}]
 \setmonofont{DejaVu Sans Mono}[Scale=0.8]
 
