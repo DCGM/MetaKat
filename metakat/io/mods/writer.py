@@ -101,6 +101,7 @@ class _Classification:
     event_id: str
     page_ref: Optional[UUID]
     source: Optional[UUID]
+    annotated: bool
 
 
 @dataclass
@@ -499,7 +500,7 @@ def _classified(record: _Record, target: str, prop: str, field_name: str,
     label = str(value.text)
     record.classifications.append(_Classification(
         target, prop, field_name, label, value.confidence,
-        f"{record.element.id}-{field_name}-{label}", page_ref, value.source,
+        f"{record.element.id}-{field_name}-{label}", page_ref, value.source, is_annotated(value),
     ))
 
 
@@ -655,7 +656,8 @@ def _provenance(record: _Record) -> Optional[ET.Element]:
         for value, field_name in assertion.values:
             source = (io.sources or {}).get(value.source) if value.source else None
             event = ET.SubElement(node, _p("event"), {
-                "id": str(value.id), "action": _action(source, "extract"), "field": field_name})
+                "id": str(value.id), "action": _action(source, "extract", is_annotated(value)),
+                "field": field_name})
             observed = ET.SubElement(event, _p("observedValue"), {"lang": value.lang} if value.lang else {})
             observed.text = value.text
             if value.confidence is not None:
@@ -669,7 +671,7 @@ def _provenance(record: _Record) -> Optional[ET.Element]:
         })
         source = (io.sources or {}).get(item.source) if item.source else None
         event = ET.SubElement(node, _p("event"), {
-            "id": item.event_id, "action": _action(source, "classify"), "field": item.field})
+            "id": item.event_id, "action": _action(source, "classify", item.annotated), "field": item.field})
         ET.SubElement(event, _p("observedValue")).text = item.label
         if item.confidence is not None:
             ET.SubElement(event, _p("confidence")).text = repr(item.confidence)
@@ -684,8 +686,14 @@ def _provenance(record: _Record) -> Optional[ET.Element]:
 _ACTIONS = {SourceRole.CATALOGUE.value: "import", SourceRole.ANNOTATOR.value: "annotate"}
 
 
-def _action(source: Optional[MetakatSource], own: str) -> str:
-    return _ACTIONS.get(source.role, own) if source is not None else own
+def _action(source: Optional[MetakatSource], own: str, annotated: bool) -> str:
+    if source is not None:
+        return _ACTIONS.get(source.role, own)
+    # A value naming no source was supplied with the batch, as every value
+    # MetaKat creates names its run (credit_run). An annotated one was checked
+    # by someone, so it is annotated, by an annotator left unnamed; one that is
+    # not comes from a MetaKat JSON written before sources existed.
+    return "annotate" if annotated else own
 
 
 def _source(event: ET.Element, source: Optional[MetakatSource]) -> None:

@@ -1123,6 +1123,16 @@ def value_ids(metakat_io: MetakatIO) -> set:
     return {value.id for element in metakat_io.elements for value in iter_values(element)}
 
 
+def unattributed_annotations(metakat_io: MetakatIO) -> int:
+    """How many annotated values name no source.
+
+    Their provenance records them as annotated by an unnamed annotator; naming
+    the person or catalogue in `sources` and pointing each value to it says who.
+    """
+    return sum(1 for element in metakat_io.elements for value in iter_values(element)
+               if is_annotated(value) and value.source is None)
+
+
 def credit_run(metakat_io: MetakatIO, before: Iterable[UUID] = ()) -> int:
     """Name this run as the source of the values it created; return how many.
 

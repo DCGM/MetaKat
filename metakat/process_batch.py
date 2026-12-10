@@ -36,6 +36,7 @@ from metakat.schemas.base_objects import (
     MetakatEngine,
     MetakatIO,
     credit_run,
+    unattributed_annotations,
     value_ids,
 )
 from metakat.io.mods.writer import export_mods
@@ -293,6 +294,11 @@ def process_batch(
     if engine_name is not None:
         metakat_io.engine = MetakatEngine(name=engine_name, version=engine_version)
     supplied_values = value_ids(metakat_io)
+    unattributed = unattributed_annotations(metakat_io)
+    if unattributed:
+        logger.warning("%d supplied annotated value(s) name no source; they are recorded as annotated by an "
+                       "unnamed annotator. Name the annotator in 'sources' and point each value to it.",
+                       unattributed)
 
     with runtime_device_scope(device), shared_ocr_scope(ocr_engine_config, ocr_engine_dir):
         for category, load_bind_engine, method in _stages():

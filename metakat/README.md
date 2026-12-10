@@ -331,8 +331,12 @@ release of the image that ran, such as `1.0.0`, or `local` for any other run
 ([version policy](worker/docapi/docker/README.md)).
 Values supplied with the batch keep theirs, so a value read in an earlier run
 still names that run. A value without a `source` has an unknown producer, as
-in a MetaKat JSON written before sources existed. `confidence` is how sure the
-source is of the value, and is null when it gives none.
+in a MetaKat JSON written before sources existed. An `annotated` one was still
+checked by someone: the MODS provenance records it as annotated (`annotate`)
+by an unnamed annotator, never as read by MetaKat, and `process_batch` warns
+how many there are. Name the annotator in `sources` and point each value to it
+to say who. `confidence` is how sure the source is of the value, and is null
+when it gives none.
 
 ```json
 {

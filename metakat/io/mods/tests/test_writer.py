@@ -770,6 +770,35 @@ def test_a_value_names_its_own_source_and_a_catalogues_is_imported_without_a_con
     assert root.xpath("//mkp:provenance/@version", namespaces=NS) == ["1.1"]
 
 
+def test_an_annotated_value_without_a_source_is_annotated_not_read_by_metakat():
+    from metakat.io.mods.writer import build_mods
+    from metakat.schemas.base_objects import ClassifiedValue, unattributed_annotations
+
+    checked = TitleValue(text="Kytice", confidence=None, id=uuid4(), annotated=True)
+    read = TitleValue(text="KYTICE", confidence=.9, id=uuid4())
+    earlier = Value(text="1853", confidence=.8, id=uuid4())
+    language = ClassifiedValue[str](text="cze", confidence=None, annotated=True)
+    volume = MetakatVolume(id=uuid4(), hierarchy=HierarchyType.MONOGRAPH, title=[checked, read],
+                           dateIssued=[earlier], language=[language])
+    io = MetakatIO(batch_id=uuid4(), elements=[volume])
+    assert unattributed_annotations(io) == 2
+    credit_run(io, before=[checked.id, earlier.id, language.id])
+    assert unattributed_annotations(io) == 2
+
+    root = etree.fromstring(ET.tostring(build_mods(volume, io)))
+
+    def event(xpath):
+        [found] = root.xpath(xpath, namespaces=NS)
+        return found.get("action"), [child.get("role") for child in found.findall("mkp:source", NS)]
+
+    # Checked by someone left unnamed: annotated, with no agent claimed.
+    assert event(f"//mkp:event[@id='{checked.id}']") == ("annotate", [])
+    assert event("//mkp:event[@field='language']") == ("annotate", [])
+    assert event(f"//mkp:event[@id='{read.id}']") == ("extract", ["application"])
+    # Not annotated and from before sources existed: still MetaKat's reading.
+    assert event(f"//mkp:event[@id='{earlier.id}']") == ("extract", [])
+
+
 def test_a_run_credits_only_the_values_it_created():
     from metakat.schemas.base_objects import MetakatSource, SourceRole, SourceType
 
