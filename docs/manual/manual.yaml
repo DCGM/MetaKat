@@ -34,12 +34,9 @@ parts:
     chapters:
       - wiki: Deployment-guide
       - wiki: Deploying-DocAPI
-      - wiki: DocAPI-administration
-      - wiki: Engines-and-models
       - wiki: Deploying-the-worker
-      - wiki: Worker-releases
-      - wiki: Installing-MetaKat
-      - wiki: Configuration-reference
+      - wiki: Engines-and-models
+      - wiki: Settings-reference
 
   - title: Technical description
     chapters:
@@ -51,3 +48,4 @@ parts:
       - wiki: Shared-components
       - wiki: Input-parsing
       - wiki: Exporters
+      - wiki: Configuration-reference
