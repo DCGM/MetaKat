@@ -27,6 +27,8 @@ READER = "commonmark_x+wikilinks_title_before_pipe"
 SKIP = re.compile(r"<!--\s*pdf:skip\s*-->.*?<!--\s*/pdf:skip\s*-->\n?", re.S)
 ONLY = re.compile(r"<!--\s*pdf:only\s*\n(.*?)-->", re.S)
 MERMAID = re.compile(r"^```mermaid\s*\n(.*?)^```\s*$", re.S | re.M)
+# A figure the wiki keeps as an SVG file, alone in its paragraph: ![caption](images/name.svg)
+SVG_FIGURE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+\.svg)\)\s*$", re.M)
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -88,6 +90,14 @@ class Diagrams:
                 return top_down
         return pdf
 
+    def figure(self, svg: Path) -> Path:
+        """An SVG figure of the wiki as a vector PDF, cached by content."""
+        data = svg.read_bytes()
+        pdf = self.out / f"{hashlib.sha256(data).hexdigest()[:16]}.pdf"
+        if not pdf.exists():
+            subprocess.run(["node", str(HERE / "svg2pdf.mjs"), str(self.puppeteer), str(svg), str(pdf)], check=True)
+        return pdf
+
     def _render(self, source: str) -> Path:
         key = hashlib.sha256(source.encode()).hexdigest()[:16]
         pdf = self.out / f"{key}.pdf"
@@ -116,6 +126,16 @@ def page_markdown(wiki: Path, name: str, title: str, diagrams: Diagrams) -> str:
         return f"```{{=latex}}\n\\manualdiagram{{{pdf}}}{{{scale(pdf):.3f}}}\n```"
 
     text = MERMAID.sub(diagram, text)
+
+    def figure(match: re.Match) -> str:
+        # Drawn to the text width; its alt text is the caption (filters/wiki.lua).
+        pdf = diagrams.figure(wiki / match.group(2))
+        width, height = pdf_size(pdf)
+        fit = min(LINE_WIDTH / width, MAX_HEIGHT / height)
+        return (f"<!-- pdf:caption {match.group(1)} -->\n"
+                f"```{{=latex}}\n\\manualdiagram{{{pdf}}}{{{fit:.3f}}}\n```")
+
+    text = SVG_FIGURE.sub(figure, text)
     return f'::: {{.wikipage page="{name}"}}\n# {title} {{#{name}}}\n\n{text}\n\n:::\n'
 
 

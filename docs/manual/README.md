@@ -14,6 +14,7 @@ build.py           assembles the pages and runs pandoc
 filters/wiki.lua   wiki pages to chapters: links, anchors, tables, code
 template/          LaTeX layout (header.tex) and title page (titlepage.tex)
 pandoc.yaml        pandoc and document settings
+svg2pdf.mjs        converts the wiki's SVG figures to PDF with Chrome
 mermaid.json       diagram style
 check_drift.py     lists technical pages whose READMEs changed since they were summarized
 ```
@@ -45,6 +46,10 @@ browser; the system Chrome renders the diagrams.
 - Mermaid diagrams are rendered as vector graphics, all at one scale so their
   text is the same size. A left-to-right diagram too wide for that is drawn
   top-down when that makes its text larger.
+- The overview figures are SVG files in the wiki's `images/`, drawn by
+  `images/diagrams.py`; a page shows one as `![caption](images/name.svg)`,
+  alone in its paragraph. They are converted to PDF and set to the text width,
+  with the alt text as the caption.
 - Every diagram and table is a numbered figure or table, captioned with the
   heading it stands under. A paragraph that leads into it with a colon gets a
   reference to it, as in "these settings (Table 9.4):". Diagrams and short
