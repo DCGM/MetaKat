@@ -76,6 +76,10 @@ RUN python -m venv /opt/vllm \
 FROM runtime AS worker-vllm
 COPY --from=vllm-env /opt/vllm /opt/vllm
 ENV VLLM_EXECUTABLE=/opt/vllm/bin/vllm
+# flashinfer's top-k/top-p sampler compiles a CUDA kernel on first use, with nvcc
+# from a CUDA toolkit this image does not have; vLLM then fails while starting.
+# vLLM's PyTorch sampler needs no compiler.
+ENV VLLM_USE_FLASHINFER_SAMPLER=0
 LABEL org.opencontainers.image.title="MetaKat worker with vLLM"
 
 # The default build target is always the production image.

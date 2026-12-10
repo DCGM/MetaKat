@@ -50,6 +50,34 @@ def test_a_server_that_dies_while_starting_reports_its_log(fake_vllm, monkeypatc
             pass
 
 
+def test_the_server_output_goes_to_the_log(fake_vllm, monkeypatch, caplog):
+    monkeypatch.setenv("FAKE_VLLM_FAIL", "1")
+
+    with caplog.at_level("INFO", logger="metakat.common.vlm.local_server.vllm"):
+        with pytest.raises(RuntimeError):
+            with serve(LocalModelConfig.from_config({"model_dir": "/models/m"})):
+                pass
+
+    assert [r.getMessage() for r in caplog.records if r.name.endswith(".vllm")] == ["CUDA out of memory"]
+
+
+def test_a_start_spoiled_by_another_process_is_tried_again(fake_vllm, monkeypatch):
+    monkeypatch.setenv("FAKE_VLLM_PROFILING_FAILURES", "2")
+
+    with serve(LocalModelConfig.from_config({"model_dir": "/models/m"})) as api_url:
+        assert api_url.startswith("http://127.0.0.1:")
+    assert (fake_vllm.parent / (fake_vllm.name + ".starts")).read_text() == "3"
+
+
+def test_a_start_spoiled_every_time_fails_after_three_attempts(fake_vllm, monkeypatch):
+    monkeypatch.setenv("FAKE_VLLM_PROFILING_FAILURES", "9")
+
+    with pytest.raises(RuntimeError, match="(?s)exited with code 1.*Error in memory profiling"):
+        with serve(LocalModelConfig.from_config({"model_dir": "/models/m"})):
+            pass
+    assert (fake_vllm.parent / (fake_vllm.name + ".starts")).read_text() == "3"
+
+
 def test_a_missing_executable_is_reported(monkeypatch):
     monkeypatch.setenv("VLLM_EXECUTABLE", "/nonexistent/vllm")
 

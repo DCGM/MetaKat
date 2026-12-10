@@ -101,7 +101,8 @@ def write_engine_config():
 
 # Stands in for `vllm serve MODEL --port N ...`: answers /health and Chat
 # Completions with the reply in $FAKE_VLLM_REPLY, records its arguments in
-# $FAKE_VLLM_ARGS, and with $FAKE_VLLM_FAIL set dies while starting.
+# $FAKE_VLLM_ARGS, and with $FAKE_VLLM_FAIL set dies while starting; its first
+# $FAKE_VLLM_PROFILING_FAILURES starts die as vLLM does when the GPU's free memory grew.
 _FAKE_VLLM = """\
 #!{python}
 import json, os, sys
@@ -113,6 +114,16 @@ with open(os.environ["FAKE_VLLM_ARGS"], "w") as out:
 if os.environ.get("FAKE_VLLM_FAIL"):
     print("CUDA out of memory", flush=True)
     sys.exit(3)
+profiling_failures = os.environ.get("FAKE_VLLM_PROFILING_FAILURES")
+if profiling_failures:
+    count_path = os.environ["FAKE_VLLM_ARGS"] + ".starts"
+    starts = int(open(count_path).read()) if os.path.exists(count_path) else 0
+    open(count_path, "w").write(str(starts + 1))
+    if starts < int(profiling_failures):
+        print("AssertionError: Error in memory profiling. Initial free memory 8.65 GiB, current free memory 16.04 GiB.",
+              flush=True)
+        print("RuntimeError: Engine core initialization failed.", flush=True)
+        sys.exit(1)
 port = int(args[args.index("--port") + 1])
 
 class Handler(BaseHTTPRequestHandler):

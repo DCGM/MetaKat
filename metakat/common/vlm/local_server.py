@@ -17,7 +17,9 @@ it the same way:
 `serve()` starts `vllm serve` as a process group of its own, on a free port
 of 127.0.0.1, waits until it answers /health and yields the OpenAI-compatible
 base URL. On leaving - normally or by an error - the whole group is
-terminated, so all of its GPU memory returns to the system.
+terminated, so all of its GPU memory returns to the system. vLLM's output goes
+line by line to the `metakat.common.vlm.local_server.vllm` logger, so it is in
+the worker's general log and in the job's; an error names its last lines.
 """
 from __future__ import annotations
 
@@ -27,10 +29,11 @@ import os
 import signal
 import socket
 import subprocess
-import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +42,9 @@ from typing import Any
 from metakat.engine_config import require_known_keys
 
 logger = logging.getLogger(__name__)
+# vLLM's own output, line by line, so it is in the worker's logs: the general
+# log and the job's.
+vllm_logger = logging.getLogger(f"{__name__}.vllm")
 
 # Set by the server itself from the machine's settings and the free port.
 _RESERVED_ARGS = ("--host", "--port", "--gpu-memory-utilization", "--served-model-name", "--api-key")
@@ -46,6 +52,9 @@ _LOCAL_KEYS = {"model_dir", "served_model_name", "vllm_args"}
 _STOP_TIMEOUT_SECONDS = 60.0
 _POLL_SECONDS = 1.0
 _LOG_TAIL_LINES = 40
+_START_ATTEMPTS = 3
+# vLLM's message when the GPU's free memory grew while it profiled the model.
+_MEMORY_PROFILING_ERROR = "Error in memory profiling"
 
 
 @dataclass(frozen=True)
@@ -103,15 +112,6 @@ class VLLMSettings:
 def serve(model: LocalModelConfig, settings: VLLMSettings | None = None) -> Iterator[str]:
     """Run vLLM for the duration of the block; yields its /v1 base URL."""
     settings = settings or VLLMSettings.from_environment()
-    port = _free_port()
-    command = [
-        settings.executable, "serve", model.model_dir,
-        "--served-model-name", model.served_model_name,
-        "--host", "127.0.0.1",
-        "--port", str(port),
-        "--gpu-memory-utilization", str(settings.gpu_memory_utilization),
-        *model.vllm_args,
-    ]
     environment = dict(os.environ)
     executable_dir = os.path.dirname(settings.executable)
     if executable_dir:
@@ -121,31 +121,96 @@ def serve(model: LocalModelConfig, settings: VLLMSettings | None = None) -> Iter
     if settings.cuda_visible_devices is not None:
         environment["CUDA_VISIBLE_DEVICES"] = settings.cuda_visible_devices
 
-    with tempfile.TemporaryDirectory(prefix="metakat_vllm_") as log_dir:
-        log_path = Path(log_dir) / "vllm.log"
+    process, output, port = _start(model, settings, environment)
+    try:
+        yield f"http://127.0.0.1:{port}/v1"
+    finally:
+        _stop(process)
+        output.join()
+        logger.info("vLLM for %s stopped", model.served_model_name)
+
+
+def _start(model: LocalModelConfig, settings: VLLMSettings,
+           environment: Mapping[str, str]) -> tuple[subprocess.Popen, "_Output", int]:
+    """Start vLLM and wait until it answers; returns the process, its output and its port.
+
+    vLLM sizes its KV cache from how much GPU memory became used while it loaded
+    and profiled the model, and stops if free memory grew meanwhile: another
+    process on a shared GPU released some. Nothing is wrong with the model or the
+    machine then, so it is started again, up to _START_ATTEMPTS times in all.
+    """
+    for attempt in range(1, _START_ATTEMPTS + 1):
+        port = _free_port()
+        command = [
+            settings.executable, "serve", model.model_dir,
+            "--served-model-name", model.served_model_name,
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "--gpu-memory-utilization", str(settings.gpu_memory_utilization),
+            *model.vllm_args,
+        ]
         logger.info("Starting vLLM for %s on port %d: %s", model.served_model_name, port, " ".join(command))
         started = time.monotonic()
-        with log_path.open("wb") as log:
-            try:
-                process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=environment,
-                                           start_new_session=True)
-            except OSError as error:
-                raise RuntimeError(f"Cannot start vLLM ({settings.executable}): {error}") from error
         try:
-            _wait_until_healthy(process, port, settings.startup_timeout, log_path)
-            logger.info("vLLM serving %s after %.0f s", model.served_model_name, time.monotonic() - started)
-            yield f"http://127.0.0.1:{port}/v1"
-        finally:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=environment,
+                                       start_new_session=True)
+        except OSError as error:
+            raise RuntimeError(f"Cannot start vLLM ({settings.executable}): {error}") from error
+        output = _Output(process)
+        try:
+            _wait_until_healthy(process, port, settings.startup_timeout, output)
+        except BaseException:
             _stop(process)
-            logger.info("vLLM for %s stopped", model.served_model_name)
+            output.join()
+            if attempt < _START_ATTEMPTS and output.saw(_MEMORY_PROFILING_ERROR):
+                logger.warning("vLLM for %s stopped while profiling: another process released GPU memory "
+                               "meanwhile; starting it again (attempt %d of %d)",
+                               model.served_model_name, attempt + 1, _START_ATTEMPTS)
+                continue
+            raise
+        logger.info("vLLM serving %s after %.0f s", model.served_model_name, time.monotonic() - started)
+        return process, output, port
+    raise AssertionError("unreachable")
 
 
-def _wait_until_healthy(process: subprocess.Popen, port: int, timeout: float, log_path: Path) -> None:
+class _Output:
+    """Logs vLLM's output as it comes and keeps its last lines for an error message."""
+
+    def __init__(self, process: subprocess.Popen) -> None:
+        self._lines: deque[str] = deque(maxlen=_LOG_TAIL_LINES)
+        self._seen: set[str] = set()
+        self._thread = threading.Thread(target=self._read, args=(process.stdout,), name="vllm-output", daemon=True)
+        self._thread.start()
+
+    def _read(self, stream) -> None:
+        with stream:
+            for raw in stream:
+                line = raw.decode("utf-8", errors="replace").rstrip()
+                if line:
+                    self._lines.append(line)
+                    if _MEMORY_PROFILING_ERROR in line:
+                        self._seen.add(_MEMORY_PROFILING_ERROR)
+                    vllm_logger.info("%s", line)
+
+    def join(self, timeout: float = 10.0) -> None:
+        self._thread.join(timeout)
+
+    def saw(self, text: str) -> bool:
+        """Whether a line contained text (only the texts _read looks for)."""
+        return text in self._seen
+
+    def tail(self) -> str:
+        return "\n".join(self._lines) or "(no output)"
+
+
+def _wait_until_healthy(process: subprocess.Popen, port: int, timeout: float, output: _Output) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
+            # Everything it wrote before exiting, not just what was read so far.
+            output.join()
             raise RuntimeError(
-                f"vLLM exited with code {process.returncode} before it was ready:\n{_tail(log_path)}"
+                f"vLLM exited with code {process.returncode} before it was ready:\n{output.tail()}"
             )
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as response:
@@ -154,7 +219,7 @@ def _wait_until_healthy(process: subprocess.Popen, port: int, timeout: float, lo
         except (urllib.error.URLError, ConnectionError, TimeoutError):
             pass
         time.sleep(_POLL_SECONDS)
-    raise RuntimeError(f"vLLM did not become ready within {timeout:.0f} s:\n{_tail(log_path)}")
+    raise RuntimeError(f"vLLM did not become ready within {timeout:.0f} s:\n{output.tail()}")
 
 
 def _stop(process: subprocess.Popen) -> None:
@@ -199,11 +264,3 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
-
-
-def _tail(log_path: Path) -> str:
-    try:
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return "(no log)"
-    return "\n".join(lines[-_LOG_TAIL_LINES:])

@@ -123,3 +123,17 @@ release. Optional FlashAttention is in neither image.
 
 Build it locally with `--target worker-vllm`. The `VLLM_*` settings in
 `worker.env.example` tune it.
+
+The image sets `VLLM_USE_FLASHINFER_SAMPLER=0`: flashinfer's top-k/top-p sampler
+compiles a CUDA kernel when vLLM starts, with `nvcc` from a CUDA toolkit the
+image does not have. vLLM's PyTorch sampler needs none; for MetaKat's requests,
+one at a time at temperature 0, it makes no measurable difference.
+
+vLLM's output goes to the worker's log and to the job's `worker.log`, as its
+own logger `metakat.common.vlm.local_server.vllm`. While starting, vLLM sizes its
+cache from how much GPU memory became used as it loaded the model, and stops if
+another process released memory meanwhile; the worker then starts it again, up
+to three times in all. On a GPU shared with a desktop or other work, keep
+`VLLM_GPU_MEMORY_UTILIZATION` low: the share is of the whole GPU and is held for
+as long as a VLM stage runs. MetaKat's 2B models need about 6 GB, so 0.3 of a
+24 GB GPU is enough.
