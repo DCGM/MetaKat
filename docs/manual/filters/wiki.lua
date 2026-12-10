@@ -94,21 +94,30 @@ local function cell_length(cell)
   return n
 end
 
+local function word_length(cell)
+  local n = 0
+  for word in pandoc.utils.stringify(cell.contents):gmatch("%S+") do
+    n = math.max(n, utf8.len(word) or 0)
+  end
+  return n
+end
+
+-- A header may wrap, so only its longest word widens its column.
 local function size_columns(tbl)
   local columns = #tbl.colspecs
   local longest = {}
   for i = 1, columns do longest[i] = 4 end
-  local function measure(rows)
+  local function measure(rows, length)
     for _, row in ipairs(rows) do
       for i, cell in ipairs(row.cells) do
         if i <= columns then
-          longest[i] = math.max(longest[i], math.min(cell_length(cell), 90))
+          longest[i] = math.max(longest[i], math.min(length(cell), 90))
         end
       end
     end
   end
-  measure(tbl.head.rows)
-  for _, body in ipairs(tbl.bodies) do measure(body.body) end
+  measure(tbl.head.rows, word_length)
+  for _, body in ipairs(tbl.bodies) do measure(body.body, cell_length) end
   local total = 0
   for i = 1, columns do total = total + longest[i] end
   if total <= 70 then
