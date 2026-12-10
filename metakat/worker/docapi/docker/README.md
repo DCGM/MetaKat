@@ -90,10 +90,7 @@ values the run produced, and prints it with `--version` and in the job summary
 (`metakat/version.py`). Anything else, a local build or a run from a checkout,
 reports `local`. Outputs carry the version only, never a commit: a release
 version is exactly one tagged commit. The workflow checks the outputs of the
-image it built (`check_outputs.py`) before publishing it. A pull request that
-changes the image (this directory, `metakat/version.py`, `pyproject.toml`, the
-submodules or the workflow) runs the same build and checks as `local`, and
-publishes nothing. `pyproject.toml`'s
+image it built (`check_outputs.py`) before publishing it. Only a release tag builds the image in CI. `pyproject.toml`'s
 version is a placeholder pip needs; nothing reads it. Full tags are never
 reused; patches include dependency/image rebuilds. During 0.x, breaking changes require a minor bump and migration notes;
 from 1.0 they require a major bump. Worker, engine and DocAPI versions are

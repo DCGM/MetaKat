@@ -1,25 +1,16 @@
 name: Worker release
 
-# A release tag builds, checks and publishes the image. A pull request that
-# changes the image or how it records its version builds and checks it the same
-# way, as `local`, and publishes nothing.
+# Only a release tag builds the image: it is built, checked and published.
 on:
   push:
     tags: ['v*.*.*']
-  pull_request:
-    paths:
-      - '.github/workflows/worker.yml'
-      - 'metakat/worker/docapi/docker/**'
-      - 'metakat/version.py'
-      - 'pyproject.toml'
-      - 'libs/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('worker-pr-{0}', github.event.number) || 'worker-release' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: worker-release
+  cancel-in-progress: false
 
 jobs:
   worker:
@@ -35,22 +26,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Take the version from the release tag (local for a pull request)
+      - name: Take the version from the release tag and check its ancestry
         id: version
         env:
           REF_NAME: ${{ github.ref_name }}
-          RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: |
-          if [ "$RELEASE" = true ]; then
-            VERSION=$(python metakat/worker/docapi/docker/check_version.py "$REF_NAME")
-            git fetch origin main
-            git merge-base --is-ancestor HEAD origin/main
-            # Older releases must not move floating image tags backwards.
-            NEWEST=$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)
-            test "$REF_NAME" = "$NEWEST"
-          else
-            VERSION=local    # not a release: built and checked as any local build
-          fi
+          VERSION=$(python metakat/worker/docapi/docker/check_version.py "$REF_NAME")
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main
+          # Older releases must not move floating image tags backwards.
+          NEWEST=$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)
+          test "$REF_NAME" = "$NEWEST"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "docapi=$(git rev-parse HEAD:libs/DocAPI)" >> "$GITHUB_OUTPUT"
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
@@ -94,7 +80,6 @@ jobs:
           docker run --rm -i --network none metakat-worker:release python - "$VERSION" \
             < metakat/worker/docapi/docker/check_outputs.py
       - name: Publish tagged release to GHCR
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
