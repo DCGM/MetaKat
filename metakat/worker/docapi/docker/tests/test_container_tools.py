@@ -25,19 +25,30 @@ def test_env_template_documents_all_worker_settings():
     assert active == {"WORKER_IMAGE", "API_URL", "WORKER_DATA_DIR", "WORKER_KEY_PATH"}
 
 
-@pytest.mark.parametrize("version,tag,valid", [
-    ("0.1.0", "v0.1.0", True), ("1.2.3", "v1.2.3", True),
-    ("1.2.3", "v1.2.4", False), ("v1.2.3", None, False),
-    ("1.2.3rc1", None, False), ("01.2.3", None, False),
+@pytest.mark.parametrize("tag, version", [("v1.0.0", "1.0.0"), ("v0.1.0", "0.1.0"), ("v12.3.45", "12.3.45")])
+def test_a_release_tag_is_the_version(tag, version):
+    assert version_module.check_version(tag) == version
+
+
+@pytest.mark.parametrize("tag", ["1.0.0", "v1.0", "v1.0.0rc1", "v01.0.0", "v1.0.0-local", "release-1.0.0", ""])
+def test_anything_else_is_not_a_release_tag(tag):
+    with pytest.raises(ValueError):
+        version_module.check_version(tag)
+
+
+@pytest.mark.parametrize("environment, expected", [
+    ({"APP_VERSION": "1.0.0"}, "metakat 1.0.0 (abc1234)"),
+    ({"APP_VERSION": ""}, "metakat local (abc1234)"),
+    ({}, "metakat local (abc1234)"),
 ])
-def test_release_version(tmp_path, version, tag, valid):
-    project = tmp_path / "pyproject.toml"
-    project.write_text(f'[project]\nversion = "{version}"\n')
-    if valid:
-        assert version_module.check_version(project, tag) == version
-    else:
-        with pytest.raises(ValueError):
-            version_module.check_version(project, tag)
+def test_version_prints_the_release_version_or_local(environment, expected):
+    env = {key: value for key, value in os.environ.items() if key != "APP_VERSION"}
+    # The metakat of this checkout, not whichever one the environment has installed.
+    env["PYTHONPATH"] = str(DOCKER.parents[3])
+    result = subprocess.run([sys.executable, str(DOCKER / "entrypoint.py"), "--version"],
+                            env=env | {"APP_GIT_COMMIT": "abc1234"} | environment, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(expected + ", docapi ")
 
 
 def run_entrypoint(args, **environment):

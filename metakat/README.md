@@ -319,6 +319,9 @@ values come from):
 
 MetaKat is a source like any other. `process_batch` gives every value its run
 created the run's source: `MetakatIO.application` with `MetakatIO.engine`.
+`application` is the MetaKat that wrote the file, and its version is the
+release of the image that ran, such as `1.0.0`, or `local` for any other run
+([version policy](worker/docapi/docker/README.md)).
 Values supplied with the batch keep theirs, so a value read in an earlier run
 still names that run. A value without a `source` has an unknown producer, as
 in a MetaKat JSON written before sources existed. `confidence` is how sure the

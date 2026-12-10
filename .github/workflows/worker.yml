@@ -1,15 +1,25 @@
 name: Worker release
 
+# A release tag builds, checks and publishes the image. A pull request that
+# changes the image or how it records its version builds and checks it the same
+# way, as `local`, and publishes nothing.
 on:
   push:
     tags: ['v*.*.*']
+  pull_request:
+    paths:
+      - '.github/workflows/worker.yml'
+      - 'metakat/worker/docapi/docker/**'
+      - 'metakat/version.py'
+      - 'pyproject.toml'
+      - 'libs/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: worker-release
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('worker-pr-{0}', github.event.number) || 'worker-release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   worker:
@@ -25,17 +35,22 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Validate version and release ancestry
+      - name: Take the version from the release tag (local for a pull request)
         id: version
         env:
           REF_NAME: ${{ github.ref_name }}
+          RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: |
-          VERSION=$(python metakat/worker/docapi/docker/check_version.py "$REF_NAME")
-          git fetch origin main
-          git merge-base --is-ancestor HEAD origin/main
-          # Older releases must not move floating image tags backwards.
-          NEWEST=$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)
-          test "$REF_NAME" = "$NEWEST"
+          if [ "$RELEASE" = true ]; then
+            VERSION=$(python metakat/worker/docapi/docker/check_version.py "$REF_NAME")
+            git fetch origin main
+            git merge-base --is-ancestor HEAD origin/main
+            # Older releases must not move floating image tags backwards.
+            NEWEST=$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)
+            test "$REF_NAME" = "$NEWEST"
+          else
+            VERSION=local    # not a release: built and checked as any local build
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "docapi=$(git rev-parse HEAD:libs/DocAPI)" >> "$GITHUB_OUTPUT"
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
@@ -71,7 +86,15 @@ jobs:
           docker run --rm --network none metakat-worker:release python -c 'import torch; x=torch.ones(8); f=torch.compile(lambda t: t.sin()+1); torch.testing.assert_close(f(x), x.sin()+1)'
           docker run --rm --network none metakat-worker:release python -m metakat.worker.docapi.metakat_worker --help
           python metakat/worker/docapi/docker/smoke_worker.py metakat-worker:release
+      - name: Check that the outputs record the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker run --rm --network none metakat-worker:release --version | grep -F "metakat $VERSION ("
+          docker run --rm -i --network none metakat-worker:release python - "$VERSION" \
+            < metakat/worker/docapi/docker/check_outputs.py
       - name: Publish tagged release to GHCR
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}

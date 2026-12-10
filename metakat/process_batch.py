@@ -32,6 +32,7 @@ from metakat.io.metakat_json import check_round_trip, write_metakat_io
 from metakat.logging_utils import redacted_for_logging
 
 from metakat.schemas.base_objects import (
+    MetakatApplication,
     MetakatEngine,
     MetakatIO,
     credit_run,
@@ -286,6 +287,9 @@ def process_batch(
         ordered_image_filenames=ordered_image_filenames,
         allowed_image_extensions=allowed_image_extensions
     )
+    # This run writes the file: an application read with the batch's MetaKat
+    # JSON was an earlier run's.
+    metakat_io.application = MetakatApplication()
     if engine_name is not None:
         metakat_io.engine = MetakatEngine(name=engine_name, version=engine_version)
     supplied_values = value_ids(metakat_io)

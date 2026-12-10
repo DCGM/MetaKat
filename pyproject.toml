@@ -4,7 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "metakat"
-version = "0.1.0"
+# A placeholder nothing reads: the release version is the git tag, vMAJOR.MINOR.PATCH,
+# which the release image carries as APP_VERSION (metakat/version.py, metakat/worker/docapi/docker/README.md).
+version = "0.0.0"
 description = "Enriches an ordered batch of document pages with structured metadata"
 readme = "metakat/README.md"
 requires-python = ">=3.12"

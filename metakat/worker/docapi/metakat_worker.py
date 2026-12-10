@@ -23,6 +23,7 @@ import doc_api
 import metakat
 
 from metakat.process_batch import process_batch
+from metakat.version import metakat_version
 from metakat.common.device import DEFAULT_DEVICE_SPEC, normalize_device_spec
 from metakat.common.engines.ocr import validate_ocr_config
 from metakat.engine_config import load_prepared_engine_config, prepare_engine_config, require_config_mapping
@@ -355,7 +356,8 @@ class MetakatWorker(DocWorkerWrapper):
 
 @functools.lru_cache(maxsize=None)
 def worker_description() -> str:
-    """The MetaKat and DocAPI commits the worker runs and its host, read once, when the worker starts."""
+    """The MetaKat version and commit, the DocAPI commit and the host the worker runs on,
+    read once, when the worker starts."""
     def commit(directory: Path) -> str:
         try:
             run = functools.partial(subprocess.run, cwd=directory, capture_output=True, text=True, timeout=10)
@@ -365,7 +367,7 @@ def worker_description() -> str:
         except (OSError, subprocess.SubprocessError):
             return "unknown"
 
-    return (f"metakat {os.environ.get('APP_GIT_COMMIT') or commit(Path(metakat.__file__).parent)}, "
+    return (f"metakat {metakat_version()} ({os.environ.get('APP_GIT_COMMIT') or commit(Path(metakat.__file__).parent)}), "
             f"docapi {os.environ.get('DOCAPI_GIT_COMMIT') or commit(Path(doc_api.__file__).parent)}, "
             f"{socket.gethostname()}")
 

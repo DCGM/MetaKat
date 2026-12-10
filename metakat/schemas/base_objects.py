@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator, model_valida
 from typing import Any, Iterable, Iterator, Optional, Tuple, List, Union, Dict, Annotated, Literal, Generic, TypeVar
 from uuid import UUID, uuid4
 
+from metakat.version import metakat_version
+
 # MetaKat
 ###################################################
 class DocumentType(str, enum.Enum):
@@ -1064,12 +1066,12 @@ class MetakatVLMProcessingReport(MetakatBaseModel):
 class MetakatApplication(MetakatBaseModel):
     """The MetaKat software that ran the engine.
 
-    The version is a fixed placeholder for now: nothing exposes the running
-    MetaKat's version yet. Once the worker does, it sets this per job.
+    Its version is the release tag of the image that ran, or `local` for
+    anything else (metakat.version).
     """
 
     name: str = "MetaKat"
-    version: str = "1.0.0"
+    version: str = Field(default_factory=metakat_version)
 
 
 class MetakatSource(MetakatBaseModel):

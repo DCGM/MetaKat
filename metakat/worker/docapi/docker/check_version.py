@@ -1,21 +1,26 @@
-"""Validate the single package/release version and print it for build scripts."""
-from pathlib import Path
+"""Validate a release tag and print the version it names, for the release workflow.
+
+The tag is the version: `vMAJOR.MINOR.PATCH` names `MAJOR.MINOR.PATCH`, which the
+image carries as APP_VERSION and MetaKat records in its outputs
+(metakat/version.py). pyproject.toml's version is a placeholder nothing reads.
+"""
 import re
 import sys
-import tomllib
+
+TAG = re.compile(r"v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
 
 
-def check_version(project: Path, tag: str | None = None) -> str:
-    version = tomllib.loads(project.read_text())["project"]["version"]
-    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
-        raise ValueError("Package version must be MAJOR.MINOR.PATCH without a prefix")
-    if tag is not None and tag != f"v{version}":
-        raise ValueError(f"Release tag must match pyproject.toml: v{version}")
-    return version
+def check_version(tag: str) -> str:
+    match = TAG.fullmatch(tag)
+    if match is None:
+        raise ValueError(f"A release tag is vMAJOR.MINOR.PATCH without leading zeros, not {tag!r}")
+    return match.group(1)
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: check_version.py vMAJOR.MINOR.PATCH")
     try:
-        print(check_version(Path("pyproject.toml"), sys.argv[1] if len(sys.argv) > 1 else None))
+        print(check_version(sys.argv[1]))
     except ValueError as error:
         sys.exit(str(error))

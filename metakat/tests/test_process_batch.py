@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 
 import metakat.process_batch as process_batch_module
-from metakat.schemas.base_objects import MetakatIO
+from metakat.schemas.base_objects import MetakatApplication, MetakatIO
 from metakat.io.pdf.writer import DEFAULT_PAGE_HEIGHT
 
 
@@ -163,6 +163,16 @@ def test_engine_is_recorded_only_when_the_caller_names_it():
         assert result.bbox_coordinates.model_dump() == {
             "unit": "px", "origin": "top-left", "format": "xywh", "reference": "image",
         }
+
+
+def test_the_run_names_itself_as_the_metakat_that_wrote_the_file(monkeypatch):
+    # A MetaKat JSON given with the batch names the run that wrote it; this run replaces it.
+    monkeypatch.setenv("APP_VERSION", "1.0.0")
+    earlier = MetakatIO(batch_id=uuid4(), application=MetakatApplication(version="0.9.0"))
+    with mock.patch.object(process_batch_module, "init_io", return_value=earlier):
+        result = process_batch_module.process_batch(batch_dir="batch", engine_config={})
+
+    assert (result.application.name, result.application.version) == ("MetaKat", "1.0.0")
 
 
 def test_process_batch_forwards_pdf_downscale_settings():

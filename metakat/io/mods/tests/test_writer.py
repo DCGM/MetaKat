@@ -32,6 +32,8 @@ from metakat.schemas.base_objects import (
     Value,
 )
 
+from metakat.version import metakat_version
+
 etree = pytest.importorskip("lxml.etree")
 
 SCHEMAS = Path(__file__).parent / "schemas"
@@ -581,7 +583,7 @@ def test_provenance_carries_engine_page_and_box_in_the_declared_space(batch, tmp
     ]
     # Two software agents: MetaKat, and the engine it ran.
     assert [dict(source.attrib) for source in event.findall(f"{{{PROVENANCE_NS}}}source")] == [
-        {"type": "software", "role": "application", "name": "MetaKat", "version": "1.0.0"},
+        {"type": "software", "role": "application", "name": "MetaKat", "version": metakat_version()},
         {"type": "software", "role": "engine", "name": "monograph", "version": "v1.5.0"},
     ]
     confidence = event.find(f"{{{PROVENANCE_NS}}}confidence")

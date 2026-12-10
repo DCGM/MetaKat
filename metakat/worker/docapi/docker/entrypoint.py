@@ -1,5 +1,4 @@
 """Read an optional inference secret, then replace this process with the worker."""
-import importlib.metadata
 import os
 from pathlib import Path
 import sys
@@ -7,7 +6,9 @@ import sys
 
 def main():
     if sys.argv[1:] == ["--version"]:
-        print(f"metakat {importlib.metadata.version('metakat')} "
+        from metakat.version import metakat_version
+
+        print(f"metakat {metakat_version()} "
               f"({os.environ.get('APP_GIT_COMMIT', 'unknown')}), "
               f"docapi {os.environ.get('DOCAPI_GIT_COMMIT', 'unknown')}")
         return

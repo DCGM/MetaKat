@@ -5,12 +5,14 @@ This directory packages the DocAPI queue worker. Build from the repository root
 
 ```bash
 git submodule update --init --recursive
-VERSION=$(python3 metakat/worker/docapi/docker/check_version.py)
 docker build --target worker -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:local \
-  --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$(git rev-parse HEAD)" \
+  --build-arg COMMIT_SHA="$(git rev-parse HEAD)" \
   --build-arg DOCAPI_COMMIT="$(git rev-parse HEAD:libs/DocAPI)" .
 docker run --rm metakat-worker:local --version
 ```
+
+A local build reports the version `local`: only the release workflow passes
+`--build-arg VERSION` (see the version policy below).
 
 `worker` is the production target; `test` adds the suite and test tools. CI runs
 the latter without external networking and publishes only the former on release
@@ -80,14 +82,25 @@ test that exact selection in a clean image and representative jobs. Adopt it onl
 older versions when newer ones fail. See the wiki's release instructions for the
 command and checks.
 
-`pyproject.toml` is the version authority. Release tags are `vMAJOR.MINOR.PATCH`
-and must match it. Full tags are never reused; patches include dependency/image
-rebuilds. During 0.x, breaking changes require a minor bump and migration notes;
+The release tag is the version. Release tags are `vMAJOR.MINOR.PATCH`
+(`check_version.py`); the release workflow builds the image with `VERSION`
+`MAJOR.MINOR.PATCH`, which the image carries as `APP_VERSION`. MetaKat records it
+in its outputs, the MetaKat JSON's `application` and the MODS provenance of the
+values the run produced, and prints it with `--version` and in the job summary
+(`metakat/version.py`). Anything else, a local build or a run from a checkout,
+reports `local`. Outputs carry the version only, never a commit: a release
+version is exactly one tagged commit. The workflow checks the outputs of the
+image it built (`check_outputs.py`) before publishing it. A pull request that
+changes the image (this directory, `metakat/version.py`, `pyproject.toml`, the
+submodules or the workflow) runs the same build and checks as `local`, and
+publishes nothing. `pyproject.toml`'s
+version is a placeholder pip needs; nothing reads it. Full tags are never
+reused; patches include dependency/image rebuilds. During 0.x, breaking changes require a minor bump and migration notes;
 from 1.0 they require a major bump. Worker, engine and DocAPI versions are
 independent. GHCR gets full versions and floating major/minor/latest aliases;
 production should pin a release digest. A release must be on main and pass CI.
 
-The first planned image is `ghcr.io/dcgm/metakat-worker:v0.1.0`; it exists only
+The first planned image is `ghcr.io/dcgm/metakat-worker:v1.0.0`; it exists only
 after the release tag workflow succeeds. This setup does not migrate a running
 worker. The image supports API-backed VLM engines; local vLLM and optional
 FlashAttention are not included.

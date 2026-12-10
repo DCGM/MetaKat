@@ -14,7 +14,9 @@ RUN python -m pip install -r /tmp/requirements.lock
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-ARG VERSION=0.1.0
+# The release version, MAJOR.MINOR.PATCH of the release tag (check_version.py);
+# any other build is `local`. MetaKat records it in its outputs (metakat/version.py).
+ARG VERSION=local
 ARG COMMIT_SHA=unknown
 ARG DOCAPI_COMMIT=unknown
 ARG BUILD_DATE
@@ -27,7 +29,6 @@ ENV APP_VERSION=$VERSION APP_GIT_COMMIT=$COMMIT_SHA DOCAPI_GIT_COMMIT=$DOCAPI_CO
     YOLO_AUTOINSTALL=false
 WORKDIR /src
 COPY pyproject.toml ./
-RUN python -c 'import os, tomllib; assert tomllib.load(open("pyproject.toml", "rb"))["project"]["version"] == os.environ["APP_VERSION"], "VERSION must match pyproject.toml"'
 COPY metakat ./metakat
 COPY libs/DocAPI ./libs/DocAPI
 COPY libs/text-geometry-aligner ./libs/text-geometry-aligner
