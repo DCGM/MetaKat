@@ -534,8 +534,8 @@ A local model, with its files and prompt in the engine directory:
 A local model is part of the engine: its weights, the `vllm_args` it needs
 and its prompts are uploaded to the MetaKat server with the engine and
 downloaded by each worker, as YOLO models are. How vLLM runs on a machine is
-the machine's business and comes from the worker's environment
-(`run_worker.sh`), so the same engine runs on any worker:
+the machine's business and comes from the worker's environment, so the same
+engine runs on any worker:
 
 | Variable | Default | Meaning |
 |---|---|---|

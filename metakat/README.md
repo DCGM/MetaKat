@@ -698,8 +698,7 @@ only half set up, stops the worker with an error.
 
 One of `WORKER_KEY_FILE` and `WORKER_KEY` is required; the file keeps the key
 out of the environment and the command line. The worker keeps a job history
-only when `JOB_HISTORY_PATH` is set; `run_worker.sh` keeps it beside
-`worker.log`. The logging settings (`LOGGING_*`) are MetaKat's own and apply to
+only when `JOB_HISTORY_PATH` is set. The logging settings (`LOGGING_*`) are MetaKat's own and apply to
 the process log; each job's `worker.log` is written by DocAPI's wrapper. The three directories are created
 at startup if missing.
 
@@ -716,10 +715,10 @@ an absent argument.
 Two more groups of settings are read by the VLM engines themselves rather
 than by the worker, so they apply to a standalone `process_batch` too:
 
-- **API keys.** An engine names the key it uses with `api_key_env`.
-  `run_worker.sh` exports `OPENROUTER_API_KEY` from `.openrouter_api_key`
-  beside it when that file exists, so jobs can use the worker's key without
-  carrying it; the file is gitignored like the DocAPI keys.
+- **API keys.** An engine names the key it uses with `api_key_env`. A worker
+  that has `OPENROUTER_API_KEY` lets jobs use its key without carrying it; the
+  worker image reads it from the file `OPENROUTER_API_KEY_FILE` names
+  ([docker README](worker/docapi/docker/README.md)).
 - **Local models.** `VLLM_EXECUTABLE`, `VLLM_GPU_MEMORY_UTILIZATION`,
   `VLLM_STARTUP_TIMEOUT` and `VLLM_CUDA_VISIBLE_DEVICES` say how this
   machine runs vLLM for an engine whose model is local
@@ -732,23 +731,13 @@ process on the worker.
 
 ### Running it
 
-`run_worker.sh` beside the worker is the reference invocation. It passes
-`.docapi_worker_key` in the same directory as `WORKER_KEY_FILE`, exports the
-rest of the settings, activates the environment and starts the worker:
+A worker is deployed as the released worker image, with
+`compose.worker.yml` and the settings of `worker.env.example`
+([docker README](worker/docapi/docker/README.md)). Compose mounts the worker
+key as a secret file, so it is never in the environment or on a command line.
 
-```bash
-cd metakat/worker/docapi
-printf '%s' 'metakat.<the key issued to you>' > .docapi_worker_key
-chmod 600 .docapi_worker_key
-./run_worker.sh
-```
-
-The key file is gitignored and never appears in the script, so rotating the key
-does not touch a tracked file. A missing or unreadable key file stops the script
-before the worker starts. The script sets no `PYTHONPATH`: MetaKat and its two
-submodule dependencies are expected to be installed into the environment.
-
-The equivalent without the script:
+Outside the image, with MetaKat and its two submodule dependencies installed
+into the environment:
 
 ```bash
 WORKER_KEY_FILE=.docapi_worker_key BASE_DIR=/data/metakat_worker STORE_METAKAT_PDF=true \
