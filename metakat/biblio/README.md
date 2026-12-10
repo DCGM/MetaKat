@@ -543,9 +543,11 @@ engine runs on any worker:
 | `VLLM_GPU_MEMORY_UTILIZATION` | `0.85` | The fraction of the GPU's memory vLLM reserves. |
 | `VLLM_STARTUP_TIMEOUT` | `900` | Seconds to wait for the server. |
 | `VLLM_CUDA_VISIBLE_DEVICES` | - | The GPU(s) to run on. |
+| `VLLM_PORT` | `18100` | The port of 127.0.0.1 vLLM listens on. |
+| `VLLM_GPU_WAIT_TIMEOUT` | `600` | Seconds to wait for the GPU to have room for vLLM's share before starting it. |
 
-`process()` starts `vllm serve` on a free port of 127.0.0.1, waits until it
-answers, reads the pages through it with the same client an API model uses,
+`process()` starts `vllm serve` on `VLLM_PORT` of 127.0.0.1 once the GPU has
+room for it, waits until it answers, reads the pages through it with the same client an API model uses,
 and terminates its whole process group when it is done or fails - so the
 model holds the GPU only while this engine runs. A server that dies while
 starting fails the engine with the end of its log. Startup - loading,

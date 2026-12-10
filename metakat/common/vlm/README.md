@@ -207,8 +207,20 @@ from the environment:
 | `VLLM_GPU_MEMORY_UTILIZATION` | `0.85` | The fraction of the GPU's memory vLLM reserves. |
 | `VLLM_STARTUP_TIMEOUT` | `900` | Seconds to wait until the server answers `/health`. |
 | `VLLM_CUDA_VISIBLE_DEVICES` | - | The GPU(s) to run on; unset leaves `CUDA_VISIBLE_DEVICES` as it is. |
+| `VLLM_PORT` | `18100` | The port of 127.0.0.1 vLLM listens on. Two workers on one host network need two ports. |
+| `VLLM_GPU_WAIT_TIMEOUT` | `600` | Seconds to wait for the GPU to have room for vLLM's share before starting it; `0` does not wait. |
 
-The server runs as a process group of its own on a free port of 127.0.0.1;
+Before starting vLLM, the server waits until the GPU it runs on (the first
+of `CUDA_VISIBLE_DEVICES`) has vLLM's share free, and 0.5 GiB more, read
+through NVML; after `VLLM_GPU_WAIT_TIMEOUT` it fails, naming how much was free.
+A port that something else listens on fails at once. vLLM sizes its cache
+from how much GPU memory became used while it loaded the model, so another
+process on a shared GPU that takes or releases memory meanwhile spoils the
+start (vLLM's memory-profiling errors, or CUDA out of memory); such a start is
+tried again after 15 s and 30 s, up to three times in all. Any other failure
+is reported at once.
+
+The server runs as a process group of its own on `VLLM_PORT` of 127.0.0.1;
 on leaving the block, normally or by an error, the whole group is terminated
 and all its GPU memory returns to the system. A server that exits while
 starting raises with the end of its log. `vllm_args` may not set what the

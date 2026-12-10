@@ -726,8 +726,8 @@ than by the worker, so they apply to a standalone `process_batch` too:
   worker image reads it from the file `OPENROUTER_API_KEY_FILE` names
   ([docker README](worker/docapi/docker/README.md)).
 - **Local models.** `VLLM_EXECUTABLE`, `VLLM_GPU_MEMORY_UTILIZATION`,
-  `VLLM_STARTUP_TIMEOUT` and `VLLM_CUDA_VISIBLE_DEVICES` say how this
-  machine runs vLLM for an engine whose model is local
+  `VLLM_STARTUP_TIMEOUT`, `VLLM_CUDA_VISIBLE_DEVICES`, `VLLM_PORT` and
+  `VLLM_GPU_WAIT_TIMEOUT` say how this machine runs vLLM for an engine whose model is local
   ([details](common/vlm/README.md#local-models)).
 
 A job's engine configuration override may choose or replace an API model, but

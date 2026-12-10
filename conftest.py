@@ -9,6 +9,7 @@ what several directories were each defining a private copy of.
 """
 
 import json
+import socket
 from uuid import uuid4
 
 import pytest
@@ -101,8 +102,10 @@ def write_engine_config():
 
 # Stands in for `vllm serve MODEL --port N ...`: answers /health and Chat
 # Completions with the reply in $FAKE_VLLM_REPLY, records its arguments in
-# $FAKE_VLLM_ARGS, and with $FAKE_VLLM_FAIL set dies while starting; its first
-# $FAKE_VLLM_PROFILING_FAILURES starts die as vLLM does when the GPU's free memory grew.
+# $FAKE_VLLM_ARGS, and with $FAKE_VLLM_FAIL set dies while starting as vLLM
+# does on a bad argument; its first $FAKE_VLLM_MEMORY_FAILURES starts die with
+# the line in $FAKE_VLLM_MEMORY_ERROR, as vLLM does when another process on the
+# GPU changed its memory meanwhile.
 _FAKE_VLLM = """\
 #!{python}
 import json, os, sys
@@ -111,19 +114,16 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 args = sys.argv[1:]
 with open(os.environ["FAKE_VLLM_ARGS"], "w") as out:
     json.dump(args, out)
+count_path = os.environ["FAKE_VLLM_ARGS"] + ".starts"
+starts = int(open(count_path).read()) if os.path.exists(count_path) else 0
+open(count_path, "w").write(str(starts + 1))
 if os.environ.get("FAKE_VLLM_FAIL"):
-    print("CUDA out of memory", flush=True)
+    print("vllm: error: unrecognized arguments: --bogus", flush=True)
     sys.exit(3)
-profiling_failures = os.environ.get("FAKE_VLLM_PROFILING_FAILURES")
-if profiling_failures:
-    count_path = os.environ["FAKE_VLLM_ARGS"] + ".starts"
-    starts = int(open(count_path).read()) if os.path.exists(count_path) else 0
-    open(count_path, "w").write(str(starts + 1))
-    if starts < int(profiling_failures):
-        print("AssertionError: Error in memory profiling. Initial free memory 8.65 GiB, current free memory 16.04 GiB.",
-              flush=True)
-        print("RuntimeError: Engine core initialization failed.", flush=True)
-        sys.exit(1)
+if starts < int(os.environ.get("FAKE_VLLM_MEMORY_FAILURES") or 0):
+    print(os.environ["FAKE_VLLM_MEMORY_ERROR"], flush=True)
+    print("RuntimeError: Engine core initialization failed.", flush=True)
+    sys.exit(1)
 port = int(args[args.index("--port") + 1])
 
 class Handler(BaseHTTPRequestHandler):
@@ -164,6 +164,12 @@ def fake_vllm(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_VLLM_REPLY", "{}")
     monkeypatch.setenv("VLLM_EXECUTABLE", str(executable))
     monkeypatch.setenv("VLLM_STARTUP_TIMEOUT", "30")
+    # A port of its own, and no wait for this machine's GPU.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("VLLM_PORT", str(probe.getsockname()[1]))
+    monkeypatch.setenv("VLLM_GPU_WAIT_TIMEOUT", "0")
+    monkeypatch.setattr("metakat.common.vlm.local_server._RETRY_PAUSES_SECONDS", (0.0, 0.0))
     return args_path
 
 

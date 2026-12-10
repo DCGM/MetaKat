@@ -126,7 +126,7 @@ and CUDA wheels, which differ from MetaKat's: `requirements-vllm.lock` holds
 vLLM 0.24.0 with PyTorch 2.11.0 / CUDA 13.0, beside MetaKat's PyTorch 2.13.0 /
 CUDA 12.9. Its stage, `vllm-env`, contains nothing of MetaKat, so a MetaKat
 change never rebuilds it. The two images share `base`, in GHCR and on a machine
-that pulls both; the vLLM layer adds about 10 GB, and lies below MetaKat's code,
+that pulls both; the vLLM layer adds about 9 GB (4 GB to download), and lies below MetaKat's code,
 so a new release reuses it unless vLLM's lock changed. The
 host driver must support CUDA 13.0 for it. CI has no GPU: it checks that vLLM
 starts its command line, while serving a model is validated on a GPU before a
@@ -147,10 +147,14 @@ image does not have. vLLM's PyTorch sampler needs none; for MetaKat's requests,
 one at a time at temperature 0, it makes no measurable difference.
 
 vLLM's output goes to the worker's log and to the job's `worker.log`, as its
-own logger `metakat.common.vlm.local_server.vllm`. While starting, vLLM sizes its
-cache from how much GPU memory became used as it loaded the model, and stops if
-another process released memory meanwhile; the worker then starts it again, up
-to three times in all. On a GPU shared with a desktop or other work, keep
+own logger `metakat.common.vlm.local_server.vllm`. vLLM listens on
+`VLLM_PORT` (18100) of 127.0.0.1; with the host network, two workers on one
+machine need two ports. Before starting vLLM, the worker waits up to
+`VLLM_GPU_WAIT_TIMEOUT` (600 s) until the GPU has vLLM's share free. While
+starting, vLLM sizes its cache from how much GPU memory became used as it
+loaded the model, so another process that takes or releases memory meanwhile
+spoils the start; the worker then starts it again after a pause, up to three
+times in all. On a GPU shared with a desktop or other work, keep
 `VLLM_GPU_MEMORY_UTILIZATION` low: the share is of the whole GPU and is held for
 as long as a VLM stage runs. MetaKat's 2B models need about 6 GB, so 0.3 of a
 24 GB GPU is enough.
