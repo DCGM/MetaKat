@@ -31,6 +31,12 @@ biblio_core_engines = {
         requires=('openai', 'jsonschema', 'PIL', 'text_geometry_aligner', 'ortools'),
         extra='vlm',
     ),
+    'biblio_core_engine_vlm_periodical': EngineEntry(
+        module='metakat.biblio.engines.core.biblio_core_engine_vlm_periodical',
+        attribute='BiblioCoreEngineVLMPeriodical',
+        requires=('openai', 'jsonschema', 'PIL', 'text_geometry_aligner', 'ortools'),
+        extra='vlm',
+    ),
     'biblio_core_engine_vlm_prompts_monograph': EngineEntry(
         module='metakat.biblio.engines.core.biblio_core_engine_vlm_prompts_monograph',
         attribute='BiblioCoreEngineVLMPromptsMonograph',

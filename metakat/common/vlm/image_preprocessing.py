@@ -28,7 +28,8 @@ This module holds both VLM image-sizing modes used across MetaKat:
    Used by task-specific fine-tuned Qwen3.5 VLM engines (e.g.
    `toc_extraction_engine_vlm_windowed`, `toc_destination_engine_vlm_article_opening`,
    `toc_destination_engine_vlm_chapter_opening`,
-   `biblio_core_engine_vlm_monograph`) that must match their training
+   `biblio_core_engine_vlm_monograph`, `biblio_core_engine_vlm_periodical`)
+   that must match their training
    preprocessing (`line24`, etc.):
    - scales by the *character-weighted median body* text line height
      (`body_text_height`, no OCR confidence filter) so body text lands at

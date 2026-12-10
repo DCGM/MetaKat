@@ -141,6 +141,21 @@ metakat-monograph-biblio-qwen@v1.0.0:
     schema.json: 4e1ef0e080a96464588013c7b6474a020258bc49bdeef9727e177f56c0e8b191
     tokenizer.json: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4
     tokenizer_config.json: 27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726
+metakat-periodical-biblio-qwen@v1.0.0:
+  repo: BUT-FIT/metakat-periodical-biblio-qwen
+  revision: v1.0.0
+  files:
+    LICENSE: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a
+    README.md: ec876bde6af021d9a747093ffab2e4e52534134786d438f5e2819d6ef46f38da
+    chat_template.jinja: ea210e5b4997b7b1d3af5ee3ad34e7677ffe38df7469e8d88089789b5a27fae5
+    config.json: 03ac5dde275d9880cdbacb3166d945ffe78e8ecb7b70697d1c27a77416cbc0d4
+    generation_config.json: e45e4d55e8da7734cfbbc9d145fe8b535133241cca1bc2027e667602f4db755e
+    model.safetensors-00001-of-00001.safetensors: 27bce5160be33b9682c993f67a44972d4e2ae906020c321857e28418cc8ad41d
+    model.safetensors.index.json: aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9
+    processor_config.json: e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f
+    schema.json: 91d63bc3e030c9c6d0f54dd5a22957068e5ad721f7fd84eb8e60fb6651541c66
+    tokenizer.json: 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4
+    tokenizer_config.json: 27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726
 pero-ocr-eu-cz-print-newspapers@v1.0.0:
   repo: BUT-FIT/pero-ocr-eu-cz-print-newspapers
   revision: v1.0.0
