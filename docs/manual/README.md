@@ -42,9 +42,20 @@ browser; the system Chrome renders the diagrams.
   as the annotation instructions, stay online only; links to them point to the
   online wiki.
 - Links between pages in the manual become links inside the PDF.
-- Mermaid diagrams are rendered as vector graphics. A wide left-to-right
-  diagram is drawn top-down when that makes its text larger.
-- Two comment markers, invisible on the wiki, adapt a page to the PDF:
+- Mermaid diagrams are rendered as vector graphics, all at one scale so their
+  text is the same size. A left-to-right diagram too wide for that is drawn
+  top-down when that makes its text larger.
+- Every diagram and table is a numbered figure or table, captioned with the
+  heading it stands under. A paragraph that leads into it with a colon gets a
+  reference to it, as in "these settings (Table 9.4):". Diagrams and short
+  tables float to the top of a page; long tables stay in place and break
+  across pages.
+- The manual numbers chapters and sections (x.y) only. A wiki page's `###`
+  and deeper headings become paragraphs that open with the heading in bold;
+  links to them still work.
+- A part has no page of its own: its title heads the page of its first
+  chapter. Every chapter starts a new page.
+- Three comment markers, invisible on the wiki, adapt a page to the PDF:
 
   ```markdown
   <!-- pdf:skip -->
@@ -54,7 +65,12 @@ browser; the system Chrome renders the diagrams.
   <!-- pdf:only
   Text that only the PDF shows.
   -->
+
+  <!-- pdf:caption The caption of the table or diagram right below -->
   ```
+
+  Give a caption where the heading does not say what a table or diagram
+  shows, or where one section holds two of them.
 
   Use them sparingly: text that differs much between the two belongs in the
   wiki in the form the manual needs.

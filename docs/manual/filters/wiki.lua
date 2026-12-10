@@ -8,6 +8,12 @@ Turns wiki pages into chapters of one document.
   otherwise.
 - Table columns get widths from their content, code blocks wrap, and inline code may
   break after `_`, `/`, `.` and `-`.
+- Every table and diagram is numbered and captioned with the heading it stands under, or
+  with the text of a `<!-- pdf:caption ... -->` comment right before it. A paragraph that
+  leads into it with a colon refers to it by number. Short tables float to the top of a
+  page; long ones stay in place and break across pages.
+- Headings below the second level (wiki `###` and deeper) become paragraphs that open
+  with the heading in bold, so the manual numbers only chapters and sections (x.y).
 ]==]
 
 local manual_pages = {}
@@ -162,11 +168,176 @@ local function drop_navigation(div)
   end
 end
 
+local function latex_inlines(inlines)
+  local tex = pandoc.write(pandoc.Pandoc({ pandoc.Plain(inlines) }), "latex")
+  return (tex:gsub("%s+$", ""))
+end
+
+local function replace_plain(text, old, new)
+  local i, j = text:find(old, 1, true)
+  if not i then return text, false end
+  return text:sub(1, i - 1) .. new .. text:sub(j + 1), true
+end
+
+-- Gives each table and diagram a caption and a label.
+local function caption_floats(div, page)
+  local heading, explicit, n = nil, nil, 0
+  local function take()
+    local caption = explicit or heading or pandoc.Inlines(page:gsub("-", " "))
+    explicit = nil
+    n = n + 1
+    return latex_inlines(caption), n
+  end
+  return div:walk({
+    traverse = "topdown",
+    Header = function(h)
+      heading = h.content
+    end,
+    RawBlock = function(r)
+      if r.format == "html" then
+        local text = r.text:match("^%s*<!%-%-%s*pdf:caption%s+(.-)%s*%-%->%s*$")
+        if text then
+          explicit = pandoc.read(text, "commonmark_x").blocks[1].content:walk({
+            Code = function(c) return breakable_code(c.text) end,
+          })
+          return {}
+        end
+      elseif r.format == "latex" and r.text:match("^\\manualdiagram") then
+        local caption, k = take()
+        local label = "fig:" .. page .. ":" .. k
+        return pandoc.RawBlock("latex", (r.text:gsub("%s+$", "")) .. "{" .. caption .. "}{" .. label .. "}")
+      end
+    end,
+    Table = function(t)
+      local caption, k = take()
+      t.identifier = "tbl:" .. page .. ":" .. k
+      t.attributes["caption-latex"] = caption
+      return t
+    end,
+  })
+end
+
+local function float_of(block)
+  if block.t == "Table" and block.identifier:match("^tbl:") then
+    return "Table", block.identifier
+  elseif block.t == "RawBlock" and block.format == "latex" then
+    local label = block.text:match("^\\manualdiagram.*{(fig:[^}]*)}$")
+    if label then return "Figure", label end
+  end
+end
+
+-- "... these settings:" before a table becomes "... these settings (Table 9.4):".
+local function refer(para, kind, label)
+  local last = para.content[#para.content]
+  if last and last.t == "Str" and last.text:match(".:$") then
+    last.text = last.text:sub(1, -2)
+    para.content:extend({
+      pandoc.Space(),
+      pandoc.RawInline("latex", "(\\hyperref[" .. label .. "]{" .. kind .. "~\\ref*{" .. label .. "}})"),
+      pandoc.Str(":"),
+    })
+  end
+end
+
+-- A table taller than this many lines of text breaks across pages instead of floating.
+local FLOAT_LINES = 30
+local CHARS_PER_LINE = 100
+
+local function estimated_lines(tbl)
+  local widths = {}
+  for i, spec in ipairs(tbl.colspecs) do
+    widths[i] = type(spec[2]) == "number" and spec[2] or nil
+  end
+  local lines = 0
+  local function count(rows)
+    for _, row in ipairs(rows) do
+      local tallest = 1
+      for i, cell in ipairs(row.cells) do
+        if widths[i] then
+          local text = pandoc.utils.stringify(cell.contents)
+          tallest = math.max(tallest, math.ceil(utf8.len(text) / (CHARS_PER_LINE * widths[i])))
+        end
+      end
+      lines = lines + tallest
+    end
+  end
+  count(tbl.head.rows)
+  for _, body in ipairs(tbl.bodies) do count(body.body) end
+  return lines
+end
+
+local function table_latex(tbl)
+  local label, caption = tbl.identifier, tbl.attributes["caption-latex"]
+  local floats = estimated_lines(tbl) <= FLOAT_LINES
+  tbl.attr = pandoc.Attr()
+  local tex = pandoc.write(pandoc.Pandoc({ tbl }), "latex")
+  -- pandoc marks an uncaptioned table as not counted; these all have captions.
+  tex = tex:gsub("\\def\\LTcaptype{none}[^\n]*\n", "")
+  local caption_row = "\\caption{" .. caption .. "}\\label{" .. label .. "}\\tabularnewline\n"
+  if floats then
+    tex = replace_plain(tex, "\\begin{longtable}[]{", "\\begin{tabular}{")
+    tex = replace_plain(tex, "\\bottomrule\\noalign{}\n\\endlastfoot\n", "")
+    tex = replace_plain(tex, "\\endhead\n", "")
+    tex = replace_plain(tex, "\\end{longtable}", "\\bottomrule\\noalign{}\n\\end{tabular}")
+    return pandoc.RawBlock("latex", "\\begin{manualtable}\n\\caption{" .. caption .. "}\\label{" .. label
+      .. "}\n" .. tex .. "\\end{manualtable}")
+  end
+  -- The caption heads the first page; later pages repeat only the column headings.
+  local head_start = tex:find("\\toprule", 1, true)
+  local head_end = select(2, tex:find("\\endhead\n", 1, true))
+  if head_start and head_end then
+    local head = tex:sub(head_start, head_end)
+    local first = head:gsub("\\endhead\n$", "\\endfirsthead\n")
+    tex = tex:sub(1, head_start - 1) .. caption_row .. first .. head .. tex:sub(head_end + 1)
+  else
+    tex = tex:gsub("(@{}}\n)", "%1" .. caption_row:gsub("%%", "%%%%"), 1)
+  end
+  return pandoc.RawBlock("latex", tex)
+end
+
+local function run_in_lead(header)
+  local content = header.content:clone()
+  if not pandoc.utils.stringify(content):match("[.?!:]$") then
+    content:insert(pandoc.Str("."))
+  end
+  return pandoc.List({ pandoc.Span({}, pandoc.Attr(header.identifier)), pandoc.Strong(content) })
+end
+
+-- References, tables as LaTeX, and deep headings as bold lead-ins, in one list of blocks.
+local function finish_blocks(blocks)
+  for i = 2, #blocks do
+    local kind, label = float_of(blocks[i])
+    local previous = blocks[i - 1]
+    if kind and (previous.t == "Para" or previous.t == "Plain") then
+      refer(previous, kind, label)
+    end
+  end
+  local out, i = pandoc.List(), 1
+  while i <= #blocks do
+    local block = blocks[i]
+    if block.t == "Header" and block.level >= 3 then
+      local lead = run_in_lead(block)
+      local following = blocks[i + 1]
+      if following and following.t == "Para" then
+        following.content = lead .. pandoc.List({ pandoc.Space() }) .. following.content
+        block, i = following, i + 1
+      else
+        block = pandoc.Para(lead)
+      end
+    elseif block.t == "Table" and block.identifier:match("^tbl:") then
+      block = table_latex(block)
+    end
+    out:insert(block)
+    i = i + 1
+  end
+  return out
+end
+
 local function process_page(div)
   local page = div.attributes.page
   local seen = {}
   drop_navigation(div)
-  return div:walk({
+  local result = div:walk({
     traverse = "topdown",
     Header = function(h)
       if h.identifier ~= page then
@@ -193,6 +364,8 @@ local function process_page(div)
     end,
     Table = size_columns,
   })
+  result = caption_floats(result, page)
+  return result:walk({ Blocks = finish_blocks })
 end
 
 function Pandoc(doc)

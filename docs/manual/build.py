@@ -45,7 +45,10 @@ def chrome() -> str:
 
 # The space a diagram may take, in points (A4, 25 mm margins; see template/header.tex).
 LINE_WIDTH = 453.0
-MAX_HEIGHT = 0.55 * 670.0
+MAX_HEIGHT = 0.6 * 670.0
+# Every diagram is drawn at this scale, so the text of all of them is the same size (the
+# 15 px of mermaid.json come out at about 8 pt); only one larger than the page is reduced.
+SCALE = 0.7
 LEFT_RIGHT = re.compile(r"^(\s*(?:flowchart|graph)\s+)(LR|RL)\b", re.M)
 
 
@@ -57,14 +60,14 @@ def pdf_size(pdf: Path) -> tuple[float, float]:
 
 def scale(pdf: Path) -> float:
     width, height = pdf_size(pdf)
-    return min(LINE_WIDTH / width, MAX_HEIGHT / height, 1.0)
+    return min(LINE_WIDTH / width, MAX_HEIGHT / height, SCALE)
 
 
 class Diagrams:
     """Renders mermaid blocks to vector PDFs, cached by content.
 
-    A wide left-to-right flowchart would be shrunk until its text is unreadable; it is
-    then also drawn top-down, and the layout whose text comes out larger is used.
+    A left-to-right flowchart too wide to be drawn at SCALE is also drawn top-down, and
+    the layout whose text comes out larger is used.
     """
 
     def __init__(self, out: Path):
@@ -78,7 +81,7 @@ class Diagrams:
 
     def render(self, source: str) -> Path:
         pdf = self._render(source)
-        if scale(pdf) < 0.75 and LEFT_RIGHT.search(source):
+        if scale(pdf) < SCALE and LEFT_RIGHT.search(source):
             compact = '%%{init: {"flowchart": {"rankSpacing": 18, "nodeSpacing": 30}}}%%\n'
             top_down = self._render(compact + LEFT_RIGHT.sub(r"\1TD", source, count=1))
             if scale(top_down) > scale(pdf):
@@ -109,7 +112,8 @@ def page_markdown(wiki: Path, name: str, title: str, diagrams: Diagrams) -> str:
 
     def diagram(match: re.Match) -> str:
         pdf = diagrams.render(match.group(1))
-        return f"```{{=latex}}\n\\manualdiagram{{{pdf}}}\n```"
+        # filters/wiki.lua adds the caption and label.
+        return f"```{{=latex}}\n\\manualdiagram{{{pdf}}}{{{scale(pdf):.3f}}}\n```"
 
     text = MERMAID.sub(diagram, text)
     return f'::: {{.wikipage page="{name}"}}\n# {title} {{#{name}}}\n\n{text}\n\n:::\n'
@@ -180,7 +184,7 @@ def main() -> None:
     pages, chunks = [], []
     for item in entries(manifest):
         if item[0] == "part":
-            chunks.append(f"```{{=latex}}\n\\part{{{latex_escape(item[1])}}}\n```\n")
+            chunks.append(f"```{{=latex}}\n\\manualpart{{{latex_escape(item[1])}}}\n```\n")
         elif item[0] == "appendix":
             chunks.append("```{=latex}\n\\manualappendix\n```\n")
         else:

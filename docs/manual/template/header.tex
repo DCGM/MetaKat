@@ -13,14 +13,15 @@
 
 % Headings in the accent colour, sans serif.
 \setkomafont{disposition}{\sffamily\bfseries\color{manualaccent}}
-\setkomafont{chapter}{\Huge}
-\setkomafont{part}{\Huge}
-\setkomafont{partnumber}{\Large}
+\setkomafont{chapter}{\huge}
+\setkomafont{part}{\LARGE}
+\setkomafont{partnumber}{\normalsize}
 \setkomafont{descriptionlabel}{\sffamily\bfseries}
-\RedeclareSectionCommand[beforeskip=0pt, afterskip=2.2\baselineskip]{chapter}
+\RedeclareSectionCommand[beforeskip=0pt, afterskip=1.2\baselineskip]{chapter}
 \RedeclareSectionCommand[beforeskip=-1.6\baselineskip, afterskip=0.6\baselineskip]{section}
-\RedeclareSectionCommand[beforeskip=-1.2\baselineskip, afterskip=0.4\baselineskip]{subsection}
-\setcounter{secnumdepth}{2}
+% Two levels only, chapter and section (x.y); the filter turns deeper wiki headings into
+% paragraphs that open with the heading in bold.
+\setcounter{secnumdepth}{1}
 \RedeclareSectionCommand[tocnumwidth=2.1em]{chapter}
 
 % Running heads: chapter on the left, page on the right.
@@ -34,6 +35,9 @@
 \addtokomafont{headsepline}{\color{manualrule}}
 
 % Tables: smaller text, a little more air, light rules.
+% The filter writes every table as LaTeX, so pandoc's template no longer loads these.
+\usepackage{longtable,booktabs,array,calc}
+\newcounter{none}
 \usepackage{etoolbox}
 \AtBeginEnvironment{longtable}{\small\sloppy}
 \renewcommand{\arraystretch}{1.25}
@@ -59,20 +63,49 @@
 % Diagrams rendered from the wiki's mermaid blocks, never wider or taller than the page allows.
 \usepackage{graphicx}
 \usepackage[export]{adjustbox}
-% They float, so a diagram that does not fit leaves no half-empty page, but never out of
-% their section.
-\usepackage[section]{placeins}
+% Diagrams and tables float to the top of a page, so one that does not fit leaves no
+% half-empty page; they are numbered and referred to, and never leave their chapter.
 \renewcommand{\topfraction}{0.85}
 \renewcommand{\bottomfraction}{0.7}
 \renewcommand{\textfraction}{0.1}
 \renewcommand{\floatpagefraction}{0.7}
-\newcommand{\manualdiagram}[1]{%
-  \begin{figure}[!htbp]
-    \centering\includegraphics[max width=\linewidth, max height=0.55\textheight]{#1}
+% Every diagram is drawn at one scale (build.py), so their text is the same size; only a
+% diagram larger than the page allows is reduced. #1 file, #2 scale, #3 caption, #4 label.
+\newcommand{\manualdiagram}[4]{%
+  \begin{figure}[tp]
+    \centering\includegraphics[scale=#2, max width=\linewidth, max height=0.6\textheight]{#1}
+    \caption{#3}\label{#4}
   \end{figure}}
 
+% Figures and tables are numbered per chapter and captioned; a table's caption is above it,
+% a figure's below. Short tables float to the top of a page like figures; long ones stay
+% where they are and may break across pages (filters/wiki.lua decides).
+\usepackage{caption}
+\captionsetup{font=small, labelfont={sf,bf,color=manualaccent}, labelsep=quad, skip=6pt}
+\captionsetup[table]{position=top}
+\newenvironment{manualtable}{\begin{table}[tp]\small\centering}{\end{table}}
+
+% A part has no page of its own: its title heads the page of its first chapter.
+\newif\ifmanualkeeppage
+\AtBeginDocument{%
+  \let\manualclearpage\clearpage
+  \renewcommand{\clearpage}{\ifmanualkeeppage\global\manualkeeppagefalse\else\manualclearpage\fi}}
+\newcommand{\manualpartbanner}[2]{%
+  {\usekomafont{disposition}{\usekomafont{partnumber}#1\par}%
+   \vspace{0.15\baselineskip}{\usekomafont{part}#2\par}}%
+  \vspace{0.3\baselineskip}{\color{manualrule}\rule{\linewidth}{0.6pt}}\par
+  \vspace{1.8\baselineskip}%
+  \global\manualkeeppagetrue}
+\newcommand{\manualpart}[1]{%
+  \clearpage
+  \refstepcounter{part}\addparttocentry{\thepart}{#1}%
+  \manualpartbanner{\partname~\thepart}{#1}}
+
 % Appendix chapters are lettered and the part title says so.
-\newcommand{\manualappendix}{\appendix\part*{Appendix}\addcontentsline{toc}{part}{Appendix}}
+\newcommand{\manualappendix}{%
+  \clearpage\appendix
+  \phantomsection\addcontentsline{toc}{part}{Appendix}%
+  \manualpartbanner{}{Appendix}}
 
 % Lists a little tighter than the paragraph spacing.
 \usepackage{enumitem}
