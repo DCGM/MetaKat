@@ -131,8 +131,39 @@ local function size_columns(tbl)
     weights[i] = math.max(longest[i], total * 0.08)
     sum = sum + weights[i]
   end
+  -- No column narrower than its longest unbreakable word (about 110 characters of table text fill the
+  -- line); the columns above that floor share what is left.
+  local floor, fixed, free = {}, 0, 0
   for i = 1, columns do
-    tbl.colspecs[i] = { tbl.colspecs[i][1], weights[i] / sum }
+    local word = 0
+    local rows = {}
+    for _, row in ipairs(tbl.head.rows) do rows[#rows + 1] = row end
+    for _, body in ipairs(tbl.bodies) do
+      for _, row in ipairs(body.body) do rows[#rows + 1] = row end
+    end
+    do
+      for _, row in ipairs(rows) do
+        if row.cells[i] then
+          -- Inline code counts only up to where it may break (breakable_code), its
+          -- characters as wider ones; a field keeps its `.text`.
+          pandoc.walk_block(pandoc.Div(row.cells[i].contents), {
+            Str = function(str) word = math.max(word, utf8.len(str.text) or 0) end,
+            Code = function(code)
+              local text = code.text:gsub("(%l)(%u)", "%1 %2"):gsub("[_/%-,;:%[%]%(@=\"|]", " ")
+              for piece in text:gmatch("%S+") do
+                word = math.max(word, math.ceil((utf8.len(piece) or 0) * 1.2))
+              end
+            end,
+          })
+        end
+      end
+    end
+    floor[i] = (word + 2) / 110
+    if weights[i] / sum < floor[i] then fixed = fixed + floor[i] else free = free + weights[i] end
+  end
+  for i = 1, columns do
+    local share = weights[i] / sum < floor[i] and floor[i] or (1 - fixed) * weights[i] / free
+    tbl.colspecs[i] = { tbl.colspecs[i][1], share }
   end
   return tbl
 end
