@@ -744,6 +744,23 @@ WORKER_KEY_FILE=.docapi_worker_key BASE_DIR=/data/metakat_worker STORE_METAKAT_P
   python -m metakat.worker.docapi.metakat_worker
 ```
 
+### Submitting a job
+
+`submit_job` sends a batch directory to a MetaKat DocAPI server as one job and,
+with `--result-dir`, waits for it and unpacks the result there:
+
+```bash
+export DOCAPI_URL=https://metakat.smart.lib.cas.cz
+python -m metakat.worker.docapi.submit_job BATCH_DIR --engine monograph \
+  --api-key-file ~/.config/metakat/docapi_key --result-dir RESULT_DIR
+```
+
+The batch holds the page images and their ALTO files, side by side or in
+`images/` and `alto/`. A `metakat.json` and a ProArc `packageInfo.json` in it,
+and the file `--engine-config-override` names, go with the job as its metadata.
+The key comes from `--api-key-file` or `DOCAPI_API_KEY`, never from the command
+line. Without `--engine`, the server's default engine runs.
+
 ### Results
 
 For each job the worker writes `metakat.json` into the job's result directory,
