@@ -211,7 +211,7 @@ def warn_about_dimension_mismatch(
         return
     logger.warning(
         "Image and ALTO dimensions differ for page %s: image=%sx%s, "
-        "ALTO=%sx%s",
+        "ALTO=%sx%s; detection boxes are scaled to the ALTO to read its words",
         image_name,
         page.imageDim.width,
         page.imageDim.height,

@@ -8,6 +8,8 @@ from typing import Any, List
 from natsort import natsorted
 from text_geometry_aligner import (
     AlignmentDocument,
+    AlignmentPage,
+    BoundingBox,
     GeometryAligner,
     GeometryOverlapStrategy,
     InputFormat,
@@ -107,6 +109,12 @@ class EngineYOLOALTO:
         images: List[str],
         alto_files: List[str],
     ) -> AlignmentDocument:
+        """Detect on the images and read each detection's words from the ALTO.
+
+        A page whose image and ALTO differ in size has its boxes scaled to the
+        ALTO to find the words; the regions returned keep the boxes in image
+        pixels, as the detector gave them (see _restore_image_pixels).
+        """
         with tempfile.TemporaryDirectory() as tmp_yolo_output_dir:
             logger.debug(
                 "Using temporary YOLO label directory: %s",
@@ -120,9 +128,38 @@ class EngineYOLOALTO:
                 alto_files=alto_files,
                 input_files=yolo_summary.label_files,
                 input_format=InputFormat.YOLO,
+                image_files=images,
             )
 
+        for page in document.pages:
+            _restore_image_pixels(page)
         return document
+
+
+def _restore_image_pixels(page: AlignmentPage) -> None:
+    """Give the page's detection boxes back in pixels of its image.
+
+    The aligner matches in ALTO coordinates, scaling the boxes by ALTO size /
+    image size when they differ (page.input_geometry_scale). MetaKat keeps
+    detection boxes in image pixels (MetakatBBoxCoordinates), so they are
+    scaled back; the detector's centers and sizes are whole pixels, so
+    rounding removes the floating-point error. The words' alto_geometry stays
+    in ALTO coordinates.
+    """
+    scale = page.input_geometry_scale
+    if scale is None or scale == (1.0, 1.0):
+        return
+    scale_x, scale_y = scale
+    for region in page.regions:
+        if region.input_geometry is None:
+            continue
+        box = region.input_geometry.bounds
+        region.input_geometry = BoundingBox(
+            x=round(box.x / scale_x, 6),
+            y=round(box.y / scale_y, 6),
+            width=round(box.width / scale_x, 6),
+            height=round(box.height / scale_y, 6),
+        )
 
 
 def _parse_label_deduplication_groups(

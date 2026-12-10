@@ -313,7 +313,9 @@ For every input page, the shared `EngineYOLOALTO`:
 1. runs YOLO on the image;
 2. reads the corresponding ALTO document;
 3. aligns ALTO words to detected geometry using bidirectional containment and
-   greatest-coverage word assignment;
+   greatest-coverage word assignment; when the image and the ALTO page differ
+   in size, the boxes are scaled by ALTO size / image size to find the words,
+   and the regions keep them in image pixels;
 4. exposes the resulting aligned regions to the page-number core engine.
 
 Optional shared settings are `yolo_batch_size` (default `32`),

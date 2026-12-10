@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from PIL import Image
 
 
 # Priming sys.modules with a stub lets the YOLO engine import without the real
@@ -23,15 +24,20 @@ from text_geometry_aligner import (
 )
 
 
-def _alto_xml(word: str) -> str:
+def _write_image(path: Path, size=(100, 100)) -> None:
+    Image.new("RGB", size, "white").save(path)
+
+
+def _alto_xml(word: str, scale: int = 1) -> str:
     return f"""\
 <alto xmlns="http://www.loc.gov/standards/alto/ns-v2#">
   <Layout>
-    <Page ID="page-id" WIDTH="100" HEIGHT="100">
+    <Page ID="page-id" WIDTH="{100 * scale}" HEIGHT="{100 * scale}">
       <TextBlock>
         <TextLine>
           <String ID="word-id" CONTENT="{word}"
-                  HPOS="10" VPOS="20" WIDTH="30" HEIGHT="10"/>
+                  HPOS="{10 * scale}" VPOS="{20 * scale}"
+                  WIDTH="{30 * scale}" HEIGHT="{10 * scale}"/>
         </TextLine>
       </TextBlock>
     </Page>
@@ -77,7 +83,7 @@ def process_rows(tmp_path):
     def _run(config, rows):
         engine_dir = _engine_dir(tmp_path, config)
         image = tmp_path / "page.jpg"
-        image.touch()
+        _write_image(image)
         alto = tmp_path / "page.xml"
         alto.write_text(_alto_xml("12"), encoding="utf-8")
         fake_yolo = _FakeYOLOEngine(rows)
@@ -99,7 +105,7 @@ def process_rows(tmp_path):
 def test_process_uses_native_aligner_and_selects_one_winner(tmp_path):
     engine_dir = _engine_dir(tmp_path, {"minimum_overlap_coverage": 0.6})
     image = tmp_path / "page.jpg"
-    image.touch()
+    _write_image(image)
     alto = tmp_path / "page.xml"
     alto.write_text(_alto_xml("12"), encoding="utf-8")
     fake_yolo = _FakeYOLOEngine(
@@ -311,3 +317,62 @@ def test_config_device_defaults_to_runtime_and_allows_explicit_override(tmp_path
     with mock.patch.object(engine_yolo_alto, "EngineYOLO"):
         with pytest.raises(ValueError, match="both 'device' and legacy 'yolo_device'"):
             engine_yolo_alto.EngineYOLOALTO(_engine_config(conflict_dir))
+
+
+@pytest.mark.parametrize("alto_scale", [1, 3])
+def test_alto_of_another_size_is_read_with_boxes_in_image_pixels(
+    tmp_path, alto_scale
+):
+    # The image is 100x100 and the detection covers the word in its pixels;
+    # the ALTO describes the same page at alto_scale times the resolution.
+    engine_dir = _engine_dir(tmp_path, {})
+    image = tmp_path / "page.jpg"
+    _write_image(image)
+    alto = tmp_path / "page.xml"
+    alto.write_text(_alto_xml("12", scale=alto_scale), encoding="utf-8")
+    fake_yolo = _FakeYOLOEngine("0 25 25 30 10 0.9 PageNumber\n")
+
+    with mock.patch.object(engine_yolo_alto, "EngineYOLO", return_value=fake_yolo):
+        engine = engine_yolo_alto.EngineYOLOALTO(
+            _engine_config(engine_dir),
+            yolo_device="cpu",
+        )
+        document = engine.process([str(image)], [str(alto)])
+
+    page = document.pages[0]
+    (region,) = page.regions
+    assert page.input_geometry_scale == (alto_scale, alto_scale)
+    assert region.alto_text == "12"
+    assert region.input_geometry == engine_yolo_alto.BoundingBox(10, 20, 30, 10)
+    assert region.alto_geometry.bounds == engine_yolo_alto.BoundingBox(
+        10 * alto_scale, 20 * alto_scale, 30 * alto_scale, 10 * alto_scale
+    )
+
+
+def test_restored_boxes_have_no_floating_point_error():
+    from text_geometry_aligner import AlignmentRegion, InputFormat
+
+    # Scaling 7.5, 12.5 and 15 by 2000 / 1371 and back does not give them
+    # exactly in floats.
+    scale = 2000 / 1371
+    assert 7.5 * scale / scale != 7.5
+    page = engine_yolo_alto.AlignmentPage(
+        page_key="page",
+        input_format=InputFormat.YOLO,
+        regions=[
+            AlignmentRegion(
+                region_id=0,
+                label="PageNumber",
+                input_geometry=engine_yolo_alto.BoundingBox(
+                    7.5 * scale, 12.5 * scale, 15 * scale, 9 * scale,
+                ),
+            )
+        ],
+        input_geometry_scale=(scale, scale),
+    )
+
+    engine_yolo_alto._restore_image_pixels(page)
+
+    assert page.regions[0].input_geometry == engine_yolo_alto.BoundingBox(
+        7.5, 12.5, 15, 9
+    )
