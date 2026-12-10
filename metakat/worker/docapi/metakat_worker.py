@@ -26,7 +26,12 @@ from metakat.process_batch import process_batch
 from metakat.version import metakat_version
 from metakat.common.device import DEFAULT_DEVICE_SPEC, normalize_device_spec
 from metakat.common.engines.ocr import validate_ocr_config
-from metakat.engine_config import load_prepared_engine_config, prepare_engine_config, require_config_mapping
+from metakat.engine_config import (
+    hf_reference_locations,
+    load_prepared_engine_config,
+    prepare_engine_config,
+    require_config_mapping,
+)
 from metakat.toc.engines.core.toc_extraction.openrouter_guard import paid_toc_run
 from metakat.common.vlm.local_server import local_model_locations
 from metakat.worker.docapi.job_summary import render_log, render_text, summarize_job
@@ -63,32 +68,68 @@ class MetakatWorker(DocWorkerWrapper):
         self._sync_shared_ocr()
         super().start()
 
-    def _sync_shared_ocr(self) -> Path | None:
-        """Resolve the current private OCR archive and install it if needed."""
+    def _sync_shared_ocr(self) -> tuple[dict, Path | None] | None:
+        """The shared OCR's prepared configuration and its directory, or None without one.
+
+        The shared OCR is the newest active private DocAPI engine named `ocr`.
+        One with files is installed from its archive (a directory per upload);
+        its paths resolve within that directory. One without files is used from
+        its definition, which DocAPI 1.7.0 and newer give workers on request; its
+        model paths must be `hf://` references, and the directory is None.
+        Engines with files are preferred, so an older archive engine stays in
+        use until it is deactivated.
+        """
         try:
-            response = self.adapter.get_engines(
-                route=f"/v1/engines?name={SHARED_OCR_ENGINE_NAME}&public=false",
-            )
-            if not response.is_success:
-                logger.warning("Could not look up shared OCR in DocAPI (HTTP %s)", response.status)
+            engines = self._shared_ocr_engines()
+            if engines is None:
                 return None
-            engine = max(
-                (engine for engine in response.data
-                 if engine.name == SHARED_OCR_ENGINE_NAME and not engine.public
-                 and engine.id is not None and engine.files_updated is not None),
-                key=lambda engine: (engine.files_updated, engine.id),
-                default=None,
-            )
-            if engine is None:
+            with_files = [engine for engine in engines if engine.files_updated is not None]
+            if with_files:
+                engine = max(with_files, key=lambda engine: (engine.files_updated, engine.id))
+                return self._install_shared_ocr_archive(engine)
+            with_definition = [engine for engine in engines if engine.definition]
+            if not with_definition:
+                if engines:
+                    logger.warning("The shared OCR has neither files nor a definition the worker can read; "
+                                   "a definition needs DocAPI 1.7.0 or newer")
                 return None
+            if len(with_definition) > 1:
+                logger.warning("%d shared OCR engines without files are active; using the last version, %s",
+                               len(with_definition), with_definition[-1].version)
+            # DocAPI lists engines by version, naturally sorted.
+            engine = with_definition[-1]
+            config = prepare_engine_config(
+                require_config_mapping(engine.definition, "Shared OCR definition"),
+                base_dir=None,
+                require_within_base=True,
+            )
+            validate_ocr_config(config, None, device=self.metakat_device)
+            logger.info("Shared OCR %s from its definition is ready", engine.version)
+            return config, None
+        except Exception:
+            logger.warning("Could not prepare shared OCR", exc_info=True)
+            return None
 
-            cache = Path(self.engines_dir) / "shared-ocr"
-            timestamp = engine.files_updated.strftime("%Y%m%dT%H%M%S.%f%z")
-            engine_dir = cache / f"{engine.id}.{timestamp}"
-            config_path = engine_dir / SHARED_OCR_CONFIG_FILENAME
-            if config_path.is_file():
-                return config_path
+    def _shared_ocr_engines(self) -> list | None:
+        """The active private `ocr` engines, with their definitions where DocAPI gives them."""
+        route = f"/v1/engines?name={SHARED_OCR_ENGINE_NAME}&public=false"
+        response = self.adapter.get_engines(route=f"{route}&show_definition=true")
+        if response.status == 403:
+            # DocAPI before 1.7.0 gives workers no definitions.
+            response = self.adapter.get_engines(route=route)
+        if not response.is_success:
+            logger.warning("Could not look up shared OCR in DocAPI (HTTP %s)", response.status)
+            return None
+        return [engine for engine in response.data
+                if engine.name == SHARED_OCR_ENGINE_NAME and not engine.public and engine.id is not None]
 
+    def _install_shared_ocr_archive(self, engine) -> tuple[dict, Path] | None:
+        """Install the archive of the shared OCR `engine` unless installed; its prepared config and directory."""
+        cache = Path(self.engines_dir) / "shared-ocr"
+        timestamp = engine.files_updated.strftime("%Y%m%dT%H%M%S.%f%z")
+        engine_dir = cache / f"{engine.id}.{timestamp}"
+        config_path = engine_dir / SHARED_OCR_CONFIG_FILENAME
+        if not config_path.is_file():
             cache.mkdir(exist_ok=True)
             with tempfile.TemporaryDirectory(dir=cache) as staging:
                 archive = Path(staging) / "engine.zip"
@@ -116,10 +157,7 @@ class MetakatWorker(DocWorkerWrapper):
                     if not config_path.is_file():
                         raise
             logger.info("Shared OCR %s archive from %s is ready", engine.version, engine.files_updated)
-            return config_path
-        except Exception:
-            logger.warning("Could not prepare shared OCR", exc_info=True)
-            return None
+        return load_prepared_engine_config(config_path, require_within_base=True)
 
     def process_job(self, job: Job, images_dir: str, result_dir: str, alto_dir: Optional[str] = None,
                     page_xml_dir: Optional[str] = None, meta_file: Optional[str] = None,
@@ -194,8 +232,6 @@ class MetakatWorker(DocWorkerWrapper):
                         symlink_path.symlink_to(alto_file.resolve())
 
                 metadata = self._load_metadata_envelope(meta_file)
-                if engine_dir is None:
-                    raise ValueError("Downloaded engine directory is required")
                 # A job may choose or replace an API model, but a local model
                 # is part of the engine: its settings start a process here.
                 local_models = local_model_locations(metadata["engine_config_override"])
@@ -204,6 +240,16 @@ class MetakatWorker(DocWorkerWrapper):
                         "A job's engine configuration override must not set up a local model: "
                         + ", ".join(local_models)
                     )
+                # Nor may it name model files to download: the engine's own
+                # definition decides what the worker fetches.
+                hf_references = hf_reference_locations(metadata["engine_config_override"])
+                if hf_references:
+                    raise ValueError(
+                        "A job's engine configuration override must not name hf:// model files: "
+                        + ", ".join(hf_references)
+                    )
+                # An engine without files (engine_dir None) has hf:// references
+                # for all its model files; any other path in it is an error.
                 engine_config = prepare_engine_config(
                     require_config_mapping(
                         job.engine_definition,
@@ -213,13 +259,8 @@ class MetakatWorker(DocWorkerWrapper):
                     base_dir=engine_dir,
                     require_within_base=True,
                 )
-                ocr_engine_config_path = self._sync_shared_ocr()
-                ocr_engine_config, ocr_engine_dir = None, None
-                if ocr_engine_config_path is not None:
-                    ocr_engine_config, ocr_engine_dir = load_prepared_engine_config(
-                        ocr_engine_config_path,
-                        require_within_base=True,
-                    )
+                shared_ocr = self._sync_shared_ocr()
+                ocr_engine_config, ocr_engine_dir = shared_ocr if shared_ocr is not None else (None, None)
 
                 # Job attempts have different temporary directories. The OpenRouter
                 # guard belongs to the job ID and survives job-directory cleanup.

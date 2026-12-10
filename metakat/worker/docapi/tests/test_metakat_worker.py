@@ -39,7 +39,7 @@ def worker(tmp_path):
     worker = object.__new__(MetakatWorker)
     worker.engines_dir = str(tmp_path / "engines")
     worker.adapter = mock.Mock()
-    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, data=[])
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, status=200, data=[])
     return worker
 
 
@@ -59,10 +59,10 @@ def workspace(tmp_path):
 
 def test_shared_ocr_downloads_and_refreshes_private_archive(worker, workspace):
     engine = types.SimpleNamespace(
-        id=uuid4(), name="ocr", version="v1.0.0", public=False,
+        id=uuid4(), name="ocr", version="v1.0.0", public=False, definition=None,
         files_updated=datetime(2026, 12, 7, tzinfo=timezone.utc),
     )
-    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, data=[engine])
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, status=200, data=[engine])
 
     def download(engine_id, path):
         assert engine_id == engine.id
@@ -80,23 +80,113 @@ def test_shared_ocr_downloads_and_refreshes_private_archive(worker, workspace):
     with mock.patch.object(worker_module.DocWorkerWrapper, "start") as start:
         worker.start()
         start.assert_called_once()
-    worker.adapter.get_engines.assert_called_with(route="/v1/engines?name=ocr&public=false")
+    worker.adapter.get_engines.assert_called_with(route="/v1/engines?name=ocr&public=false&show_definition=true")
     original_timestamp = engine.files_updated.isoformat()
-    original = worker._sync_shared_ocr()
-    assert (original.parent / "model/weights.pt.cpu").read_text() == original_timestamp
+    config, original = worker._sync_shared_ocr()
+    assert config["model_config_path"] == str(original / "model/ocr_engine.json")
+    assert (original / "model/weights.pt.cpu").read_text() == original_timestamp
     assert worker.adapter.get_engine_files_stream.call_count == 1
 
     engine.files_updated += timedelta(microseconds=1)
     assert worker._sync_shared_ocr() is None
-    assert list(original.parent.parent.iterdir()) == [original.parent]
-    updated = worker._sync_shared_ocr()
+    assert list(original.parent.iterdir()) == [original]
+    _, updated = worker._sync_shared_ocr()
     assert updated != original
-    assert (updated.parent / "model/weights.pt.cpu").read_text() == engine.files_updated.isoformat()
-    assert (original.parent / "model/weights.pt.cpu").read_text() == original_timestamp
+    assert (updated / "model/weights.pt.cpu").read_text() == engine.files_updated.isoformat()
+    assert (original / "model/weights.pt.cpu").read_text() == original_timestamp
 
     worker.adapter.get_engines.return_value.data = []
     assert worker._sync_shared_ocr() is None
     assert worker.adapter.get_engine_files_stream.call_count == 3
+
+
+@pytest.fixture
+def hf_files(tmp_path, monkeypatch):
+    """hf:// references resolved to files under tmp_path/hub, as the Hugging Face cache would hold them."""
+    hub = tmp_path / "hub"
+    (hub / "model").mkdir(parents=True)
+    (hub / "model" / "ocr_engine.json").write_text(json.dumps({"checkpoint": "weights.pt"}))
+    (hub / "model" / "weights.pt").write_text("gpu")
+    (hub / "model" / "weights.pt.cpu").write_text("cpu")
+    (hub / "model.pt").write_text("yolo")
+    asked = []
+
+    def download(value, *, directory):
+        asked.append(value)
+        return hub / value.split("@", 1)[1].partition("/")[2]
+
+    monkeypatch.setattr("metakat.engine_config.download_hf_reference", download)
+    return types.SimpleNamespace(hub=hub, asked=asked)
+
+
+def _ocr_engine(version="v1.1.0", files_updated=None, definition=None):
+    return types.SimpleNamespace(id=uuid4(), name="ocr", version=version, public=False,
+                                 files_updated=files_updated, definition=definition)
+
+
+OCR_DEFINITION = {"backend": "ctc", "model_config_path": "hf://BUT-FIT/ocr@c0ffee/model/ocr_engine.json"}
+
+
+def test_shared_ocr_without_files_is_used_from_its_definition(worker, hf_files):
+    worker.metakat_device = "cpu"
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(
+        is_success=True, status=200, data=[_ocr_engine(definition=OCR_DEFINITION)])
+
+    config, directory = worker._sync_shared_ocr()
+
+    assert directory is None
+    assert config == {"backend": "ctc", "model_config_path": str(hf_files.hub / "model" / "ocr_engine.json")}
+    worker.adapter.get_engine_files_stream.assert_not_called()
+
+
+def test_shared_ocr_with_files_is_preferred_to_one_without(worker, workspace, hf_files):
+    archive_engine = _ocr_engine("v1.0.0", files_updated=datetime(2026, 12, 7, tzinfo=timezone.utc))
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(
+        is_success=True, status=200, data=[archive_engine, _ocr_engine(definition=OCR_DEFINITION)])
+    worker.adapter.get_engine_files_stream.return_value = types.SimpleNamespace(is_success=False, status=500)
+
+    assert worker._sync_shared_ocr() is None
+    worker.adapter.get_engine_files_stream.assert_called_once()
+    assert worker.adapter.get_engine_files_stream.call_args.args[0] == archive_engine.id
+
+
+def test_shared_ocr_lookup_falls_back_when_docapi_gives_workers_no_definitions(worker):
+    forbidden = types.SimpleNamespace(is_success=False, status=403, data=None)
+    listed = types.SimpleNamespace(is_success=True, status=200, data=[_ocr_engine()])
+    worker.adapter.get_engines.side_effect = [forbidden, listed]
+
+    assert worker._sync_shared_ocr() is None
+    assert [call.kwargs["route"] for call in worker.adapter.get_engines.call_args_list] == [
+        "/v1/engines?name=ocr&public=false&show_definition=true", "/v1/engines?name=ocr&public=false"]
+
+
+def test_an_engine_without_files_runs_from_hf_references(tmp_path, worker, workspace, hf_files):
+    images, altos, result, _ = workspace
+    definition = {"page_number": {"core": {"name": "page_number_core_engine_yolo",
+                                           "model_path": "hf://BUT-FIT/yolo@c0ffee/model.pt"},
+                                  "bind": {"name": "page_number_bind_engine_base"}}}
+
+    with mock.patch.object(worker_module, "process_batch") as process:
+        response = worker.process_job(_job(definition), str(images), str(result), alto_dir=str(altos))
+
+    assert response.status == WorkerResponseStatus.OK
+    arguments = process.call_args.kwargs
+    assert arguments["engine_dir"] is None
+    assert arguments["engine_config"]["page_number"]["core"]["model_path"] == str(hf_files.hub / "model.pt")
+    assert hf_files.asked == ["hf://BUT-FIT/yolo@c0ffee/model.pt"]
+
+
+def test_an_engine_without_files_fails_on_a_relative_path(tmp_path, worker, workspace):
+    images, altos, result, _ = workspace
+    definition = {"page_number": {"core": {"name": "page_number_core_engine_yolo", "model_path": "model.pt"},
+                                  "bind": {"name": "page_number_bind_engine_base"}}}
+
+    with mock.patch.object(worker_module, "process_batch") as process:
+        response = worker.process_job(_job(definition), str(images), str(result), alto_dir=str(altos))
+
+    assert response.status != WorkerResponseStatus.OK
+    assert "no files" in str(response.exception)
+    process.assert_not_called()
 
 
 def test_store_metakat_pdf_defaults_false_and_reads_environment():
@@ -227,12 +317,10 @@ def test_process_job_prepares_final_config_and_embedded_metadata(
     images, altos, result, engines = workspace
     metadata_path = tmp_path / "metadata.json"
     ocr_engine_dir = engines / "shared-ocr" if install_ocr else None
-    ocr_engine_config_path = None
+    shared_ocr = None
     if ocr_engine_dir is not None:
-        ocr_engine_dir.mkdir()
-        ocr_engine_config_path = ocr_engine_dir / "config.json"
-        ocr_engine_config_path.write_text('{"backend": "ctc", "model_config_path": "model.json"}')
-    worker._sync_shared_ocr = mock.Mock(return_value=ocr_engine_config_path)
+        shared_ocr = ({"backend": "ctc", "model_config_path": str(ocr_engine_dir / "model.json")}, ocr_engine_dir)
+    worker._sync_shared_ocr = mock.Mock(return_value=shared_ocr)
     metadata_path.write_text(
         json.dumps(
             {
@@ -557,6 +645,19 @@ def test_an_override_setting_up_a_local_model_fails_the_job(tmp_path, worker, wo
     process.assert_not_called()
 
 
+def test_an_override_naming_hf_model_files_fails_the_job(tmp_path, worker, workspace, hf_files):
+    definition = {"page_number": {"core": {"name": "page_number_core_engine_yolo", "model_path": "model.pt"},
+                                  "bind": {"name": "page_number_bind_engine_base"}}}
+    override = {"page_number": {"core": {"model_path": "hf://someone/else@main/model.pt"}}}
+
+    response, process = _run_with_override(tmp_path, worker, workspace, definition, override)
+
+    assert response.status != WorkerResponseStatus.OK
+    assert "page_number.core.model_path" in str(response.exception)
+    assert hf_files.asked == []
+    process.assert_not_called()
+
+
 def test_an_override_may_replace_one_api_model_with_another(tmp_path, worker, workspace):
     def api_core(model):
         return {"name": "biblio_core_engine_vlm_prompts_monograph",
@@ -578,7 +679,7 @@ def pipeline_worker(tmp_path, monkeypatch):
     """Real wrapper pipeline, local files and a mocked DocAPI transport/inference."""
     worker = MetakatWorker("http://localhost", mock.Mock(), base_dir=str(tmp_path))
     worker.adapter = mock.Mock()
-    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, data=[])
+    worker.adapter.get_engines.return_value = types.SimpleNamespace(is_success=True, status=200, data=[])
     worker.adapter.patch_job_finish.return_value = types.SimpleNamespace(is_success=True)
     worker.adapter.patch_job_error.return_value = types.SimpleNamespace(is_success=True)
     worker.adapter.patch_job_fail.return_value = types.SimpleNamespace(is_success=True)

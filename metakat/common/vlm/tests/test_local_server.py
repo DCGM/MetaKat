@@ -240,3 +240,13 @@ def test_local_models_are_found_anywhere_in_a_configuration():
     }
     assert local_model_locations(override) == ["biblio.core.vlm.vllm_server", "toc.core.stages[0].vlm.vllm_server"]
     assert local_model_locations(None) == []
+
+
+@pytest.mark.parametrize("model_dir, name", [
+    ("/engine/models/metakat-chapter-toc-qwen", "metakat-chapter-toc-qwen"),
+    # hf:// references resolve into the Hugging Face cache: a whole repo is named after it, not its commit.
+    ("/data/huggingface/hub/models--BUT-FIT--metakat-chapter-toc-qwen/snapshots/1ac0a90d", "metakat-chapter-toc-qwen"),
+    ("/data/huggingface/hub/models--BUT-FIT--multi/snapshots/1ac0a90d/qwen", "qwen"),
+])
+def test_a_model_without_a_served_name_is_named_after_its_directory_or_repo(model_dir, name):
+    assert local_server.default_served_model_name(model_dir) == name

@@ -105,7 +105,7 @@ class LocalModelConfig:
             raise ValueError(f"{location} vllm_args must not set {', '.join(reserved)}; the server sets it")
         return cls(
             model_dir=model_dir,
-            served_model_name=config.get("served_model_name") or Path(model_dir).name,
+            served_model_name=config.get("served_model_name") or default_served_model_name(model_dir),
             vllm_args=tuple(args),
         )
 
@@ -358,6 +358,20 @@ def _stop(process: subprocess.Popen) -> None:
         os.killpg(process.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=10)
+
+
+def default_served_model_name(model_dir: str) -> str:
+    """The model's name when the configuration gives none: its directory's name.
+
+    A whole repository in the Hugging Face cache (`hf://` references) lies in
+    `models--<owner>--<repo>/snapshots/<commit>`; it is named after the repo,
+    not the commit.
+    """
+    path = Path(model_dir)
+    repo_dir = path.parent.parent.name
+    if path.parent.name == "snapshots" and repo_dir.startswith("models--") and repo_dir.count("--") >= 2:
+        return repo_dir.rsplit("--", 1)[1]
+    return path.name
 
 
 def local_model_locations(config: Any, location: str = "") -> list[str]:

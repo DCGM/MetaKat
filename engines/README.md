@@ -1,8 +1,18 @@
 # Engine registry
 
-Every MetaKat engine version is defined here, and its bundle is built from
-here with models downloaded from Hugging Face. Nothing in a bundle is made by
-hand: an engine version is its entry here, and the models it names at their tags.
+Every MetaKat engine version is defined here, with its models on Hugging Face.
+Nothing in a bundle is made by hand: an engine version is its entry here, and
+the models it names at their tags.
+
+By default the build names each model file on Hugging Face by an `hf://`
+reference, pinned to the commit of the model's tag
+([engine configuration](../metakat/README.md)), and DocAPI gets the engine
+without files. Workers download the models into their own Hugging Face cache,
+and each model is stored once, however many engines use it.
+
+`--bundle-models` builds a bundle with the models in it and uploads its ZIP, as
+before. Workers that cannot resolve `hf://` references (MetaKat 1.2.0 and
+older) need such an engine.
 
 ```
 engines/
@@ -31,9 +41,14 @@ metakat-page-number-yolo@v1.0.3:
       sha256: 3c482e...
 ```
 
-In a bundle the model's files are in `models/<repo name>/`. A file of the
-model is used, not copied, by each engine that needs it, and the bundle holds
-it once.
+In a bundle built with `--bundle-models` the model's files are in
+`models/<repo name>/`. A file of the model is used, not copied, by each engine
+that needs it, and the bundle holds it once.
+
+Without `--bundle-models` the definition names each file by its name in the
+repo, so a `from` rename does not apply. A stage that names a whole folder (a
+`_dir` setting) holding a renamed file can only be built with
+`--bundle-models`.
 
 ## Stages
 
@@ -95,8 +110,10 @@ ocr:
   batch_size: 8
 ```
 
-Its bundle holds `config.json`, where the worker looks for it, instead of
-`engine_config.json` and `engine_config.yaml`. A pero-ocr model brings its
+Its definition is the `config.json` the worker reads, instead of
+`engine_config.json` and `engine_config.yaml`. Built with the models on
+Hugging Face, the OCR is created in DocAPI without files, and the worker reads
+its definition from DocAPI (1.7.0 and newer). A pero-ocr model brings its
 checkpoint twice, for the GPU and as `<name>.cpu` for the CPU; leave `device`
 out, the worker chooses it.
 
@@ -104,7 +121,8 @@ out, the worker chooses it.
 
 `<version>.lock.json` is what the version resolves to: the definition with
 every reference replaced by its path in the bundle, and every model file with
-its sha256. It is written once, by `lock`, and the build builds only a version
+its sha256. The definition with `hf://` references is made from the lock at
+build time. It is written once, by `lock`, and the build builds only a version
 that still resolves to its lock. A test checks every version against its lock,
 so editing a stage file or a model a released version uses fails: register a
 new version and a new stage file instead. A change of the config alone, the
@@ -122,7 +140,7 @@ The build and the upload need the `registry` extra (`pip install -e ".[registry]
 python -m metakat.engine_registry list
 python -m metakat.engine_registry lock <engine> <version>       # or --all
 python -m metakat.engine_registry build <engine>[@<version>] ... --output-dir DIR \
-    [--zip] [--cache-dir HF_CACHE] [--link] \
+    [--zip] [--cache-dir HF_CACHE] [--bundle-models [--link]] \
     [--upload --docapi-url URL [--docapi-api-key-file FILE] [--activate] [--cleanup] [--keep-going]]
 python -m metakat.engine_registry build --all --output-dir DIR ...
 ```
@@ -133,34 +151,48 @@ engine. A bundle already in `DIR` is skipped, so a run can be repeated after a
 failure. Models shared by several engines are downloaded once with one
 `--cache-dir`.
 
-`build` downloads each model at the commit its tag names, checks every file's
-sha256, and writes to `DIR`:
+`build` looks up the commit each model's tag names and checks every file's
+sha256 at that commit.
 
-- `<engine>.<version>/`: `engine_config.json`, `engine_config.yaml` and `models/`;
+- **Without `--bundle-models`:** a file in Git LFS (every large one) is
+  checked against the sha256 the Hub reports for it, and only the small files
+  are downloaded.
+- **With `--bundle-models`:** every file is downloaded.
+
+It writes to `DIR`:
+
+- `<engine>.<version>/`: `engine_config.json` and `engine_config.yaml`, with
+  `models/` when built with `--bundle-models`;
 - `<engine>.<version>.engine.json`: the descriptor DocAPI registers (name,
   version, description, definition);
 - `<engine>.<version>.build.json`: where each file came from (repo, tag,
-  commit, file in the repo, sha256), the MetaKat commit and the lock's sha256;
+  commit, file in the repo, sha256), whether the models are in the bundle, the
+  MetaKat commit and the lock's sha256;
 - with `--zip`, `<engine>.<version>.zip`: the bundle's contents, as workers
   download them.
 
-`--link` hard-links the files from the Hugging Face cache instead of copying
-them, when both are on one file system.
+With `--bundle-models`, `--link` hard-links the files from the Hugging Face
+cache instead of copying them, when both are on one file system.
 
 ### Uploading to DocAPI
 
 `--upload` publishes each bundle right after it is built, one engine at a
 time, so a run of many engines needs the space of one:
 
-1. a version DocAPI already has with its files is skipped before anything is
-   downloaded; one it has with another description or definition stops the
-   run: a released version never changes;
-2. the bundle is built and zipped;
+1. a version DocAPI already has is skipped before anything is downloaded
+   (with `--bundle-models`, only once its files are uploaded). One it has with
+   another description or definition stops the run, because a released
+   version never changes.
+   - A version uploaded before with its models in the bundle has a definition
+     with bundle paths, so it cannot be published again with `hf://`
+     references. Build it with `--bundle-models`, or register a new version.
+2. the bundle is built, and zipped with `--bundle-models`;
 3. the version is created in DocAPI from the descriptor, inactive and not
    default: activating a version deactivates the other versions of its name,
    which is a deployment's decision (`--activate` does it). Pipeline engines
    are created public, the shared OCR private;
-4. the ZIP is uploaded, streamed from disk;
+4. with `--bundle-models`, the ZIP is uploaded, streamed from disk; without it
+   the engine stays without files, and its definition is all DocAPI holds;
 5. with `--cleanup`, the bundle and its ZIP are deleted; the `.engine.json`
    and `.build.json` records stay.
 
@@ -187,7 +219,9 @@ once, and is not cleaned.
 
 ```bash
 DOCAPI_API_KEY=... python -m metakat.engine_registry build --all --output-dir DIR \
-    --cache-dir HF_CACHE --link --upload --docapi-url https://... --cleanup
+    --upload --docapi-url https://... --cleanup                    # models from Hugging Face
+DOCAPI_API_KEY=... python -m metakat.engine_registry build --all --output-dir DIR \
+    --cache-dir HF_CACHE --bundle-models --link --upload --docapi-url https://... --cleanup
 ```
 
 ## Adding an engine version

@@ -2,15 +2,23 @@
 
     python -m metakat.engine_registry list
     python -m metakat.engine_registry lock <name> <version> | --all
-    python -m metakat.engine_registry build <name>[@<version>] ... | --all --output-dir DIR [--zip] [--cache-dir DIR] [--link]
-        [--upload --docapi-url URL [--docapi-api-key-file FILE] [--activate] [--cleanup]]
+    python -m metakat.engine_registry build <name>[@<version>] ... | --all --output-dir DIR [--zip] [--cache-dir DIR]
+        [--bundle-models [--link]] [--upload --docapi-url URL [--docapi-api-key-file FILE] [--activate] [--cleanup]]
 
 A build target without a version is the engine's latest version; --all is the
 latest version of every engine. A bundle already in DIR is not built again.
 
+By default a bundle's definition names its model files on Hugging Face
+(`hf://<repo>@<commit>/<path>`), the bundle holds no models, and --upload
+creates the engine in DocAPI without files: workers download the models
+themselves (MetaKat 1.3.0 and newer; the shared OCR also needs DocAPI 1.7.0 or
+newer). --bundle-models puts the models into the bundle and uploads its ZIP,
+as for older workers.
+
 --upload publishes each bundle to DocAPI right after it is built, one engine at
-a time: created inactive (--activate activates it), its ZIP uploaded. A version
-DocAPI has with its files is skipped before anything is downloaded. --cleanup
+a time: created inactive (--activate activates it), with --bundle-models its
+ZIP uploaded. A version DocAPI has already (with its files, with
+--bundle-models) is skipped before anything is downloaded. --cleanup
 then deletes the bundle and its ZIP, so only one engine is on disk at a time;
 also when the engine fails, as it is built again quickly from the cache.
 
@@ -22,6 +30,7 @@ The management key is read from --docapi-api-key-file or DOCAPI_API_KEY.
 See engines/README.md.
 """
 import argparse
+import json
 import logging
 import sys
 from pathlib import Path
@@ -29,8 +38,8 @@ from pathlib import Path
 import os
 import shutil
 
-from metakat.engine_registry.build import BuildError, build, checked, lock, zip_bundle
-from metakat.engine_registry.docapi import UPLOADED, DocAPI, PublishError, publish, read_api_key
+from metakat.engine_registry.build import BuildError, build, checked, hf_resolved, lock, zip_bundle
+from metakat.engine_registry.docapi import CREATED, UPLOADED, DocAPI, PublishError, publish, read_api_key
 from metakat.engine_registry.registry import Registry
 
 
@@ -50,8 +59,12 @@ def main(argv=None) -> int:
     build_parser.add_argument("--output-dir", type=Path, required=True)
     build_parser.add_argument("--zip", action="store_true", help="Also write <name>.<version>.zip")
     build_parser.add_argument("--cache-dir", type=Path, help="Hugging Face cache directory")
+    build_parser.add_argument("--bundle-models", action="store_true",
+                              help="Put the model files into the bundle (and its ZIP) instead of naming them "
+                                   "on Hugging Face, for workers that cannot download them")
     build_parser.add_argument("--link", action="store_true",
-                              help="Hard-link files from the cache instead of copying them, when possible")
+                              help="With --bundle-models, hard-link files from the cache instead of copying "
+                                   "them, when possible")
     build_parser.add_argument("--upload", action="store_true",
                               help="Publish each bundle to DocAPI after building it (implies --zip)")
     _docapi_arguments(build_parser)
@@ -80,6 +93,8 @@ def main(argv=None) -> int:
                 parser.error("build takes either engines (NAME or NAME@VERSION) or --all")
             if (args.cleanup or args.activate) and not args.upload:
                 parser.error("--cleanup and --activate need --upload")
+            if args.link and not args.bundle_models:
+                parser.error("--link needs --bundle-models")
             docapi = DocAPI(args.docapi_url, read_api_key(args.docapi_api_key_file)) if args.upload else None
             return build_all(registry, build_targets(registry, args.targets, args.all), args, docapi)
     except (BuildError, PublishError, ValueError, FileNotFoundError) as error:
@@ -133,12 +148,17 @@ def process(registry: Registry, name: str, version: str, args, docapi=None) -> s
     output_dir = args.output_dir
     bundle = output_dir / f"{name}.{version}"
     archive = output_dir / f"{name}.{version}.zip"
+    with_zip = args.zip or (docapi is not None and args.bundle_models)
     if docapi is not None:
         resolved = checked(registry, name, version)
+        if not args.bundle_models:
+            resolved = hf_resolved(resolved)
         descriptor = resolved.descriptor()
-        if docapi.state(descriptor) == UPLOADED:
+        state = docapi.state(descriptor)
+        if state == UPLOADED or (state == CREATED and not args.bundle_models):
             # Never built again: activating it needs nothing from the bundle.
-            done = "already in DocAPI with its files, not built"
+            done = ("already in DocAPI with its files, not built" if state == UPLOADED
+                    else "already in DocAPI, not built")
             if args.activate:
                 activated = docapi.activate(descriptor["name"], descriptor["version"])
                 done += "; activated" if activated else "; already active"
@@ -146,15 +166,17 @@ def process(registry: Registry, name: str, version: str, args, docapi=None) -> s
     done = []
     try:
         if bundle.exists():
+            _require_mode(output_dir, name, version, args.bundle_models)
             done.append(f"already built in {output_dir}")
-            if (args.zip or docapi is not None) and not archive.exists():
+            if with_zip and not archive.exists():
                 zip_bundle(bundle, archive)
         else:
             build(name, version, output_dir, registry=registry, cache_dir=args.cache_dir,
-                  make_zip=args.zip or docapi is not None, link=args.link)
+                  make_zip=with_zip, link=args.link, bundle_models=args.bundle_models)
             done.append(f"built in {bundle}")
         if docapi is not None:
-            done.append(publish(docapi, resolved, archive, activate=args.activate))
+            done.append(publish(docapi, resolved, archive if args.bundle_models else None,
+                                activate=args.activate))
     except BaseException:
         if args.cleanup:
             # A failed engine must not keep its gigabytes either: the next run builds it again.
@@ -164,6 +186,17 @@ def process(registry: Registry, name: str, version: str, args, docapi=None) -> s
         _remove(output_dir, name, version)
         done.append("bundle and ZIP deleted")
     return "; ".join(done)
+
+
+def _require_mode(output_dir: Path, name: str, version: str, bundle_models: bool) -> None:
+    """A bundle already built must hold its models, or not, as asked."""
+    record = output_dir / f"{name}.{version}.build.json"
+    built_with_models = json.loads(record.read_text(encoding="utf-8")).get("models_in_bundle", True) \
+        if record.exists() else True
+    if built_with_models != bundle_models:
+        raise BuildError(f"{output_dir / f'{name}.{version}'} was built "
+                         f"{'with' if built_with_models else 'without'} its models in the bundle; "
+                         "delete it or build into another directory")
 
 
 def _remove(output_dir: Path, name: str, version: str) -> None:

@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from metakat.hf_reference import download_hf_reference, is_hf_reference
+
 
 Config = dict[str, Any]
 
@@ -107,20 +109,42 @@ def apply_assignments(
 
 def resolve_config_paths(
     config: Mapping[str, Any],
-    base_dir: str | Path,
+    base_dir: str | Path | None,
     *,
     require_within_base: bool = False,
 ) -> Config:
-    """Resolve recognized path fields against one central base directory."""
-    resolved_base = Path(base_dir).resolve()
+    """Resolve recognized path fields against one central base directory.
 
-    def resolve_path(value: Any, location: str) -> str | None:
+    A path field may also hold an `hf://` reference to a Hugging Face repository
+    (see metakat.hf_reference): its files are downloaded into the Hugging Face
+    cache, and the field gets their local path there. Such a path need not lie
+    within the base directory. Without a base directory (an engine without
+    files), every path field must be an `hf://` reference.
+    """
+    resolved_base = Path(base_dir).resolve() if base_dir is not None else None
+
+    def resolve_path(value: Any, location: str, directory: bool) -> str | None:
         if value is None:
             return None
         if not isinstance(value, str) or not value:
             raise ValueError(f"{location} must be a non-empty path string")
+        if is_hf_reference(value):
+            try:
+                return str(download_hf_reference(value, directory=directory))
+            except ValueError as error:
+                raise ValueError(f"{location}: {error}") from error
         path = Path(value)
-        if not path.is_absolute():
+        if resolved_base is None:
+            if not path.is_absolute():
+                raise ValueError(
+                    f"{location} is a relative path ({value}), but the engine has no "
+                    "files to resolve it against"
+                )
+            if require_within_base:
+                raise ValueError(
+                    f"{location} is a local path ({value}), but the engine has no files"
+                )
+        elif not path.is_absolute():
             path = resolved_base / path
         resolved = path.resolve()
         if require_within_base and not resolved.is_relative_to(resolved_base):
@@ -136,11 +160,11 @@ def resolve_config_paths(
             if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
                 raise ValueError(f"{location} must be a list of paths")
             return [
-                resolve_path(item, f"{location}[{index}]")
+                resolve_path(item, f"{location}[{index}]", key.endswith("_dirs"))
                 for index, item in enumerate(value)
             ]
         if key is not None and key.endswith(_PATH_SUFFIXES):
-            return resolve_path(value, location)
+            return resolve_path(value, location, key.endswith("_dir"))
         if isinstance(value, Mapping):
             return {
                 child_key: walk(
@@ -160,12 +184,33 @@ def resolve_config_paths(
     return walk(config, "")
 
 
+def hf_reference_locations(config: Any, location: str = "") -> list[str]:
+    """Where a configuration's path fields hold `hf://` references, by path.
+
+    A job override must not add one: the worker would download whatever it names.
+    """
+    found = []
+    if isinstance(config, Mapping):
+        for key, value in config.items():
+            path = f"{location}.{key}" if location else str(key)
+            if isinstance(key, str) and key.endswith(_PATH_LIST_SUFFIXES) and isinstance(value, list):
+                found.extend(f"{path}[{index}]" for index, item in enumerate(value) if is_hf_reference(item))
+            elif isinstance(key, str) and key.endswith(_PATH_SUFFIXES) and is_hf_reference(value):
+                found.append(path)
+            else:
+                found.extend(hf_reference_locations(value, path))
+    elif isinstance(config, list):
+        for index, value in enumerate(config):
+            found.extend(hf_reference_locations(value, f"{location}[{index}]"))
+    return found
+
+
 def prepare_engine_config(
     base_config: Mapping[str, Any],
     *,
     override: Mapping[str, Any] | None = None,
     assignments: Sequence[Sequence[str]] | None = None,
-    base_dir: str | Path,
+    base_dir: str | Path | None,
     require_within_base: bool = False,
 ) -> Config:
     """Merge, assign, and finally resolve a complete pipeline config."""

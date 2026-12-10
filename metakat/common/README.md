@@ -109,13 +109,21 @@ specify `backend="transformer"` and supply an exported checkpoint.
 
 ### Shared OCR configuration
 
-Build the shared OCR ZIP from the [engine registry](../../engines/README.md#the-shared-ocr)
-(`python -m metakat.engine_registry build <OCR model name> <tag> --output-dir DIR --zip`)
-and publish it in DocAPI as `ocr`, with `active=true`,
-`public=false`, and `default=false`. The worker checks DocAPI at startup and
-before running a job. It uses the most recently uploaded archive among active
-private versions. It caches the extracted files by engine ID and upload
-timestamp, so subsequent jobs pick up a re-upload.
+Publish the shared OCR from the [engine registry](../../engines/README.md#the-shared-ocr)
+(`python -m metakat.engine_registry build <OCR model name>@<tag> --output-dir DIR --upload ...`)
+in DocAPI as `ocr`, with `active=true`, `public=false`, and `default=false`.
+The worker checks DocAPI at startup and before running a job.
+
+- **Without files (the registry's default):** the engine's definition is its
+  `config.json`. Its `model_config_path` is an `hf://` reference
+  ([engine configuration](../README.md)), so the worker downloads the model into
+  its Hugging Face cache. Workers can read engine definitions from DocAPI 1.7.0
+  on.
+- **With a ZIP** (`--bundle-models`, or one made by hand): the worker uses the
+  most recently uploaded archive among active private versions. It caches the
+  extracted files by engine ID and upload timestamp, so subsequent jobs pick up
+  a re-upload.
+- **Both active:** an OCR engine with a ZIP is used before one without files.
 
 The ZIP root contains a `config.json` such as:
 

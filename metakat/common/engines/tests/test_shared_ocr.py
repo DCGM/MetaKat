@@ -113,3 +113,20 @@ def test_missing_device_specific_checkpoint_reports_device_and_path(tmp_path):
     )
     with pytest.raises(FileNotFoundError, match=r"cpu.*weights\.pt\.cpu"):
         ocr.validate_ocr_config(cuda_only_config, tmp_path / "cuda_only", device="cpu")
+
+
+def test_a_model_in_the_hugging_face_cache_finds_its_checkpoint_beside_the_link(tmp_path):
+    # The cache keeps each file as a blob and links to it from the snapshot:
+    # the checkpoint is beside the link, not beside the blob.
+    blobs, snapshot = tmp_path / "blobs", tmp_path / "snapshots" / "c0ffee"
+    blobs.mkdir()
+    snapshot.mkdir(parents=True)
+    for name, blob, content in (("ocr_engine.json", "a1", '{"checkpoint": "weights.pt"}'),
+                                ("weights.pt.cpu", "b2", "cpu")):
+        (blobs / blob).write_text(content)
+        (snapshot / name).symlink_to(blobs / blob)
+
+    options = ocr.validate_ocr_config(
+        {"backend": "ctc", "model_config_path": str(snapshot / "ocr_engine.json")}, None, device="cpu")
+
+    assert options["model_config_path"] == snapshot / "ocr_engine.json"

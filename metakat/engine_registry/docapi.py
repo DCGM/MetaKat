@@ -1,7 +1,8 @@
 """Publish built engine bundles to a DocAPI instance.
 
 An engine version is created in DocAPI from its descriptor (`<name>.<version>.engine.json`),
-then its ZIP is uploaded. A new version is created inactive and not default:
+then its ZIP is uploaded; an engine whose models come from Hugging Face has no
+ZIP and is only created. A new version is created inactive and not default:
 activating a version deactivates the other versions of its name, which is the
 deployment's decision; `activate` does it on request. Pipeline engines are
 created public (users choose them); the shared OCR is not, as the workers look
@@ -144,12 +145,22 @@ class DocAPI:
             self.sleep(delay)
 
 
-def publish(docapi: DocAPI, resolved: Resolved, archive: Path, *, activate: bool = False) -> str:
-    """Create the engine in DocAPI unless it has it, and upload `archive`. Returns what was done."""
+def publish(docapi: DocAPI, resolved: Resolved, archive: Optional[Path], *, activate: bool = False) -> str:
+    """Create the engine in DocAPI unless it has it, and upload `archive`. Returns what was done.
+
+    Without an archive (its models come from Hugging Face) the engine is
+    created without files: its definition is all DocAPI holds of it.
+    """
     descriptor = resolved.descriptor()
     name, version = descriptor["name"], descriptor["version"]
     state = docapi.state(descriptor)
-    if state == UPLOADED:
+    if archive is None:
+        if state is None:
+            docapi.create(descriptor, public=resolved.kind != OCR)
+            done = "created without files (models from Hugging Face)"
+        else:
+            done = "already in DocAPI"
+    elif state == UPLOADED:
         done = "already uploaded"
     else:
         if state is None:

@@ -113,6 +113,18 @@ def test_a_version_created_without_files_gets_them(archive):
     assert session.methods() == ["GET", "PUT"]
 
 
+def test_without_an_archive_the_version_is_only_created(archive):
+    session = FakeSession()
+
+    done = publish(_docapi(session), _resolved(kind=OCR), None)
+
+    assert done == "created without files (models from Hugging Face)"
+    assert session.methods() == ["GET", "POST"]
+    assert session.calls[1][2]["public"] is False and session.calls[1][2]["active"] is False
+    assert publish(_docapi(session), _resolved(kind=OCR), None) == "already in DocAPI"
+    assert session.methods() == ["GET", "POST", "GET"]
+
+
 def test_activating_is_asked_for_and_done_once(archive):
     session = FakeSession()
 
@@ -176,13 +188,15 @@ def _registry(tmp_path):
 
 def _args(tmp_path, **flags):
     return types.SimpleNamespace(**{"output_dir": tmp_path / "out", "zip": False, "cache_dir": None,
-                                    "link": False, "activate": False, "cleanup": False, **flags})
+                                    "link": False, "activate": False, "cleanup": False,
+                                    "bundle_models": True, **flags})
 
 
 def _fake_build(monkeypatch):
     built = []
 
-    def build(name, version, output_dir, registry=None, cache_dir=None, make_zip=False, link=False):
+    def build(name, version, output_dir, registry=None, cache_dir=None, make_zip=False, link=False,
+              bundle_models=False):
         built.append((name, version))
         bundle = Path(output_dir) / f"{name}.{version}"
         bundle.mkdir(parents=True)
@@ -228,6 +242,47 @@ def test_activating_an_uploaded_version_does_not_build_it(tmp_path, monkeypatch)
 
     assert built == [] and done.endswith("; activated")
     assert session.engines[("demo", "v1.0.0")]["active"] is True
+
+
+def _fixed_commits(monkeypatch):
+    """hf_resolved without the Hub: every model at COMMIT."""
+    from metakat.engine_registry import build as build_module
+
+    monkeypatch.setattr("metakat.engine_registry.__main__.hf_resolved", lambda resolved: build_module.hf_resolved(
+        resolved, {model.id: COMMIT for model in resolved.models}))
+
+
+COMMIT = "c0ffee" + "0" * 34
+
+
+def test_by_default_an_engine_is_created_with_its_hub_definition_and_no_files(tmp_path, monkeypatch):
+    built = _fake_build(monkeypatch)
+    _fixed_commits(monkeypatch)
+    registry, session = _registry(tmp_path), FakeSession()
+
+    done = process(registry, "demo", "v1.0.0", _args(tmp_path, bundle_models=False), _docapi(session))
+
+    assert built == [("demo", "v1.0.0")] and "created without files" in done
+    assert session.methods() == ["GET", "GET", "POST"]
+    definition = session.calls[2][2]["definition"]
+    assert definition["page_number"]["core"]["model_path"] == f"hf://BUT-FIT/demo-yolo@{COMMIT}/model.pt"
+    assert not (tmp_path / "out" / "demo.v1.0.0.zip").exists()
+
+    # Run again: DocAPI has it, so it is neither built nor changed.
+    done = process(registry, "demo", "v1.0.0", _args(tmp_path, bundle_models=False), _docapi(session))
+    assert built == [("demo", "v1.0.0")] and done == "already in DocAPI, not built"
+
+
+def test_a_version_docapi_has_with_bundle_paths_is_not_given_a_hub_definition(tmp_path, monkeypatch):
+    _fake_build(monkeypatch)
+    _fixed_commits(monkeypatch)
+    registry = _registry(tmp_path)
+    definition = registry.resolve("demo", "v1.0.0").definition
+    session = FakeSession([_engine(definition=definition)])
+
+    with pytest.raises(PublishError, match="another definition"):
+        process(registry, "demo", "v1.0.0", _args(tmp_path, bundle_models=False), _docapi(session))
+    assert session.methods() == ["GET"]
 
 
 # --- failures -----------------------------------------------------------------------

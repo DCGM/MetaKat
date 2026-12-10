@@ -50,6 +50,16 @@ also be set in `worker.env`; protect that file with mode 600 and use single quot
 for literal values containing `$` or `#`. The selected UID/GID must own the data directory. The default
 image account is `10001:10001`. Do not share writable caches between workers.
 
+Engines that name their models on Hugging Face (`hf://` references, the engine
+registry's default) download them into the image's Hugging Face cache,
+`HF_HOME=/data/huggingface`, so they stay in `WORKER_DATA_DIR` across restarts
+and upgrades.
+
+- **Download once:** a model is downloaded on the first job that needs it,
+  once per worker, and engines that use the same model share it.
+- **Private repos:** they need `HF_TOKEN` in `worker.env`. The engine
+  registry's models are public.
+
 ```bash
 docker compose --env-file worker.env -f compose.worker.yml config --quiet
 docker compose --env-file worker.env -f compose.worker.yml up -d

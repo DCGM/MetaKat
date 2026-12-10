@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -244,24 +245,29 @@ OCR_CONFIG_KEYS = frozenset({"backend", "model_config_path", "device", "batch_si
 
 def validate_ocr_config(
     config: Mapping[str, Any],
-    directory: str | Path,
+    directory: str | Path | None,
     *,
     device: str | Any | None = None,
     require_within_base: bool = False,
 ) -> dict[str, Any]:
     """Validate the prepared configuration and return arguments for LineOCREngine.
 
-    Runtime device selection belongs to the MetaKat process rather than the
-    shared OCR archive.
+    `directory` is the OCR engine's directory, or None for an engine without
+    files, whose model comes from a Hugging Face reference (see
+    metakat.hf_reference). Runtime device selection belongs to the MetaKat
+    process rather than the shared OCR engine.
     """
-    directory = Path(directory).resolve()
-    config = require_config_mapping(config, f"Shared OCR configuration in {directory}")
-    require_known_keys(config, OCR_CONFIG_KEYS, f"Shared OCR configuration in {directory}")
+    directory = Path(directory).resolve() if directory is not None else None
+    location = f"Shared OCR configuration in {directory}" if directory is not None else "Shared OCR configuration"
+    config = require_config_mapping(config, location)
+    require_known_keys(config, OCR_CONFIG_KEYS, location)
     engine_root = directory if require_within_base else None
     model_config_path = config.get("model_config_path")
     if not isinstance(model_config_path, str) or not Path(model_config_path).is_absolute():
         raise ValueError("Shared OCR configuration requires a resolved model_config_path")
-    model_config = Path(model_config_path).resolve()
+    # Absolute but not resolved: in the Hugging Face cache the file is a link
+    # to a blob, and the checkpoint lies beside the link, not the blob.
+    model_config = Path(os.path.abspath(model_config_path))
     _require_within_engine(model_config, engine_root)
     backend = config.get("backend")
     if backend not in OCR_BACKENDS:
@@ -292,8 +298,6 @@ def shared_ocr_scope(
 ):
     options = None
     if config is not None:
-        if directory is None:
-            raise ValueError("The OCR engine directory is required with an OCR configuration")
         options = validate_ocr_config(config, directory, device=device)
     token = _shared_ocr_config.set(options)
     try:

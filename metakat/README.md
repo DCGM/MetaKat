@@ -445,6 +445,29 @@ the main pipeline configuration; absolute paths remain absolute. Engines
 receive only their nested, prepared mapping and never resolve paths or load a
 separate configuration file themselves.
 
+Such a field may also name files in a Hugging Face repository:
+
+```yaml
+model_path: hf://BUT-FIT/metakat-page-number-yolo@v1.0.3/last.pt
+text_model_dir: hf://BUT-FIT/metakat-page-type@v1.0.4/mmbert
+model_dir: hf://BUT-FIT/metakat-chapter-title-page-qwen@v1.0.0    # the whole repository
+```
+
+The form is `hf://<owner>/<repo>@<revision>[/<path in the repository>]`.
+
+- **Revision:** required, and a tag or a commit, so the files do not change.
+- **Download:** resolving the configuration downloads the files into the Hugging
+  Face cache (`HF_HOME`, `HF_HUB_CACHE`) and puts their local path into the
+  field. Files already in the cache are not downloaded again, and engines that
+  use one model share its copy.
+- **A `_dir` field** gets the folder named, with its subfolders, or the whole
+  repository.
+- **A `_path` field** gets the file named. The folder that holds the file comes
+  along, with its subfolders, because a model file often names other files
+  beside it, as a PERO OCR configuration names its checkpoint.
+- **Mixing:** `hf://` references and local paths can sit in one configuration.
+  A configuration whose every path is a reference needs no engine directory.
+
 The Python `process_batch()` boundary similarly accepts only the final
 prepared `engine_config`, plus decoded `metakat_data` and `proarc_data`
 objects. YAML/JSON loading, merging, assignments, and path resolution belong
@@ -815,6 +838,16 @@ resolves paths against the downloaded engine directory. Any relative path,
 absolute path, or symlink that resolves outside that directory raises
 `ValueError`, causing the job to finish in the error state. The worker does
 not support command-line-style configuration assignments.
+
+`hf://` references in the engine definition are downloaded into the worker's
+Hugging Face cache instead (in the image, `/data/huggingface`).
+
+- **An engine without files:** if DocAPI holds an engine without files, the
+  worker has no engine directory, and every path in the definition must be an
+  `hf://` reference.
+- **Overrides:** an override may not add `hf://` references, just as it may not
+  set up a local model, because the engine decides which files the worker
+  downloads.
 
 ## Reading ProArc input
 
