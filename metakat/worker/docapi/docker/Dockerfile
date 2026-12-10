@@ -57,5 +57,26 @@ USER 10001:10001
 WORKDIR /tests
 CMD ["python", "-I", "-m", "pytest", "-q", "metakat"]
 
+# vLLM, for engines with a local VLM, in an environment of its own: each vLLM
+# release pins its own torch and CUDA wheels, which differ from MetaKat's. MetaKat
+# never imports it; it starts VLLM_EXECUTABLE as a separate server process
+# (metakat/common/vlm/local_server.py). Nothing of MetaKat is in this stage, so a
+# MetaKat change never rebuilds it. The same base image as runtime, so the
+# environment's Python is where it was built.
+FROM python:3.12-slim-bookworm AS vllm-env
+ENV PIP_NO_CACHE_DIR=1
+COPY metakat/worker/docapi/docker/requirements-vllm.lock /tmp/requirements-vllm.lock
+RUN python -m venv /opt/vllm \
+    && /opt/vllm/bin/python -m pip install -r /tmp/requirements-vllm.lock \
+    && /opt/vllm/bin/python -m pip check \
+    && rm /tmp/requirements-vllm.lock
+
+# The worker with vLLM: the production image plus /opt/vllm, so its layers below
+# this one are the production image's.
+FROM runtime AS worker-vllm
+COPY --from=vllm-env /opt/vllm /opt/vllm
+ENV VLLM_EXECUTABLE=/opt/vllm/bin/vllm
+LABEL org.opencontainers.image.title="MetaKat worker with vLLM"
+
 # The default build target is always the production image.
 FROM runtime AS worker

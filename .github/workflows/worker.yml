@@ -41,7 +41,12 @@ jobs:
           echo "docapi=$(git rev-parse HEAD:libs/DocAPI)" >> "$GITHUB_OUTPUT"
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - name: Make room for CUDA wheels
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        run: |
+          # Two images of CUDA wheels: the worker and its vLLM variant.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force
+          df -h /
       - name: Build test image
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -79,6 +84,37 @@ jobs:
           docker run --rm --network none metakat-worker:release --version | grep -F "metakat $VERSION ("
           docker run --rm -i --network none metakat-worker:release python - "$VERSION" \
             < metakat/worker/docapi/docker/check_outputs.py
+      - name: Build vLLM image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DOCAPI_COMMIT: ${{ steps.version.outputs.docapi }}
+          BUILD_DATE: ${{ steps.version.outputs.created }}
+        run: |
+          # The test image is not needed any more; the runner's disk is tight.
+          docker rmi metakat-worker:test
+          df -h / /var/lib/docker
+          docker build --target worker-vllm -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:release-vllm \
+            --build-arg VERSION="$VERSION" --build-arg COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg DOCAPI_COMMIT="$DOCAPI_COMMIT" --build-arg BUILD_DATE="$BUILD_DATE" .
+          df -h / /var/lib/docker
+      - name: Check vLLM image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The production image's layers, then only its own.
+          python - <<'PY'
+          import json, subprocess
+          layers = lambda image: json.loads(subprocess.check_output(
+              ["docker", "image", "inspect", "--format", "{{json .RootFS.Layers}}", image]))
+          base, vllm = layers("metakat-worker:release"), layers("metakat-worker:release-vllm")
+          assert vllm[:len(base)] == base and len(vllm) > len(base), "the vLLM image must extend the production image"
+          PY
+          # vLLM starts from its own environment, without a GPU; serving needs one.
+          docker run --rm --network none metakat-worker:release-vllm sh -c '"$VLLM_EXECUTABLE" --version'
+          # MetaKat's environment is the production image's.
+          docker run --rm --network none metakat-worker:release-vllm --version | grep -F "metakat $VERSION ("
+          docker run --rm -i --network none metakat-worker:release-vllm python - "$VERSION" \
+            < metakat/worker/docapi/docker/check_outputs.py
       - name: Publish tagged release to GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -86,14 +122,19 @@ jobs:
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/metakat-worker"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if docker manifest inspect "$IMAGE:v$VERSION" >/dev/null 2> /tmp/manifest-error; then
-            echo "Release already exists; choose a new version" >&2
-            exit 1
-          elif ! grep -Eq 'manifest unknown|no such manifest' /tmp/manifest-error; then
-            cat /tmp/manifest-error >&2
-            exit 1
-          fi
+          for TAG in "v$VERSION" "v$VERSION-vllm"; do
+            if docker manifest inspect "$IMAGE:$TAG" >/dev/null 2> /tmp/manifest-error; then
+              echo "Release $TAG already exists; choose a new version" >&2
+              exit 1
+            elif ! grep -Eq 'manifest unknown|no such manifest' /tmp/manifest-error; then
+              cat /tmp/manifest-error >&2
+              exit 1
+            fi
+          done
+          # Each tag of the production image has its -vllm counterpart.
           for TAG in "v$VERSION" "v${VERSION%.*}" "v${VERSION%%.*}" latest; do
             docker tag metakat-worker:release "$IMAGE:$TAG"
             docker push "$IMAGE:$TAG"
+            docker tag metakat-worker:release-vllm "$IMAGE:$TAG-vllm"
+            docker push "$IMAGE:$TAG-vllm"
           done

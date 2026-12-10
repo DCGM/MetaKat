@@ -1,0 +1,7 @@
+# The roots of the vLLM image's own environment (/opt/vllm), resolved apart from
+# MetaKat's: each vLLM release pins its own torch and CUDA wheels, which differ
+# from requirements.lock's. Resolve for the image's Python and platform with
+#   uv pip compile requirements-vllm.in --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 -o requirements-vllm.lock
+# and validate local-VLM engine jobs on a GPU before committing a new lock.
+vllm==0.24.0

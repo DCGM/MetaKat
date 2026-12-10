@@ -97,7 +97,29 @@ from 1.0 they require a major bump. Worker, engine and DocAPI versions are
 independent. GHCR gets full versions and floating major/minor/latest aliases;
 production should pin a release digest. A release must be on main and pass CI.
 
-The first planned image is `ghcr.io/dcgm/metakat-worker:v1.0.0`; it exists only
-after the release tag workflow succeeds. This setup does not migrate a running
-worker. The image supports API-backed VLM engines; local vLLM and optional
-FlashAttention are not included.
+## Two images
+
+Every release publishes two images from one workflow:
+
+- `ghcr.io/dcgm/metakat-worker:vX.Y.Z`, the worker. It runs every engine whose
+  VLM is behind an API (OpenRouter, OpenAI) and every engine without a VLM.
+- `ghcr.io/dcgm/metakat-worker:vX.Y.Z-vllm`, the same image plus vLLM, which
+  also runs engines with a local VLM (`article.vlm`, `chapter.vlm`). Its tags
+  follow the worker's: `vX.Y-vllm`, `vX-vllm`, `latest-vllm`.
+
+The vLLM image is the worker image with one more layer: vLLM in an environment
+of its own, `/opt/vllm`, and `VLLM_EXECUTABLE=/opt/vllm/bin/vllm`. MetaKat never
+imports vLLM; it starts `VLLM_EXECUTABLE serve` as a separate process on
+127.0.0.1 while a local-VLM stage runs (`metakat/common/vlm/local_server.py`).
+The environments are separate because each vLLM release pins its own PyTorch
+and CUDA wheels, which differ from MetaKat's: `requirements-vllm.lock` holds
+vLLM 0.24.0 with PyTorch 2.11.0 / CUDA 13.0, beside MetaKat's PyTorch 2.13.0 /
+CUDA 12.9. Its stage, `vllm-env`, contains nothing of MetaKat, so a MetaKat
+change never rebuilds it. The two images share every layer below the vLLM one,
+in GHCR and on a machine that pulls both; the vLLM layer adds about 5 GB. The
+host driver must support CUDA 13.0 for it. CI has no GPU: it checks that vLLM
+starts its command line, while serving a model is validated on a GPU before a
+release. Optional FlashAttention is in neither image.
+
+Build it locally with `--target worker-vllm`. The `VLLM_*` settings in
+`worker.env.example` tune it.
