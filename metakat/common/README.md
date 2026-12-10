@@ -30,9 +30,13 @@ physical units. `metakat.common.page_geometry` converts between them:
   `HEIGHT`, `None` when it has none.
 
 Every engine that gives out a box found in the ALTO converts it with the page's
-`AltoToImage`: the biblio and TOC VLM engines, the article-opening destination,
+`AltoToImage`: the biblio VLM engines (prompts, local monograph and periodical),
+the TOC extraction VLM engines, the article- and chapter-opening destinations,
 the page-number ALTO recovery, and `EngineYOLOALTO`, whose boxes the aligner
-scales to the ALTO to find their words.
+scales to the ALTO to find their words. An engine takes the image's size from
+what it already has rather than opening the image again: the binder's page
+dimensions, the detector's result, or `VLMImage.original_dimensions` of the
+image it sent to the model.
 
 ## Runtime device selection
 

@@ -3,12 +3,13 @@ import logging
 from collections.abc import Mapping
 from dataclasses import replace
 
-from metakat.common.models import AltoRefs, BoundingBox, DetectionEvidence
+from metakat.common.models import AltoRefs, DetectionEvidence
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMPrompt, VLMResponseError
 from metakat.common.vlm.local_server import serve
 from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.toc.engines.core.article_metadata import objects
 from metakat.toc.engines.core.models import DestinationEntry, TocTitleVersion
+from metakat.toc.engines.core.pipeline_utils import toc_page_to_image
 from metakat.toc.engines.core.toc_destination.engine_vlm_article_opening import (
     line24_image,
     read_ocr,
@@ -181,6 +182,8 @@ class TocDestinationEngineVLMChapterOpening:
             return ()
 
         alto = ALTOReader().read(str(page.alto_path))
+        # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
+        to_image = toc_page_to_image(page, alto)
         aligned = _destination_text_aligner().align_pages(
             [alto],
             {"titles": [anchor_text for _, anchor_text, _, _, _, _ in candidates]},
@@ -197,13 +200,7 @@ class TocDestinationEngineVLMChapterOpening:
         ):
             region = regions.get(ordinal)
             geometry = None if region is None else region.alto_geometry
-            bbox = None
-            if geometry is not None:
-                sx = sy = 1.0
-                if page.image_dimensions is not None and page.alto_dimensions is not None:
-                    sx = page.image_dimensions.width / page.alto_dimensions.width
-                    sy = page.image_dimensions.height / page.alto_dimensions.height
-                bbox = BoundingBox(geometry.x * sx, geometry.y * sy, geometry.width * sx, geometry.height * sy)
+            bbox = None if geometry is None else to_image.box(geometry)
             anchor_alto = AltoRefs.from_words(None if region is None else region.words)
 
             title_ev = None

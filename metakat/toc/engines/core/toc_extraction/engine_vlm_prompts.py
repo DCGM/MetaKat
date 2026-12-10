@@ -200,7 +200,8 @@ class TocExtractionEngineVLMPrompts:
         entries = [entry for entry in reply.get("entries") or () if isinstance(entry, Mapping)]
         return entries_to_toc_base(
             entries, alto_pages, keys, self.confidence, reports=(report,),
-            to_image=[toc_page_to_image(page, alto_page) for page, alto_page in zip(pages, alto_pages)],
+            to_image=[toc_page_to_image(page, alto_page, image)
+                      for page, alto_page, image in zip(pages, alto_pages, images)],
         )
 
     def _report(self, report: VLMCallReport, page_keys: Sequence[str]) -> VLMCallReport:

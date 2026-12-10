@@ -76,7 +76,7 @@ from metakat.biblio.engines.core.models import (
     container_values,
 )
 from metakat.common.models import AgentRole, AltoRefs, DetectionEvidence
-from metakat.common.page_geometry import AltoToImage, alto_page_dimensions, read_image_dimensions
+from metakat.common.page_geometry import AltoToImage, alto_page_dimensions
 from metakat.common.vlm import (
     VLMCallReport,
     VLMClient,
@@ -223,10 +223,11 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
             "page_count": len(span),
             "schema": json.dumps(self.schema, ensure_ascii=False, indent=2),
         })
+        images = [VLMImage.from_file(page.image, self.vlm_config.image_preprocessing, page.alto) for page in span]
         try:
             answer = client.request(
                 prompts,
-                [VLMImage.from_file(page.image, self.vlm_config.image_preprocessing, page.alto) for page in span],
+                images,
                 self.schema,
                 request_id=request_id,
             )
@@ -238,8 +239,10 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
         # Per JSON path, the page of the span the value is printed on, and its words there.
         with_alto = [(page, alto_page) for page, alto_page in zip(span, alto_pages) if alto_page is not None]
         # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
+        image_by_key = {page.page_key: image for page, image in zip(span, images)}
         to_image = {
-            page.page_key: AltoToImage.for_page(read_image_dimensions(page.image), alto_page_dimensions(alto_page))
+            page.page_key: AltoToImage.for_page(
+                image_by_key[page.page_key].original_dimensions, alto_page_dimensions(alto_page))
             for page, alto_page in with_alto
         }
         located: dict[tuple, tuple[str, Any]] = {

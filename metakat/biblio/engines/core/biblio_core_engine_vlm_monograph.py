@@ -41,7 +41,7 @@ from metakat.biblio.engines.core.models import (
     BiblioSpanResult,
     merge_span,
 )
-from metakat.common.models import AltoRefs, BoundingBox, DetectionEvidence
+from metakat.common.models import AltoRefs, DetectionEvidence
 from metakat.common.vlm import (
     VLMCallReport,
     VLMClient,
@@ -57,6 +57,7 @@ from metakat.common.vlm.image_preprocessing import (
 )
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMImageSize
+from metakat.common.page_geometry import AltoToImage, alto_page_dimensions
 from metakat.common.vlm.word_regions import words_region
 from metakat.engine_config import require_known_keys
 
@@ -200,6 +201,8 @@ class BiblioCoreEngineVLMMonograph(BiblioCoreEngine):
         reply = answer.data
         report = self._report(answer.report, page.page_key)
         located = self._locate(alto_page, reply)
+        # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
+        to_image = AltoToImage.for_page(image.original_dimensions, alto_page_dimensions(alto_page))
 
         def evidence(path: tuple, text: Optional[str]) -> Optional[DetectionEvidence]:
             if text is None or not text.strip():
@@ -209,9 +212,7 @@ class BiblioCoreEngineVLMMonograph(BiblioCoreEngine):
             return DetectionEvidence(
                 text=text.strip(),
                 confidence=self.confidence,
-                bbox=None if geometry is None else BoundingBox(
-                    geometry.x, geometry.y, geometry.width, geometry.height
-                ),
+                bbox=None if geometry is None else to_image.box(geometry),
                 page_key=page.page_key,
                 alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),
             )

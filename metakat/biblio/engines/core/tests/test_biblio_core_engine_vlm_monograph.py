@@ -6,6 +6,7 @@ from unittest import mock
 import pytest
 from PIL import Image
 
+from metakat.common.models import BoundingBox
 from metakat.biblio.engines.core import biblio_core_engine_vlm_monograph as module
 from metakat.biblio.engines.core.biblio_core_engine_vlm_monograph import (
     BiblioCoreEngineVLMMonograph,
@@ -197,3 +198,19 @@ def test_config_validation_and_registry_resolution():
 
     engine = load_biblio_core_engine(_config())
     assert isinstance(engine, BiblioCoreEngineVLMMonograph)
+
+
+def test_boxes_are_in_pixels_of_an_image_of_another_size(tmp_path):
+    # The ALTO describes the page at 1000x1500; at half the image size the
+    # title's box is half the one on the full-size image.
+    reply = {"titleInfo": [{"title": "BABIČKA", "lang": "cze"}], "pageKind": "titlePage"}
+    boxes = []
+    for size, folder in (((1000, 1500), "full"), ((500, 750), "half")):
+        (tmp_path / folder).mkdir()
+        engine = BiblioCoreEngineVLMMonograph(_config(), client=_Endpoint(reply).client())
+        with mock.patch.object(module, "serve", _fake_serve):
+            result = engine.process([(_page(tmp_path / folder, image_size=size),)])
+        boxes.append(result.spans[0].reading.title_infos[0].title.bbox)
+
+    full, half = boxes
+    assert half == BoundingBox(full.x / 2, full.y / 2, full.width / 2, full.height / 2)

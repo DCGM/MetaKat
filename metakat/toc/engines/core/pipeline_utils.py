@@ -15,15 +15,19 @@ from metakat.common.page_geometry import (
 from metakat.schemas.base_objects import ChapterType
 
 
-def toc_page_to_image(page: Any, alto_page: Any = None) -> AltoToImage:
+def toc_page_to_image(page: Any, alto_page: Any = None, image: Any = None) -> AltoToImage:
     """The ALTO-to-image conversion of a TocPageInput's boxes.
 
-    Uses the sizes the binder gave the page, else reads the image's header
-    and the parsed ALTO page (alto_page) for the missing one.
+    Uses the sizes the binder gave the page; a missing one is taken from the
+    image the engine already read (image, a VLMImage) and the parsed ALTO page
+    (alto_page), and only as the last resort from the image's header.
     """
-    image = page.image_dimensions or read_image_dimensions(page.image_path)
-    alto = page.alto_dimensions or alto_page_dimensions(alto_page)
-    return AltoToImage.for_page(image, alto)
+    image = (
+        page.image_dimensions
+        or (None if image is None else image.original_dimensions)
+        or read_image_dimensions(page.image_path)
+    )
+    return AltoToImage.for_page(image, page.alto_dimensions or alto_page_dimensions(alto_page))
 
 
 def load_chapter_label_mapping(

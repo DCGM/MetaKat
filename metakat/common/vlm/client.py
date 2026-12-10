@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any, Optional
 from xml.etree import ElementTree
 
+from metakat.common.models import PageDimensions
 from metakat.common.vlm.image_preprocessing import ImagePreprocessing, smallest_text_height
 from metakat.common.vlm.local_server import LocalModelConfig
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize, VLMPricing, attempt
@@ -208,6 +209,11 @@ class VLMImage:
 
     data_url: str
     size: Optional[VLMImageSize] = None
+
+    @property
+    def original_dimensions(self) -> Optional[PageDimensions]:
+        """The image's size before preprocessing, as read from its file; None for one not read from a file."""
+        return None if self.size is None else PageDimensions(*self.size.original)
 
     @classmethod
     def from_file(
