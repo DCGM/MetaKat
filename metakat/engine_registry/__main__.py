@@ -11,7 +11,12 @@ latest version of every engine. A bundle already in DIR is not built again.
 --upload publishes each bundle to DocAPI right after it is built, one engine at
 a time: created inactive (--activate activates it), its ZIP uploaded. A version
 DocAPI has with its files is skipped before anything is downloaded. --cleanup
-then deletes the bundle and its ZIP, so only one engine is on disk at a time.
+then deletes the bundle and its ZIP, so only one engine is on disk at a time;
+also when the engine fails, as it is built again quickly from the cache.
+
+The run stops at the first engine that fails (--keep-going goes on with the
+others) and ends with what was done, what failed and what was not started.
+A run can be repeated: it does only what is missing.
 The management key is read from --docapi-api-key-file or DOCAPI_API_KEY.
 
 See engines/README.md.
@@ -53,7 +58,9 @@ def main(argv=None) -> int:
     build_parser.add_argument("--activate", action="store_true",
                               help="Activate each uploaded version, which deactivates the other versions of its name")
     build_parser.add_argument("--cleanup", action="store_true",
-                              help="Delete each bundle and its ZIP once uploaded (needs --upload)")
+                              help="Delete each bundle and its ZIP once uploaded, or when it fails (needs --upload)")
+    build_parser.add_argument("--keep-going", action="store_true",
+                              help="Go on with the other engines after one fails")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -74,8 +81,7 @@ def main(argv=None) -> int:
             if (args.cleanup or args.activate) and not args.upload:
                 parser.error("--cleanup and --activate need --upload")
             docapi = DocAPI(args.docapi_url, read_api_key(args.docapi_api_key_file)) if args.upload else None
-            for name, version in build_targets(registry, args.targets, args.all):
-                print(f"{name} {version}: {process(registry, name, version, args, docapi)}")
+            return build_all(registry, build_targets(registry, args.targets, args.all), args, docapi)
     except (BuildError, PublishError, ValueError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -87,6 +93,38 @@ def _docapi_arguments(parser) -> None:
                         help="The DocAPI instance, e.g. https://metakat.smart.lib.cas.cz (default: DOCAPI_URL)")
     parser.add_argument("--docapi-api-key-file", type=Path,
                         help="A file holding the DocAPI management API key (default: DOCAPI_API_KEY)")
+
+
+FAILURES = (BuildError, PublishError, ValueError, OSError)
+
+
+def build_all(registry: Registry, targets, args, docapi=None) -> int:
+    """Process each target; stop at the first failure unless args.keep_going. Prints a summary
+    when more than one engine was asked for or one failed; returns the exit code."""
+    done, failed = [], []
+    for index, (name, version) in enumerate(targets):
+        try:
+            result = process(registry, name, version, args, docapi)
+        except FAILURES as error:
+            failed.append((name, version, error))
+            print(f"{name} {version}: FAILED: {error}", file=sys.stderr)
+            if not args.keep_going:
+                not_started = targets[index + 1:]
+                break
+            continue
+        done.append((name, version))
+        print(f"{name} {version}: {result}")
+    else:
+        not_started = []
+    if len(targets) > 1 or failed:
+        print(f"\n{len(done)} done, {len(failed)} failed, {len(not_started)} not started")
+        for name, version, error in failed:
+            print(f"  failed: {name} {version}: {error}")
+        for name, version in not_started:
+            print(f"  not started: {name} {version}")
+        if failed:
+            print("Run the same command again: it does only what is missing.")
+    return 1 if failed else 0
 
 
 def process(registry: Registry, name: str, version: str, args, docapi=None) -> str:
@@ -106,21 +144,33 @@ def process(registry: Registry, name: str, version: str, args, docapi=None) -> s
                 done += "; activated" if activated else "; already active"
             return done
     done = []
-    if bundle.exists():
-        done.append(f"already built in {output_dir}")
-        if (args.zip or docapi is not None) and not archive.exists():
-            zip_bundle(bundle, archive)
-    else:
-        build(name, version, output_dir, registry=registry, cache_dir=args.cache_dir,
-              make_zip=args.zip or docapi is not None, link=args.link)
-        done.append(f"built in {bundle}")
-    if docapi is not None:
-        done.append(publish(docapi, resolved, archive, activate=args.activate))
+    try:
+        if bundle.exists():
+            done.append(f"already built in {output_dir}")
+            if (args.zip or docapi is not None) and not archive.exists():
+                zip_bundle(bundle, archive)
+        else:
+            build(name, version, output_dir, registry=registry, cache_dir=args.cache_dir,
+                  make_zip=args.zip or docapi is not None, link=args.link)
+            done.append(f"built in {bundle}")
+        if docapi is not None:
+            done.append(publish(docapi, resolved, archive, activate=args.activate))
+    except BaseException:
         if args.cleanup:
-            shutil.rmtree(bundle)
-            archive.unlink()
-            done.append("bundle and ZIP deleted")
+            # A failed engine must not keep its gigabytes either: the next run builds it again.
+            _remove(output_dir, name, version)
+        raise
+    if args.cleanup:
+        _remove(output_dir, name, version)
+        done.append("bundle and ZIP deleted")
     return "; ".join(done)
+
+
+def _remove(output_dir: Path, name: str, version: str) -> None:
+    """Delete the bundle of `name version`, its ZIP and an unfinished build; keep the records."""
+    for directory in (output_dir / f"{name}.{version}", output_dir / f".{name}.{version}.partial"):
+        shutil.rmtree(directory, ignore_errors=True)
+    (output_dir / f"{name}.{version}.zip").unlink(missing_ok=True)
 
 
 def build_targets(registry: Registry, targets, build_all: bool) -> list:

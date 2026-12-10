@@ -14,6 +14,10 @@ as it is.
 The ZIP is streamed, never read into memory: bundles with a vision-language
 model are many gigabytes.
 
+A request that can be repeated (a lookup, an upload, activating) is retried
+after a lost connection, a timeout or a server error (5xx), RETRY_DELAYS apart;
+a client error (4xx) fails at once. Uploading the files again replaces them.
+
 DocAPI's routes (management key, `X-API-Key`):
     GET   /v1/engines?name=&version=&show_definition=true
     POST  /v1/admin/engines
@@ -23,12 +27,19 @@ DocAPI's routes (management key, `X-API-Key`):
 from __future__ import annotations
 
 import io
+import logging
 import os
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
 from metakat.engine_registry.registry import OCR, Resolved
+
+logger = logging.getLogger(__name__)
+
+# Seconds to wait before each retry of a request that failed for a reason that may pass.
+RETRY_DELAYS = (10, 30)
 
 # Seconds to connect, and to wait for a response: DocAPI answers an upload
 # only once it has stored and checked the whole archive.
@@ -45,7 +56,8 @@ class PublishError(RuntimeError):
 
 
 class DocAPI:
-    def __init__(self, url: str, api_key: str, session: Any = None):
+    def __init__(self, url: str, api_key: str, session: Any = None, *, retry_delays=RETRY_DELAYS,
+                 sleep=time.sleep):
         if not url:
             raise PublishError("The DocAPI URL is required to upload")
         if not api_key:
@@ -55,13 +67,16 @@ class DocAPI:
             session = requests.Session()
         self.url = url.rstrip("/")
         self.session = session
+        self.retry_delays = tuple(retry_delays)
+        self.sleep = sleep
         self.session.headers.update({"X-API-Key": api_key})
 
     # ------------------------------------------------------------- reading
     def find(self, name: str, version: str) -> Optional[Dict[str, Any]]:
         """The engine `name version` as DocAPI has it, with its definition, or None."""
-        response = self.session.get(f"{self.url}/v1/engines", timeout=TIMEOUT,
-                                    params={"name": name, "version": version, "show_definition": "true"})
+        response = self._repeatable(f"Looking up {name} {version}", lambda: self.session.get(
+            f"{self.url}/v1/engines", timeout=TIMEOUT,
+            params={"name": name, "version": version, "show_definition": "true"}))
         _require_ok(response, f"Looking up {name} {version}")
         engines = [engine for engine in response.json().get("data") or []
                    if engine.get("name") == name and engine.get("version") == version]
@@ -88,12 +103,15 @@ class DocAPI:
         _require_ok(response, f"Creating {descriptor['name']} {descriptor['version']}")
 
     def upload_files(self, name: str, version: str, archive: Path) -> None:
-        body = _MultipartFile(Path(archive), field="file")
-        try:
-            response = self.session.put(f"{self.url}/v1/admin/engines/{name}/{version}/files", data=body,
+        def put():
+            body = _MultipartFile(Path(archive), field="file")    # a new one for each attempt
+            try:
+                return self.session.put(f"{self.url}/v1/admin/engines/{name}/{version}/files", data=body,
                                         headers={"Content-Type": body.content_type}, timeout=TIMEOUT)
-        finally:
-            body.close()
+            finally:
+                body.close()
+
+        response = self._repeatable(f"Uploading the files of {name} {version}", put)
         _require_ok(response, f"Uploading the files of {name} {version}")
 
     def activate(self, name: str, version: str) -> bool:
@@ -101,10 +119,29 @@ class DocAPI:
         engine = self.find(name, version)
         if engine is not None and engine.get("active"):
             return False
-        response = self.session.patch(f"{self.url}/v1/admin/engines/{name}/{version}", json={"active": True},
-                                      timeout=TIMEOUT)
+        response = self._repeatable(f"Activating {name} {version}", lambda: self.session.patch(
+            f"{self.url}/v1/admin/engines/{name}/{version}", json={"active": True}, timeout=TIMEOUT))
         _require_ok(response, f"Activating {name} {version}")
         return True
+
+
+    def _repeatable(self, action: str, send):
+        """`send()`, again after each of retry_delays when it fails for a reason that may pass.
+        Only for requests that do the same when repeated."""
+        import requests
+
+        for attempt, delay in enumerate((*self.retry_delays, None), start=1):
+            try:
+                response = send()
+                reason = f"HTTP {response.status_code}" if response.status_code >= 500 else None
+            except (requests.ConnectionError, requests.Timeout) as error:
+                if delay is None:
+                    raise PublishError(f"{action} failed: {error}") from error
+                response, reason = None, type(error).__name__
+            if reason is None or delay is None:
+                return response
+            logger.warning("%s failed (%s, attempt %d), retrying in %d s", action, reason, attempt, delay)
+            self.sleep(delay)
 
 
 def publish(docapi: DocAPI, resolved: Resolved, archive: Path, *, activate: bool = False) -> str:

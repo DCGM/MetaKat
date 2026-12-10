@@ -123,7 +123,7 @@ python -m metakat.engine_registry list
 python -m metakat.engine_registry lock <engine> <version>       # or --all
 python -m metakat.engine_registry build <engine>[@<version>] ... --output-dir DIR \
     [--zip] [--cache-dir HF_CACHE] [--link] \
-    [--upload --docapi-url URL [--docapi-api-key-file FILE] [--activate] [--cleanup]]
+    [--upload --docapi-url URL [--docapi-api-key-file FILE] [--activate] [--cleanup] [--keep-going]]
 python -m metakat.engine_registry build --all --output-dir DIR ...
 ```
 
@@ -163,6 +163,21 @@ time, so a run of many engines needs the space of one:
 4. the ZIP is uploaded, streamed from disk;
 5. with `--cleanup`, the bundle and its ZIP are deleted; the `.engine.json`
    and `.build.json` records stay.
+
+When an engine fails:
+
+- a lookup, the upload or the activation is retried twice, 10 and 30 s
+  apart, after a lost connection, a timeout or a server error (5xx); a client
+  error (4xx, e.g. a wrong key) fails at once;
+- the run stops (`--keep-going` goes on with the other engines) and ends with
+  what was done, what failed and why, and what was not started;
+- with `--cleanup` the failed engine's bundle and ZIP are deleted too: the
+  next run builds it again from the cache in seconds;
+- a version created in DocAPI before its upload failed stays there, inactive
+  and without files: DocAPI cannot delete an engine, and the next run uploads
+  its files.
+
+Run the same command again: it does only what is missing.
 
 The DocAPI URL is `--docapi-url` or `DOCAPI_URL`; the management API key is
 read from `--docapi-api-key-file` or `DOCAPI_API_KEY`, never given on the

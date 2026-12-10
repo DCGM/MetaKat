@@ -5,9 +5,10 @@ from email.policy import HTTP
 from pathlib import Path
 
 import pytest
+import requests
 import yaml
 
-from metakat.engine_registry.__main__ import process
+from metakat.engine_registry.__main__ import build_all, process
 from metakat.engine_registry.build import lock
 from metakat.engine_registry.docapi import DocAPI, PublishError, _MultipartFile, publish
 from metakat.engine_registry.registry import OCR, Registry, Resolved
@@ -227,3 +228,90 @@ def test_activating_an_uploaded_version_does_not_build_it(tmp_path, monkeypatch)
 
     assert built == [] and done.endswith("; activated")
     assert session.engines[("demo", "v1.0.0")]["active"] is True
+
+
+# --- failures -----------------------------------------------------------------------
+
+
+class FlakySession(FakeSession):
+    """Uploads that fail first: each item is a status code to answer or an exception to raise."""
+
+    def __init__(self, failures, engines=None):
+        super().__init__(engines)
+        self.failures = list(failures)
+
+    def put(self, url, data=None, headers=None, timeout=None):
+        if self.failures:
+            failure = self.failures.pop(0)
+            data.read()
+            self.calls.append(("PUT", url, None))
+            if isinstance(failure, Exception):
+                raise failure
+            return self._response(failure)
+        return super().put(url, data=data, headers=headers, timeout=timeout)
+
+
+def _flaky(failures, engines=None):
+    session, waits = FlakySession(failures, engines), []
+    return session, DocAPI("https://docapi.example", "secret", session=session, sleep=waits.append), waits
+
+
+def test_an_upload_is_retried_after_a_server_error_or_a_lost_connection(archive):
+    session, docapi, waits = _flaky([503, requests.ConnectionError("reset")], [_engine(files=False)])
+
+    assert publish(docapi, _resolved(), archive) == "uploaded"
+    assert session.methods().count("PUT") == 3 and waits == [10, 30]
+
+
+def test_an_upload_fails_once_the_retries_are_used_up(archive):
+    session, docapi, waits = _flaky([requests.Timeout("slow")] * 3, [_engine(files=False)])
+
+    with pytest.raises(PublishError, match="Timeout|slow"):
+        publish(docapi, _resolved(), archive)
+    assert session.methods().count("PUT") == 3
+
+
+def test_a_client_error_is_not_retried(archive):
+    session, docapi, waits = _flaky([403], [_engine(files=False)])
+
+    with pytest.raises(PublishError, match="HTTP 403"):
+        publish(docapi, _resolved(), archive)
+    assert session.methods().count("PUT") == 1 and waits == []
+
+
+def _two_engines(tmp_path):
+    registry = _registry(tmp_path)
+    (registry.root / "other").mkdir()
+    (registry.root / "other" / "v1.0.0.yaml").write_text(yaml.safe_dump(
+        {"name": "other", "version": "v1.0.0", "description": "Other.",
+         "stages": {"page_number": "page_number/demo"}}), encoding="utf-8")
+    registry = Registry(registry.root)
+    lock(registry, "other", "v1.0.0")
+    return registry
+
+
+@pytest.mark.parametrize("keep_going, started", [(False, ["demo"]), (True, ["demo", "other"])])
+def test_a_failed_engine_stops_the_run_unless_keep_going(tmp_path, monkeypatch, capsys, keep_going, started):
+    built = _fake_build(monkeypatch)
+    registry = _two_engines(tmp_path)
+    _, docapi, _ = _flaky([403])
+
+    code = build_all(registry, [("demo", "v1.0.0"), ("other", "v1.0.0")],
+                     _args(tmp_path, cleanup=True, keep_going=keep_going), docapi)
+
+    assert code == 1 and [name for name, _ in built] == started
+    out = capsys.readouterr().out
+    assert "failed: demo v1.0.0" in out and "Run the same command again" in out
+    assert ("not started: other v1.0.0" in out) != keep_going
+    # The failed engine left nothing behind either.
+    assert not (tmp_path / "out" / "demo.v1.0.0").exists()
+    assert not (tmp_path / "out" / "demo.v1.0.0.zip").exists()
+
+
+def test_without_cleanup_a_failed_engine_is_kept_for_the_next_run(tmp_path, monkeypatch):
+    _fake_build(monkeypatch)
+    registry = _registry(tmp_path)
+    _, docapi, _ = _flaky([403])
+
+    assert build_all(registry, [("demo", "v1.0.0")], _args(tmp_path, keep_going=False), docapi) == 1
+    assert (tmp_path / "out" / "demo.v1.0.0.zip").exists()
