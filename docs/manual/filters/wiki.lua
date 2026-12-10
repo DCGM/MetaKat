@@ -9,9 +9,10 @@ Turns wiki pages into chapters of one document.
 - Table columns get widths from their content, code blocks wrap, and inline code may
   break after `_`, `/`, `.` and `-`.
 - Every table and diagram is numbered and captioned with the heading it stands under, or
-  with the text of a `<!-- pdf:caption ... -->` comment right before it. A paragraph that
-  leads into it with a colon refers to it by number. Short tables float to the top of a
-  page; long ones stay in place and break across pages. A diagram after
+  with the text of a `<!-- pdf:caption ... -->` comment right before it. The paragraph that
+  leads into it with a colon, or the last item of a list that does, refers to it by number;
+  a float without one is reported, as every float must be referred to. Short tables float
+  to the top of a page; long ones stay in place and break across pages. A diagram after
   `<!-- pdf:place b -->` goes to the bottom of a page instead.
 - A page is a chapter or a section (build.py). Its own `##` headings become unnumbered
   subsections, left out of the table of contents, and `###` and deeper become paragraphs
@@ -247,17 +248,26 @@ local function float_of(block)
   end
 end
 
+-- The paragraph that leads into a float: the block before it, or the last paragraph of
+-- the last item when that block is a list.
+local function lead_in(block)
+  if block.t == "Para" or block.t == "Plain" then return block end
+  if (block.t == "BulletList" or block.t == "OrderedList") and #block.content > 0 then
+    local item = block.content[#block.content]
+    local last = item[#item]
+    if last and (last.t == "Para" or last.t == "Plain") then return last end
+  end
+end
+
 -- "... these settings:" before a table becomes "... these settings (Table 9.4):".
 local function refer(para, kind, label)
   local last = para.content[#para.content]
-  if last and last.t == "Str" and last.text:match(".:$") then
-    last.text = last.text:sub(1, -2)
-    para.content:extend({
-      pandoc.Space(),
-      pandoc.RawInline("latex", "(\\hyperref[" .. label .. "]{" .. kind .. "~\\ref*{" .. label .. "}})"),
-      pandoc.Str(":"),
-    })
-  end
+  if not (last and last.t == "Str" and last.text:match(":$")) then return false end
+  last.text = last.text:sub(1, -2)
+  local ref = pandoc.RawInline("latex", "(\\hyperref[" .. label .. "]{" .. kind .. "~\\ref*{" .. label .. "}})")
+  if last.text == "" then para.content:remove() end
+  para.content:extend({ pandoc.Space(), ref, pandoc.Str(":") })
+  return true
 end
 
 -- A table taller than this many lines of text breaks across pages instead of floating.
@@ -326,11 +336,13 @@ end
 
 -- References, tables as LaTeX, and deep headings as bold lead-ins, in one list of blocks.
 local function finish_blocks(blocks)
-  for i = 2, #blocks do
+  for i = 1, #blocks do
     local kind, label = float_of(blocks[i])
-    local previous = blocks[i - 1]
-    if kind and (previous.t == "Para" or previous.t == "Plain") then
-      refer(previous, kind, label)
+    if kind then
+      local para = i > 1 and lead_in(blocks[i - 1])
+      if not (para and refer(para, kind, label)) then
+        io.stderr:write("wiki.lua: " .. kind .. " " .. label .. " has no lead-in ending with a colon\n")
+      end
     end
   end
   local out, i = pandoc.List(), 1

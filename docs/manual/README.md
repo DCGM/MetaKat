@@ -51,8 +51,10 @@ browser; the system Chrome renders the diagrams.
   alone in its paragraph. They are converted to PDF and set to the text width,
   with the alt text as the caption.
 - Every diagram and table is a numbered figure or table, captioned with the
-  heading it stands under. A paragraph that leads into it with a colon gets a
-  reference to it, as in "these settings (Table 9.4):". Diagrams and short
+  heading it stands under. A paragraph that leads into it with a colon, or a
+  list whose last item does, gets a reference to it, as in "these settings
+  (Table 9.4):". Every figure and table needs such a lead-in; the build
+  reports any that has none. Diagrams and short
   tables float to the top of a page; long tables stay in place and break
   across pages.
 - The manual numbers chapters and sections (x.y) only. A wiki page's own
