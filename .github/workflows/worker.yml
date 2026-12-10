@@ -109,8 +109,10 @@ jobs:
           base, vllm = layers("metakat-worker:release"), layers("metakat-worker:release-vllm")
           assert vllm[:len(base)] == base and len(vllm) > len(base), "the vLLM image must extend the production image"
           PY
-          # vLLM starts from its own environment, without a GPU; serving needs one.
-          docker run --rm --network none metakat-worker:release-vllm sh -c '"$VLLM_EXECUTABLE" --version'
+          # vLLM's own environment. Its command line needs a GPU even for --version, which
+          # the runner lacks, so this checks the installation; serving is checked on a GPU.
+          docker run --rm --network none metakat-worker:release-vllm sh -c 'test -x "$VLLM_EXECUTABLE" &&
+            /opt/vllm/bin/python -c "import importlib.metadata as m, torch; print(\"vllm\", m.version(\"vllm\"), \"torch\", torch.__version__); assert torch.version.cuda == \"13.0\", torch.version.cuda"'
           # MetaKat's environment is the production image's.
           docker run --rm --network none metakat-worker:release-vllm --version | grep -F "metakat $VERSION ("
           docker run --rm -i --network none metakat-worker:release-vllm python - "$VERSION" \
