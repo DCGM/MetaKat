@@ -181,9 +181,9 @@ CUDA 12.9. Its stage, `vllm-env`, contains nothing of MetaKat, so a MetaKat
 change never rebuilds it. The two images share `base`, in GHCR and on a machine
 that pulls both; the vLLM layer adds about 9 GB (4 GB to download), and lies below MetaKat's code,
 so a new release reuses it unless vLLM's lock changed. The
-host driver must support CUDA 13.0 for it. CI has no GPU: it checks that vLLM
-starts its command line, while serving a model is validated on a GPU before a
-release. Optional FlashAttention is in neither image.
+host driver must support CUDA 13.0 for it. CI has no GPU: vLLM's command line needs
+one even for `--version`, so CI checks that vLLM is installed with a CUDA 13.0
+PyTorch, while serving a model is validated on a GPU before a release. Optional FlashAttention is in neither image.
 
 Build it locally on `base-vllm` instead of `base`:
 
