@@ -91,3 +91,16 @@ def test_recovery_skips_low_ocr_confidence_noise_specks(tmp_path):
         page, (BoundingBox(400, 0, 200, 100),)
     )
     assert [e.value for e in results] == [7]
+
+
+def test_recovered_boxes_are_in_pixels_of_an_image_of_another_size(tmp_path):
+    # The ALTO page is 1000x1000, the image 500x500: windows and boxes are in
+    # the image's pixels, so the line at ALTO y 950 is found at 475.
+    path = write_alto(tmp_path / "p.xml", [(["12"], 950)])
+    page = PageNumberPostprocessInput("p", PageDimensions(500, 500))
+    results = AltoPageNumberRecovery({"p": str(path)})(
+        page, (BoundingBox(200, 450, 100, 50),)
+    )
+
+    assert [evidence.value for evidence in results] == [12]
+    assert results[0].bbox == BoundingBox(240, 475, 10, 10)

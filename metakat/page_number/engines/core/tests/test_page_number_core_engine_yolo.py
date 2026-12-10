@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from metakat.common.models import AltoRefs, BoundingBox
+from metakat.common.models import AltoRefs, BoundingBox, PageDimensions
 from metakat.page_number.engines.core.ndk_pagination import NdkPageContext
 from metakat.page_number.engines.core.page_number_core_engine_yolo import (
     PageNumberCoreEngineYOLO,
@@ -203,7 +203,7 @@ def test_engine_reports_missing_dimensions_clearly(alignment_page):
     )
     with mock.patch(ALIGNER, return_value=alignment_engine):
         engine = PageNumberCoreEngineYOLO({"name": "page_number_core_engine_yolo"})
-    with pytest.raises(ValueError, match="requires ALTO page dimensions"):
+    with pytest.raises(ValueError, match="requires image or ALTO page dimensions"):
         engine.process(["page-1.jpg"], ["page-1.xml"])
 
 
@@ -313,3 +313,33 @@ def test_one_ndk_flag_disables_the_gap_fill_and_the_final_pass(tmp_path, alignme
             PageNumberCoreEngineYOLO(
                 {"name": "page_number_core_engine_yolo", "postprocess": {"ndk": {"complete_document": True}}}
             )
+
+
+def test_a_number_is_placed_on_the_image_when_the_alto_has_another_size(
+    alignment_page,
+):
+    # The image is 1600x2000 and its ALTO describes it at 800x1000. The
+    # detection near the image's bottom is inside the image, though outside
+    # the ALTO page's size: judged against the image, it is kept.
+    page = alignment_page([("42", 0.9, 1900)], alto_width=800, alto_height=1000)
+    page.image_width, page.image_height = 1600, 2000
+    alignment_engine = mock.Mock()
+    alignment_engine.process.return_value = types.SimpleNamespace(pages=[page])
+    with mock.patch(ALIGNER, return_value=alignment_engine):
+        engine = PageNumberCoreEngineYOLO({"name": "page_number_core_engine_yolo"})
+
+    result = engine.process(["page-1.jpg"], ["page-1.xml"])
+
+    assert result.page_numbers["page-1"].value == 42
+    assert result.page_numbers["page-1"].bbox == BoundingBox(100, 1900, 50, 20)
+
+
+def test_a_page_omitted_by_the_detector_takes_its_image_size(tmp_path, alignment_page):
+    from PIL import Image
+
+    from metakat.page_number.engines.core import page_number_core_engine_yolo as core
+
+    image = tmp_path / "page-2.png"
+    Image.new("RGB", (300, 400)).save(image)
+
+    assert core._page_dimensions("page-2", None, str(image), "unused.xml") == PageDimensions(300, 400)

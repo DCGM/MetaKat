@@ -139,7 +139,7 @@ physical-number representation.
 |---|---|
 | `text` | Complete OCR text covered by an observed detection; empty for a supplied NDK label. |
 | `confidence` | Document support score used for binding precedence and review. With postprocessing enabled, this replaces raw detector confidence; see [Document postprocessing](#document-postprocessing). |
-| `bbox` | `None` for supplied labels. Otherwise selected detection geometry in the aligned page coordinate system, represented by the top-left coordinates `x` and `y` plus `width` and `height`. |
+| `bbox` | `None` for supplied labels. Otherwise selected detection geometry in pixels of the page image, represented by the top-left coordinates `x` and `y` plus `width` and `height`. |
 | `page_key` | Image filename stem of the source page. |
 | `alto` | ID attributes of the ALTO elements holding the detection's words: `TextBlock` (`blocks`), `TextLine` (`lines`) and `String` (`words`), each once, in reading order. IDs are unique only within the page's ALTO file. A level is empty where the ALTO gives its elements no ID - producers differ, and most write IDs on blocks, many on lines, few on words. |
 | `normalized` | Bare parsed or supplied numeral token; use `output_text()` for the complete archive label. |
@@ -349,7 +349,12 @@ After initial selection, all candidates and page dimensions are passed to
 `PageNumberPostprocessor`. Input image and ALTO lists must have equal lengths,
 matching corresponding filename stems, and unique image stems. Aligner output
 is reassembled in input order, and pages omitted by a detector are retained.
-Finite positive ALTO page dimensions are required on every page.
+Every page's dimensions are its image's, as its boxes are in image pixels: the
+size the aligner read, else the image's header. Only a page whose image cannot
+be read falls back to its ALTO page size, and one without either is an input
+error. ALTO lines recovered in postprocessing are converted from ALTO
+coordinates to image pixels (`metakat.common.page_geometry.AltoToImage`), so
+they are compared with the search windows and given out in the same pixels.
 
 ## Document postprocessing
 

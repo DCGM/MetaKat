@@ -12,6 +12,7 @@ from metakat.common.engines.engine_yolo_alto import YOLO_ALTO_CONFIG_KEYS, Engin
 from metakat.engine_config import require_known_keys
 from metakat.common.engines.ocr import load_ocr
 from metakat.common.models import AltoRefs, BoundingBox, PageDimensions
+from metakat.common.page_geometry import read_image_dimensions
 from metakat.page_number.engines.core.ndk_pagination import NdkPageContext
 from metakat.page_number.engines.core.alto_recovery import (
     AltoPageNumberRecovery,
@@ -45,6 +46,39 @@ _CONFIG_KEYS = frozenset({
     "name", "labels", "postprocess", "page_number_edge_band_ratio", "page_number_edge_score_weight",
 }) | YOLO_ALTO_CONFIG_KEYS
 
+
+
+def _page_dimensions(
+    page_key: str,
+    page: AlignmentPage | None,
+    image_path: str,
+    alto_path: str,
+) -> PageDimensions:
+    """The size a page's boxes are measured against: its image's.
+
+    The detector's boxes, and every box this stage gives out, are in pixels
+    of the image, so a number's place on the page is judged against the
+    image's size; ALTO lines recovered later are converted to it
+    (AltoPageNumberRecovery). The size the aligner read is used, else the
+    image's header. Only a page whose image cannot be read, and so has no
+    detections, falls back to its ALTO page size.
+    """
+    if page is not None and page.image_width and page.image_height:
+        return PageDimensions(page.image_width, page.image_height)
+    if Path(image_path).is_file():
+        dimensions = read_image_dimensions(image_path)
+        if dimensions is not None:
+            return dimensions
+    if page is not None:
+        width, height = page.alto_width, page.alto_height
+    else:
+        alto = ALTOReader().read(alto_path)
+        width, height = alto.width, alto.height
+    if width is None or height is None:
+        raise ValueError(
+            f"Page-number processing requires image or ALTO page dimensions: {page_key}"
+        )
+    return PageDimensions(width, height)
 
 class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
     # The settings this engine accepts; the pipeline rejects any other before it runs.
@@ -138,32 +172,21 @@ class PageNumberCoreEngineYOLO(PageNumberCoreEngine):
         inputs = []
         for page_key, image_path, alto_path in zip(page_keys, images, alto_files):
             page = aligned_by_page_key.get(page_key)
+            dimensions = _page_dimensions(page_key, page, image_path, alto_path)
             if page is None:
                 # Some detectors omit empty pages; retain their physical place
                 # in the sequence for postprocessing.
-                alto = ALTOReader().read(alto_path)
-                if alto.width is None or alto.height is None:
-                    raise ValueError(
-                        f"Page-number processing requires ALTO page dimensions: {page_key}"
-                    )
-                dimensions = PageDimensions(alto.width, alto.height)
                 inputs.append(
                     PageNumberPostprocessInput(
                         page_key, dimensions, pagination=contexts.get(page_key, NdkPageContext())
                     )
                 )
                 continue
-            if page.alto_width is None or page.alto_height is None:
-                raise ValueError(
-                    f"Page-number processing requires ALTO page dimensions: {page_key}"
-                )
-            dimensions = PageDimensions(page.alto_width, page.alto_height)
-
             candidates = self._read_candidates(page, image_path, alto_path)
             selected = self.page_number_resolver.resolve(
                 candidates,
-                page_width=page.alto_width,
-                page_height=page.alto_height,
+                page_width=dimensions.width,
+                page_height=dimensions.height,
             )
             inputs.append(
                 PageNumberPostprocessInput(

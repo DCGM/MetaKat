@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from xml.etree import ElementTree as ET
 
 from metakat.common.models import AltoRefs, BoundingBox
+from metakat.common.page_geometry import AltoToImage, alto_page_dimensions
 from metakat.page_number.engines.core.models import PhysicalPageNumberEvidence
 from metakat.page_number.engines.core.page_number_parsers import (
     DecoratedPageNumberParser,
@@ -83,6 +84,9 @@ class AltoPageNumberRecovery:
 
         alto_path = self.paths[page.page_key]
         alto = ALTOReader().read(alto_path)
+        # The windows and the page's dimensions are in image pixels; the
+        # ALTO words are converted to them.
+        to_image = AltoToImage.for_page(page.dimensions, alto_page_dimensions(alto))
         wc_map = read_alto_word_confidences(alto_path)
         lines = defaultdict(list)
         for word in alto.words:
@@ -120,9 +124,13 @@ class AltoPageNumberRecovery:
                 continue
             left = min(word.bbox.x for word in words)
             top = min(word.bbox.y for word in words)
-            right = max(word.bbox.x_max for word in words)
-            bottom = max(word.bbox.y_max for word in words)
-            x, y = (left + right) / 2, (top + bottom) / 2
+            box = to_image.box(BoundingBox(
+                left,
+                top,
+                max(word.bbox.x_max for word in words) - left,
+                max(word.bbox.y_max for word in words) - top,
+            ))
+            x, y = box.x + box.width / 2, box.y + box.height / 2
             if not any(
                 box.x <= x <= box.x_max and box.y <= y <= box.y_max for box in windows
             ):
@@ -134,7 +142,7 @@ class AltoPageNumberRecovery:
                 page_key=page.page_key,
                 text=text,
                 confidence=0.0,
-                bbox=BoundingBox(left, top, right - left, bottom - top),
+                bbox=box,
                 alto=AltoRefs.from_words(words),
             )
             if evidence.value is not None:
