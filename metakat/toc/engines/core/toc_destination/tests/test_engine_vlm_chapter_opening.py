@@ -123,8 +123,12 @@ def test_defaults_and_positive_single_entry(tmp_path):
     assert entry.title.alto.words == ("W3", "W4", "W5")
     assert entry.designation is not None
     assert entry.designation.text == "§. 50."
+    assert entry.designation.bbox is not None
+    assert entry.designation.alto.words == ("W2",)
     assert entry.part_number is not None
     assert entry.part_number.text == "50"
+    assert entry.part_number.bbox is not None
+    assert entry.part_number.alto.words == ("W2",)
     assert entry.parallel_titles == ()
     assert len(result.reports) == 1
     assert result.reports[0].status == "ok"

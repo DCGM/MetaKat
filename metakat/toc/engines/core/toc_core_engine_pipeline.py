@@ -599,21 +599,21 @@ def _missed_destination_pages(
 
 
 def _merge_destination_entries(
-    pass1_entries: Sequence[DestinationEntry],
-    retry_entries: Sequence[DestinationEntry],
+    existing_entries: Sequence[DestinationEntry],
+    new_entries: Sequence[DestinationEntry],
 ) -> tuple[DestinationEntry, ...]:
-    """Merge pass-2 entries into pass-1 entries, replacing pass-1 entries on re-read pages."""
+    """Merge newly recovered entries into existing ones, replacing entries on re-read pages."""
     replaced_pages = {
         page_key
-        for item in retry_entries
+        for item in new_entries
         if (page_key := item.resolved_page_key()) is not None
     }
     kept = [
         item
-        for item in pass1_entries
+        for item in existing_entries
         if item.resolved_page_key() not in replaced_pages
     ]
-    return tuple([*kept, *retry_entries])
+    return tuple([*kept, *new_entries])
 
 
 def _filter_destination_entries(

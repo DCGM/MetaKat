@@ -22,6 +22,13 @@ logger = logging.getLogger(__name__)
 _ALIGNMENT_TIME_LIMIT_SECONDS = 5.0
 
 
+_SKIP_KEYS = ("lang",)
+
+_INSIDE_PATHS = {
+    "entries[i].partNumber": "entries[i].designation",
+}
+
+
 def _destination_text_aligner():
     from text_geometry_aligner import CPSATCandidateSelector, TextAligner
     from text_geometry_aligner.normalization import TextNormalizationPipeline
@@ -42,6 +49,10 @@ def _destination_text_aligner():
             require_optimal=False,
         ),
         normalizer=TextNormalizationPipeline.from_optional_names(["lowercase", "strip-punctuation"]),
+        min_similarity=0.5,
+        skip_keys=_SKIP_KEYS,
+        inside_paths=_INSIDE_PATHS,
+        prefer_sibling_proximity=True,
     )
 
 _CONFIG_KEYS = {"name", "vlm"}
@@ -75,7 +86,7 @@ _RESPONSE_SCHEMA = {
 
 
 def _forced_response_schema(min_entries: int = 1) -> dict:
-    """Schema for forced pass-2 extraction requiring at least `min_entries` non-empty openings.
+    """Schema for forced extraction requiring at least `min_entries` non-empty openings.
 
     Leaves entry properties unconstrained (except `minProperties: 1`) so xgrammar
     does not override the model's trained JSON key ordering.
@@ -126,7 +137,7 @@ class TocDestinationEngineVLMChapterOpening:
 
     @contextlib.contextmanager
     def session(self):
-        """Keep the local vLLM server alive across pass-1 and pass-2 calls."""
+        """Keep the local vLLM server alive across repeated destination passes."""
         if self._active_api_url is not None:
             yield self._active_api_url
             return
@@ -217,19 +228,6 @@ class TocDestinationEngineVLMChapterOpening:
             text = str(value).strip()
             return text or None
 
-        def make_ev(text, *, lang=None, bbox=None, alto=None):
-            cleaned = clean_text(text)
-            if cleaned is None:
-                return None
-            return DetectionEvidence(
-                cleaned,
-                0.9,
-                bbox,
-                page.page_key,
-                alto=AltoRefs() if alto is None else alto,
-                lang=lang if isinstance(lang, str) else None,
-            )
-
         candidates = []
         for entry in entries:
             title_infos = objects(entry.get("titleInfo"))
@@ -239,18 +237,9 @@ class TocDestinationEngineVLMChapterOpening:
             )
             designation_text = clean_text(entry.get("designation"))
             part_number_text = clean_text(entry.get("partNumber"))
-            if main_index is not None:
-                anchor_kind = "title"
-                anchor_text = clean_text(title_infos[main_index].get("title"))
-            elif designation_text is not None:
-                anchor_kind = "designation"
-                anchor_text = designation_text
-            elif part_number_text is not None:
-                anchor_kind = "part_number"
-                anchor_text = part_number_text
-            else:
+            if main_index is None and designation_text is None and part_number_text is None:
                 continue
-            candidates.append((anchor_kind, anchor_text, main_index, title_infos, designation_text, part_number_text))
+            candidates.append((entry, main_index, title_infos, designation_text, part_number_text))
 
         if not candidates:
             return ()
@@ -258,25 +247,34 @@ class TocDestinationEngineVLMChapterOpening:
         alto = ALTOReader().read(str(page.alto_path))
         # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
         to_image = toc_page_to_image(page, alto)
+        # Pass the raw VLM JSON directly; _SKIP_KEYS excludes non-text labels.
         aligned = _destination_text_aligner().align_pages(
-            [alto],
-            {"titles": [anchor_text for _, anchor_text, _, _, _, _ in candidates]},
+            [alto], {"entries": [entry for entry, *_ in candidates]}
         )
         regions = {
-            region.json_text_path[-1]: region
+            tuple(region.json_text_path): region
             for region in aligned.pages[0].regions
             if region.json_text_path and region.alto_geometry is not None
         }
 
-        proposals = []
-        for ordinal, (anchor_kind, _, main_index, title_infos, designation_text, part_number_text) in enumerate(
-            candidates
-        ):
-            region = regions.get(ordinal)
+        def make_ev(text, *, lang=None, path=None):
+            cleaned = clean_text(text)
+            if cleaned is None:
+                return None
+            region = None if path is None else regions.get(path)
             geometry = None if region is None else region.alto_geometry
-            bbox = None if geometry is None else to_image.box(geometry)
-            anchor_alto = AltoRefs.from_words(None if region is None else region.words)
+            return DetectionEvidence(
+                cleaned,
+                0.9,
+                None if geometry is None else to_image.box(geometry),
+                page.page_key,
+                alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),
+                lang=lang if isinstance(lang, str) else None,
+            )
 
+        proposals = []
+        for ordinal, (_, main_index, title_infos, designation_text, part_number_text) in enumerate(candidates):
+            epath = ("entries", ordinal)
             title_ev = None
             parallel_titles = []
             if main_index is not None:
@@ -284,26 +282,23 @@ class TocDestinationEngineVLMChapterOpening:
                 title_ev = make_ev(
                     main_info.get("title"),
                     lang=main_info.get("lang"),
-                    bbox=bbox,
-                    alto=anchor_alto,
+                    path=(*epath, "titleInfo", main_index, "title"),
                 )
                 for index, info in enumerate(title_infos):
                     if index == main_index:
                         continue
-                    version = TocTitleVersion(title=make_ev(info.get("title"), lang=info.get("lang")))
+                    version = TocTitleVersion(
+                        title=make_ev(
+                            info.get("title"),
+                            lang=info.get("lang"),
+                            path=(*epath, "titleInfo", index, "title"),
+                        )
+                    )
                     if version != TocTitleVersion():
                         parallel_titles.append(version)
 
-            designation_ev = make_ev(
-                designation_text,
-                bbox=bbox if anchor_kind == "designation" else None,
-                alto=anchor_alto if anchor_kind == "designation" else None,
-            )
-            part_number_ev = make_ev(
-                part_number_text,
-                bbox=bbox if anchor_kind == "part_number" else None,
-                alto=anchor_alto if anchor_kind == "part_number" else None,
-            )
+            designation_ev = make_ev(designation_text, path=(*epath, "designation"))
+            part_number_ev = make_ev(part_number_text, path=(*epath, "partNumber"))
 
             proposals.append(
                 DestinationEntry(
