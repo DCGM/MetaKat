@@ -209,6 +209,7 @@ def titlepage(manifest: dict, build: Path, wiki: Path) -> Path:
         # A name is never broken across lines.
         "AUTHORS": ", ".join(latex_escape(name.strip()).replace(" ", "~") for name in page["authors"].split(",")),
         "ORGANIZATION": latex_escape(page["organization"]),
+        "INSTITUTIONS": r"\\".join(latex_escape(name) for name in page["institutions"]),
         "PLACE": latex_escape(page["place"]),
         "YEAR": str(dt.date.today().year),
         "OUTPUTNAME": latex_escape(funding["output_name"]),
