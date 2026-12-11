@@ -291,9 +291,12 @@ def test_chapter_outline_label_combines_all_available_fields(tmp_path, page_imag
             document.xref_get_key(destination_link["xref"], "Contents")[1]
         )
         notes = list(document[1].annots())
-        assert len(notes) == 1
-        assert notes[0].info["subject"] == "Chapter metadata"
-        assert "pageNumberStartTocPage: 12 (0.90)" in notes[0].info["content"]
+        summary = [n for n in notes if n.info["subject"] == "Chapter metadata"]
+        per_box = [n for n in notes if n.info["subject"] == "Chapter detection"]
+        assert len(summary) == 1
+        assert "pageNumberStartTocPage: 12 (0.90)" in summary[0].info["content"]
+        assert len(per_box) == 1
+        assert per_box[0].info["content"] == "title: Destination title (0.80)"
     finally:
         document.close()
 
@@ -1139,4 +1142,64 @@ def test_title_bibliography_and_missing_title_page_fallback_are_rendered(tmp_pat
         assert "copyrightDate: 2022 (0.90)" in title_note
         vol_note = next(n for n in biblio_notes if n.startswith("Volume bibliography"))
         assert "partNumber: 19 (0.90)" in vol_note
+
+
+def test_article_destination_distributes_tooltips_to_individual_boxes(tmp_path, page_image):
+    from metakat.schemas.base_objects import MetakatArticle
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("1/2022", 0.9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    dest_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    title_v = _v("World Unity", 0.9)
+    sub_v = _v("Localising the World State", 0.9)
+    author_v = _v("Anna Keim", 0.9)
+    kw_v = _v("utopia", 0.9)
+    article = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        title=[title_v],
+        subTitle=[sub_v],
+        author=[author_v],
+        keywords=[kw_v],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+        pageIndexEnd=_run(2),
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, dest_page, article],
+        page_to_image_mapping={toc_page.id: "p0.jpg", dest_page.id: "p1.jpg"},
+        detection_to_page_mapping={
+            title_v.id: dest_page.id,
+            sub_v.id: dest_page.id,
+            author_v.id: dest_page.id,
+            kw_v.id: dest_page.id,
+        },
+        detection_to_bbox={
+            title_v.id: (10, 10, 60, 12),
+            sub_v.id: (10, 30, 60, 12),
+            author_v.id: (10, 50, 40, 10),
+            kw_v.id: (10, 80, 30, 10),
+        },
+    )
+    output = tmp_path / "distributed.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        dest_annots = list(doc[1].annots() or [])
+        summary = [a for a in dest_annots if a.info.get("subject") == "Article metadata"]
+        per_box = [a for a in dest_annots if a.info.get("subject") == "Article detection"]
+        assert len(summary) == 1
+        assert len(per_box) == 4
+        contents = {a.info.get("content") for a in per_box}
+        assert contents == {
+            "title: World Unity (0.90)",
+            "subTitle: Localising the World State (0.90)",
+            "author: Anna Keim (0.90)",
+            "keywords: utopia (0.90)",
+        }
+
 

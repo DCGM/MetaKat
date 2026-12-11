@@ -1033,6 +1033,23 @@ def _insert_toc_links(
 
         source_rectangle = None
         if source is not None:
+            toc_detections = _field_detection_rectangles(
+                pymupdf,
+                document,
+                chapter,
+                source,
+                _TOC_EVIDENCE_FIELDS,
+                detection_to_bbox,
+                detection_to_page,
+                rendered_by_page_id,
+            )
+            for rect, lines in toc_detections:
+                _add_sticky_note(
+                    document[source.pdf_index],
+                    _note_point(document[source.pdf_index].rect, rect),
+                    "\n".join(lines),
+                    subject="TOC detection",
+                )
             bboxes = [bbox for page_id, bbox in evidence if page_id == source.page.id]
             if bboxes:
                 rectangle = _scaled_union_rectangle(
@@ -1085,6 +1102,16 @@ def _insert_toc_links(
                 description,
             )
 
+        destination_detections = _field_detection_rectangles(
+            pymupdf,
+            document,
+            chapter,
+            destination,
+            _DESTINATION_EVIDENCE_FIELDS,
+            detection_to_bbox,
+            detection_to_page,
+            rendered_by_page_id,
+        )
         destination_title_rectangle = _destination_anchor_rectangle(
             pymupdf,
             document,
@@ -1094,49 +1121,96 @@ def _insert_toc_links(
             detection_to_page,
             rendered_by_page_id,
         )
-        if destination_title_rectangle is not None:
-            _add_sticky_note(
-                document[destination.pdf_index],
-                _note_point(
-                    document[destination.pdf_index].rect,
-                    destination_title_rectangle,
-                ),
-                description,
-                subject=subject,
-            )
-            if source is not None:
-                reverse_link = {
-                    "kind": pymupdf.LINK_GOTO,
-                    "from": destination_title_rectangle,
-                    "page": source.pdf_index,
-                }
-                if source_rectangle is not None:
-                    reverse_link["to"] = pymupdf.Point(
-                        source_rectangle.x0,
-                        source_rectangle.y0,
-                    )
-                _insert_described_link(
-                    pymupdf,
-                    document[destination.pdf_index],
-                    reverse_link,
-                    description,
+        if destination_title_rectangle is not None and source is not None:
+            reverse_link = {
+                "kind": pymupdf.LINK_GOTO,
+                "from": destination_title_rectangle,
+                "page": source.pdf_index,
+            }
+            if source_rectangle is not None:
+                reverse_link["to"] = pymupdf.Point(
+                    source_rectangle.x0,
+                    source_rectangle.y0,
                 )
-        else:
-            # Resolved destination page without destination bbox (e.g. aligned
-            # from page-number evidence alone): still place a corner sticky note
-            # so the resolved part is never invisible on its opening page.
-            slot = corner_slots[destination.page.id]
-            corner_slots[destination.page.id] += 1
+            _insert_described_link(
+                pymupdf,
+                document[destination.pdf_index],
+                reverse_link,
+                description,
+            )
+
+        det_subject = (
+            "Article detection"
+            if chapter.type == DocumentType.ARTICLE.value
+            else "Chapter detection"
+        )
+        for rect, lines in destination_detections:
             _add_sticky_note(
                 document[destination.pdf_index],
-                _corner_note_point(
-                    document[destination.pdf_index].rect,
-                    "top_left",
-                    slot,
-                ),
-                description,
-                subject=subject,
+                _note_point(document[destination.pdf_index].rect, rect),
+                "\n".join(lines),
+                subject=det_subject,
             )
+        slot = corner_slots[destination.page.id]
+        corner_slots[destination.page.id] += 1
+        _add_sticky_note(
+            document[destination.pdf_index],
+            _corner_note_point(
+                document[destination.pdf_index].rect,
+                "top_left",
+                slot,
+            ),
+            description,
+            subject=subject,
+        )
+
+
+def _field_detection_rectangles(
+    pymupdf,
+    document,
+    chapter: MetakatChapter,
+    target_page: _RenderedPage,
+    field_names: tuple[str, ...],
+    detection_to_bbox: dict,
+    detection_to_page: dict,
+    rendered_by_page_id: dict[UUID, _RenderedPage],
+) -> list[tuple[Any, list[str]]]:
+    """Collect `(rect, [field_lines...])` for every detection of `field_names` on `target_page`,
+    grouping lines that share the exact same box (e.g. copied affiliations)."""
+    by_box: dict[tuple[float, float, float, float], tuple[Any, list[str]]] = {}
+    for field_name in field_names:
+        raw = getattr(chapter, field_name, None)
+        if not raw:
+            continue
+        values = raw if isinstance(raw, list) else (raw,)
+        for value in values:
+            if not isinstance(value, Value):
+                continue
+            found = _evidence_rectangle(
+                pymupdf,
+                document,
+                value,
+                detection_to_bbox,
+                detection_to_page,
+                rendered_by_page_id,
+            )
+            if found is None:
+                continue
+            found_page, rectangle = found
+            if found_page.page.id != target_page.page.id:
+                continue
+            box_key = (
+                round(rectangle.x0, 2),
+                round(rectangle.y0, 2),
+                round(rectangle.x1, 2),
+                round(rectangle.y1, 2),
+            )
+            line = _bibliographic_line(field_name, value)
+            if box_key not in by_box:
+                by_box[box_key] = (rectangle, [line])
+            elif line not in by_box[box_key][1]:
+                by_box[box_key][1].append(line)
+    return list(by_box.values())
 
 
 def _destination_anchor_rectangle(
