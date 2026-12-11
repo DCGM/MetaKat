@@ -52,57 +52,22 @@ _RESPONSE_SCHEMA = {
 
 
 def _forced_response_schema(min_items: int = 1) -> dict:
-    """Schema for forced pass-2 extraction requiring at least `min_items` non-empty openings."""
-    min_items = max(1, int(min_items))
-    title_item = {
-        "type": "object",
-        "additionalProperties": True,
-        "required": ["titleInfo"],
-        "properties": {
-            "titleInfo": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                    "type": "object",
-                    "additionalProperties": True,
-                    "anyOf": [
-                        {
-                            "required": ["title"],
-                            "properties": {"title": {"type": "string", "minLength": 1}},
-                        },
-                        {
-                            "required": ["subTitle"],
-                            "properties": {"subTitle": {"type": "string", "minLength": 1}},
-                        },
-                    ],
-                },
-            },
-            "agents": {"type": "array", "items": {"type": "object"}},
-        },
-    }
-    review_item = {
-        "type": "object",
-        "additionalProperties": True,
-        "required": ["genre", "reviewedWorks"],
-        "properties": {
-            "genre": {"const": "review"},
-            "reviewedWorks": {
-                "type": "array",
-                "minItems": 1,
-                "items": {"type": "object", "additionalProperties": True},
-            },
-            "agents": {"type": "array", "items": {"type": "object"}},
-        },
-    }
+    """Schema for forced pass-2 extraction requiring at least `min_items` non-empty openings.
+
+    Leaves item properties unconstrained (except `minProperties: 1`) so xgrammar
+    does not override the model's trained JSON key ordering.
+    """
     return {
         "type": "object",
         "required": ["items"],
         "properties": {
             "items": {
                 "type": "array",
-                "minItems": min_items,
+                "minItems": max(1, int(min_items)),
                 "items": {
-                    "anyOf": [title_item, review_item],
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": True,
                 },
             },
         },

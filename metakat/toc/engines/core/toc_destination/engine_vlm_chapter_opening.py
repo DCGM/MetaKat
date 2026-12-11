@@ -75,78 +75,22 @@ _RESPONSE_SCHEMA = {
 
 
 def _forced_response_schema(min_entries: int = 1) -> dict:
-    """Schema for forced pass-2 extraction requiring at least `min_entries` non-empty openings."""
-    min_entries = max(1, int(min_entries))
-    title_entry = {
-        "type": "object",
-        "required": ["titleInfo"],
-        "properties": {
-            "designation": {"type": ["string", "null"]},
-            "partNumber": {"type": ["string", "integer", "null"]},
-            "titleInfo": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                    "type": "object",
-                    "required": ["title"],
-                    "properties": {
-                        "title": {"type": "string", "minLength": 1},
-                        "lang": {"type": ["string", "null"]},
-                    },
-                },
-            },
-        },
-    }
-    designation_entry = {
-        "type": "object",
-        "required": ["designation"],
-        "properties": {
-            "designation": {"type": "string", "minLength": 1},
-            "partNumber": {"type": ["string", "integer", "null"]},
-            "titleInfo": {
-                "type": ["array", "null"],
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "title": {"type": ["string", "null"]},
-                        "lang": {"type": ["string", "null"]},
-                    },
-                },
-            },
-        },
-    }
-    part_number_entry = {
-        "type": "object",
-        "required": ["partNumber"],
-        "properties": {
-            "designation": {"type": ["string", "null"]},
-            "partNumber": {
-                "anyOf": [
-                    {"type": "string", "minLength": 1},
-                    {"type": "integer"},
-                ],
-            },
-            "titleInfo": {
-                "type": ["array", "null"],
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "title": {"type": ["string", "null"]},
-                        "lang": {"type": ["string", "null"]},
-                    },
-                },
-            },
-        },
-    }
+    """Schema for forced pass-2 extraction requiring at least `min_entries` non-empty openings.
+
+    Leaves entry properties unconstrained (except `minProperties: 1`) so xgrammar
+    does not override the model's trained JSON key ordering.
+    """
     return {
         "type": "object",
         "required": ["entries"],
         "properties": {
             "entries": {
                 "type": "array",
-                "minItems": min_entries,
+                "minItems": max(1, int(min_entries)),
                 "items": {
-                    "anyOf": [title_entry, designation_entry, part_number_entry],
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": True,
                 },
             },
         },
