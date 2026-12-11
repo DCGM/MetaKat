@@ -116,6 +116,12 @@ from 1.0 they require a major bump. Worker, engine and DocAPI versions are
 independent. GHCR gets full versions and floating major/minor/latest aliases;
 production should pin a release digest. A release must be on main and pass CI.
 
+## License
+
+MetaKat's code is under the MIT License; both images also contain Ultralytics and
+PyMuPDF, which are under AGPL-3.0, so the images as a whole are distributed under
+AGPL-3.0 (label `org.opencontainers.image.licenses`). See [License](../../../../README.md#license).
+
 ## Releasing
 
 A release is a tag on main; the workflow then builds, checks and publishes both

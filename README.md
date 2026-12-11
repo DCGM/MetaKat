@@ -17,6 +17,22 @@ in [MetaCheck](https://github.com/LIBCAS/MetaCheck).
 - [Technical description](https://github.com/DCGM/MetaKat/wiki/Technical-description): how each stage of the pipeline works.
 - [Datasets](https://github.com/DCGM/MetaKat/wiki/Datasets) and [Publications](https://github.com/DCGM/MetaKat/wiki/Publications).
 
+## License
+
+MetaKat's own code is under the [MIT License](LICENSE).
+
+The worker images (`ghcr.io/dcgm/metakat-worker`) also contain third-party packages under their own licenses.
+Two of them are under the GNU Affero General Public License v3: [Ultralytics](https://github.com/ultralytics/ultralytics),
+which runs the YOLO detectors, and [PyMuPDF](https://github.com/pymupdf/PyMuPDF), which writes the interactive PDF. The
+images as a whole are therefore distributed under AGPL-3.0; their complete source is this repository and the packages
+pinned in `metakat/worker/docapi/docker/requirements*.lock`. This does not affect MetaKat's outputs, nor programs that
+use MetaKat through its API.
+
+The models are published on Hugging Face, each under the license on its model card: the YOLO detectors under AGPL-3.0,
+the fine-tuned Qwen models under Apache-2.0, and the PERO OCR model under BSD-3-Clause.
+
+## Funding
+
 MetaKat is an output of the project Smart digiline – machine learning for digitization of printed heritage
 (ID: DH23P03OVV066), funded by the Ministry of Culture of the Czech Republic from the research programme NAKI III.
 More info at <https://smart.lib.cas.cz/>.

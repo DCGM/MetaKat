@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=68"]
+# 77: license as an SPDX expression (PEP 639).
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,6 +10,9 @@ name = "metakat"
 version = "0.0.0"
 description = "Enriches an ordered batch of document pages with structured metadata"
 readme = "metakat/README.md"
+# MetaKat's own code; the worker images also bundle AGPL-3.0 packages (README.md, License).
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 
 # Minimum supported versions belong here. The Docker worker requirements.lock

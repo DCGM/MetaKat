@@ -1,6 +1,7 @@
 # Allow only package sources and container tooling into the build context.
 **
 !pyproject.toml
+!LICENSE
 !conftest.py
 !metakat/
 !metakat/**

@@ -67,7 +67,9 @@ ARG VERSION=local
 ARG COMMIT_SHA=unknown
 ARG DOCAPI_COMMIT=unknown
 ARG BUILD_DATE
+# MetaKat is MIT; Ultralytics and PyMuPDF in the image are AGPL-3.0 (README.md, License).
 LABEL org.opencontainers.image.source="https://github.com/DCGM/MetaKat" \
+      org.opencontainers.image.licenses="MIT AND AGPL-3.0-or-later" \
       org.opencontainers.image.version=$VERSION \
       org.opencontainers.image.revision=$COMMIT_SHA \
       org.opencontainers.image.created=$BUILD_DATE
@@ -79,7 +81,7 @@ ENV APP_VERSION=$VERSION APP_GIT_COMMIT=$COMMIT_SHA DOCAPI_GIT_COMMIT=$DOCAPI_CO
 # vLLM, which compiles the model with it, exited while starting without it.
 ENV USER=worker
 WORKDIR /src
-COPY pyproject.toml ./
+COPY pyproject.toml LICENSE ./
 COPY metakat ./metakat
 COPY libs/DocAPI ./libs/DocAPI
 COPY libs/text-geometry-aligner ./libs/text-geometry-aligner
