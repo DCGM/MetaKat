@@ -1203,3 +1203,28 @@ def test_article_destination_distributes_tooltips_to_individual_boxes(tmp_path, 
         }
 
 
+def test_internal_part_tooltip_pairs_destination_and_toc_fields():
+    from metakat.schemas.base_objects import MetakatArticle
+
+    article = MetakatArticle(
+        id=uuid4(),
+        parent_id=uuid4(),
+        title=[_v("WORLD UNITY", 0.9)],
+        titleTocPage=[_v("World Unity", 0.95)],
+        author=[_v("Anna Elisabeth Keim", 0.9)],
+        authorTocPage=[_v("Anna Keim", 0.95)],
+        affiliation=[_v("MLU Halle", 0.9)],
+        affiliationTocPage=[_v("Halle", 0.95)],
+        email=[_v("anna@example.de", 0.9)],
+        pageIndexTocPage=4,
+        pageIndexStart=_run(15),
+        pageIndexEnd=_run(41),
+    )
+    text = pdf_module._chapter_annotation_text(article, level=2)
+    lines = text.splitlines()
+    assert lines.index("titleTocPage: World Unity (0.95)") == lines.index("title: WORLD UNITY (0.90)") + 1
+    assert lines.index("authorTocPage: Anna Keim (0.95)") == lines.index("author: Anna Elisabeth Keim (0.90)") + 1
+    assert lines.index("affiliationTocPage: Halle (0.95)") == lines.index("affiliation: MLU Halle (0.90)") + 1
+
+
+

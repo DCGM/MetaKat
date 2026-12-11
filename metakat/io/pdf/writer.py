@@ -93,12 +93,38 @@ _BIBLIO_STRUCTURAL_FIELDS = frozenset({
     "groups",
 })
 
+def _pair_toc_and_destination_fields(field_names: tuple[str, ...]) -> tuple[str, ...]:
+    """Place each `<field>TocPage` immediately after its matching `<field>`."""
+    field_set = set(field_names)
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for name in field_names:
+        if name in seen:
+            continue
+        if name.endswith("TocPage"):
+            base = name[: -len("TocPage")]
+            if base in field_set and base not in seen:
+                continue
+            ordered.append(name)
+            seen.add(name)
+        else:
+            ordered.append(name)
+            seen.add(name)
+            toc_twin = f"{name}TocPage"
+            if toc_twin in field_set and toc_twin not in seen:
+                ordered.append(toc_twin)
+                seen.add(toc_twin)
+    return tuple(ordered)
+
+
 # Derive field lists directly from the Pydantic schemas so newly added fields
 # are rendered automatically instead of being silently ignored.
-_INTERNAL_PART_ANNOTATION_FIELDS = tuple(
-    name
-    for name in MetakatInternalPart.model_fields
-    if name not in _INTERNAL_PART_STRUCTURAL_FIELDS
+_INTERNAL_PART_ANNOTATION_FIELDS = _pair_toc_and_destination_fields(
+    tuple(
+        name
+        for name in MetakatInternalPart.model_fields
+        if name not in _INTERNAL_PART_STRUCTURAL_FIELDS
+    )
 )
 
 _TOC_EVIDENCE_FIELDS = tuple(
