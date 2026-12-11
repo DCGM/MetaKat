@@ -1,21 +1,52 @@
-% Title page and imprint. build.py replaces the @...@ placeholders.
+% The title page in the style of the VUT technical documentation, the NAKI III funding page and the
+% imprint. build.py replaces the @...@ placeholders with the texts from manual.yaml.
+\usepackage{graphicx}
+\usepackage{tabularx}
+\newfontfamily\vutsans{Liberation Sans}
+\newcommand{\fundinglabel}[1]{\par\vspace{1.4em}\noindent{\bfseries\underline{#1}}\par\vspace{0.5em}}
 \renewcommand{\maketitle}{%
   \begin{titlepage}
-    \sffamily
-    \vspace*{0.18\textheight}
-    \noindent{\color{manualaccent}\rule{\linewidth}{1.2pt}}\par\vspace{1.6em}
-    {\fontsize{40}{44}\selectfont\bfseries\color{manualaccent} @TITLE@\par}
-    \vspace{0.8em}
-    {\LARGE @DOCUMENT@\par}
-    \vspace{1.2em}
-    {\large\color{darkgray} @SUBTITLE@\par}
-    \vspace{1.6em}
-    \noindent{\color{manualaccent}\rule{\linewidth}{1.2pt}}\par
+    \vutsans
+    \noindent\makebox[\linewidth][r]{\includegraphics[width=80mm, trim=39 39 38 38, clip]{@TEMPLATE@/fit-logo.pdf}}\par
+    \vspace*{0.28\textheight}
+    \begin{flushright}
+      {\fontsize{22}{27}\selectfont\bfseries @VUTTITLE@\par}
+      \vspace{1.6em}
+      {\fontsize{18}{22}\selectfont @AUTHORS@\par}
+    \end{flushright}
     \vfill
-    {\large @ORGANIZATION@\par}
-    \vspace{1.2em}
-    {\large @DATE@\par}
+    \noindent\makebox[\linewidth][s]{\fontsize{14}{17}\selectfont @ORGANIZATION@\hfill @PLACE@ @YEAR@}\par
   \end{titlepage}
+  \thispagestyle{empty}
+  {\vutsans\fontsize{10.5}{14}\selectfont
+  \noindent\includegraphics[height=22mm]{@TEMPLATE@/mkcr-logo.pdf}\par
+  \vspace{1.2em}
+  \noindent Tento dokument byl vytvořen s~finanční podporou MK ČR v~rámci programu \textbf{NAKI III program
+  na podporu aplikovaného výzkumu v~oblasti národní a kulturní identity na léta 2023 až 2030}\par
+  \vspace{0.6em}
+  \noindent v projektu Smart digilinka – Strojové učení pro digitalizaci tištěného dědictví.\par
+  \vspace{1.2em}
+  \renewcommand{\arraystretch}{1.6}%
+  \arrayrulecolor{black}%
+  \fundinglabel{Číslo a název projektu:}
+  \noindent\begin{tabularx}{\linewidth}{|l|X|}\hline
+    \textbf{DH23P03OVV066} & Smart digilinka – Strojové učení pro digitalizaci tištěného dědictví \\\hline
+  \end{tabularx}\par
+  \fundinglabel{Název a popis dílčího výstupu:}
+  \noindent\begin{tabularx}{\linewidth}{|X|}\hline
+    \textbf{@OUTPUTNAME@} \\\hline
+    \raggedright\arraybackslash @OUTPUTTEXT@ \\\hline
+  \end{tabularx}\par
+  \fundinglabel{Jazyk dokumentu}
+  \noindent\begin{tabularx}{\linewidth}{|X|}\hline
+    @LANGUAGE@ \\\hline
+  \end{tabularx}\par
+  \fundinglabel{Organizace a řešitel}
+  \noindent\begin{tabularx}{\linewidth}{|X|X|}\hline
+    @ORGANIZATION@ & @INVESTIGATOR@ \\\hline
+  \end{tabularx}\par
+  \arrayrulecolor{manualrule}}
+  \clearpage
   \thispagestyle{empty}
   \vspace*{\fill}
   {\small

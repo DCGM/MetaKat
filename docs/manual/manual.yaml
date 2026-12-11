@@ -11,10 +11,22 @@
 
 title: MetaKat
 subtitle: Automatic metadata extraction for digitized books and periodicals
-document: Documentation
-organization: |
-  Department of Computer Graphics and Multimedia\
-  Faculty of Information Technology, Brno University of Technology
+# The title page, in the style of the VUT technical documentation, and the NAKI III funding page after it.
+title_page:
+  title: Technická Dokumentace k Software MetaKat – Systém pro automatickou tvorbu strukturálních metadat
+  authors: Jan Kohut, Michal Hradiš
+  organization: Vysoké učení technické v Brně
+  place: Brno
+funding:
+  output_name: MetaKat – Systém pro automatickou tvorbu strukturálních metadat
+  output_text: >-
+    Tento dokument popisuje funkčnost a použití software MetaKat, nástroje, který během digitalizace tištěných
+    dokumentů automaticky vytváří strukturální metadata: určuje typy a čísla stránek, pravé a levé strany a
+    dvoustrany, které se mají prezentovat vcelku, a u periodik rozděluje svazek na jednotlivá čísla včetně data a
+    čísla vydání. Rozpoznává také popisné údaje (autor, název apod.), které slouží ke kontrole správnosti přiřazení
+    bibliografických metadat zpracovávanému dokumentu.
+  language: Angličtina
+  investigator: Ing. Michal Hradiš, Ph.D.
 wiki_url: https://github.com/DCGM/MetaKat/wiki
 repository_url: https://github.com/DCGM/MetaKat
 

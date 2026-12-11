@@ -8,11 +8,12 @@ just what turns it into a book: which pages go in and in which order, the
 layout, and the build.
 
 ```
-manual.yaml        the pages of the manual, its parts and title page text
+manual.yaml        the pages of the manual, its parts, and the texts of the title and funding pages
 wiki/              the wiki, as a git submodule pinned to the revision the manual is built from
 build.py           assembles the pages and runs pandoc
 filters/wiki.lua   wiki pages to chapters: links, anchors, tables, code
-template/          LaTeX layout (header.tex) and title page (titlepage.tex)
+template/          LaTeX layout (header.tex), the title, NAKI III funding and imprint pages
+                   (titlepage.tex), and the FIT and MK ČR logos they show
 pandoc.yaml        pandoc and document settings
 svg2pdf.mjs        converts the wiki's SVG figures to PDF with Chrome
 mermaid.json       diagram style
@@ -21,9 +22,11 @@ check_drift.py     lists technical pages whose READMEs changed since they were s
 
 ## Building
 
-Requirements: Python 3 with PyYAML, pandoc 3, a TeX Live with LuaLaTeX, Node.js
-with npm, and Chrome or Chromium for the diagrams (set `CHROME` if it is not on
-the `PATH`).
+Requirements: Python 3 with PyYAML, pandoc 3, a full TeX Live with LuaLaTeX
+(it brings the Libertinus and Inter fonts), the DejaVu and Liberation fonts
+(`fonts-dejavu` and `fonts-liberation` on Debian and Ubuntu), Node.js with npm,
+and Chrome or Chromium for the diagrams (set `CHROME` if it is not on the
+`PATH`).
 
 ```bash
 git submodule update --init docs/manual/wiki

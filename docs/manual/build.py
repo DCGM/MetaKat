@@ -203,11 +203,18 @@ def titlepage(manifest: dict, build: Path, wiki: Path) -> Path:
         "repo": git(repo, "rev-parse", "--short", "HEAD"),
     }
     tex = (HERE / "template" / "titlepage.tex").read_text()
+    page, funding = manifest["title_page"], manifest["funding"]
     for key, value in {
-        "TITLE": latex_escape(manifest["title"]),
-        "SUBTITLE": latex_escape(manifest["subtitle"]),
-        "DOCUMENT": latex_escape(manifest["document"]),
-        "ORGANIZATION": latex_escape(manifest["organization"].strip()).replace("\\\n", "\\\\\n"),
+        "VUTTITLE": latex_escape(page["title"]),
+        "AUTHORS": latex_escape(page["authors"]),
+        "ORGANIZATION": latex_escape(page["organization"]),
+        "PLACE": latex_escape(page["place"]),
+        "YEAR": str(dt.date.today().year),
+        "OUTPUTNAME": latex_escape(funding["output_name"]),
+        "OUTPUTTEXT": latex_escape(funding["output_text"]),
+        "LANGUAGE": latex_escape(funding["language"]),
+        "INVESTIGATOR": latex_escape(funding["investigator"]),
+        "TEMPLATE": str(HERE / "template"),
         "DATE": facts["date"],
         "WIKICOMMIT": facts["wiki"],
         "REPOCOMMIT": facts["repo"],
