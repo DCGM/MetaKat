@@ -17,6 +17,8 @@
 **/.*key*
 **/.env*
 **/*.env
+# The settings template is part of the repository and tested in the image.
+!metakat/worker/docapi/docker/.env.example
 **/*.key
 **/secrets
 **/AGENTS.md
