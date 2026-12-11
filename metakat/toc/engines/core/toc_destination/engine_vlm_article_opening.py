@@ -1,5 +1,6 @@
 """Read article openings with the trained OCR-and-image chat format."""
 import base64
+import contextlib
 import io
 import logging
 from collections.abc import Mapping
@@ -13,7 +14,6 @@ from metakat.toc.engines.core.models import (
     TocReviewedWork,
     TocTitleVersion,
 )
-from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import _text_aligner
 from metakat.toc.engines.core.toc_destination.models import TocDestinationResult
 from metakat.common.models import AgentRole, AltoRefs, DetectionEvidence
 from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
@@ -32,6 +32,60 @@ logger = logging.getLogger(__name__)
 
 _CONFIG_KEYS = {"name", "vlm"}
 
+_ALIGNMENT_TIME_LIMIT_SECONDS = 5.0
+
+# Values that may be printed once and repeated across agents within one article
+# (e.g. a shared affiliation/institution or an author in multiple roles).
+_COPIED_PATHS = (
+    "items[i].agents[*].name",
+    "items[i].agents[*].termsOfAddress[*]",
+    "items[i].agents[*].affiliation[*]",
+    "items[i].agents[*].email[*]",
+    "items[i].reviewedWorks[w].agents[*].name",
+)
+
+_SKIP_KEYS = ("lang", "role", "type", "genre", "language")
+
+# Values printed inside the words of a composite field of the same article
+# (e.g. reviewed-work fields inside an unparsed citation, or an inline author).
+_INSIDE_PATHS = {
+    "items[i].agents[*].name": ["items[i].titleInfo[*].title", "items[i].titleInfo[*].subTitle"],
+    "items[i].reviewedWorks[w].titleInfo[*].title": "items[i].reviewedWorks[w].citation",
+    "items[i].reviewedWorks[w].titleInfo[*].subTitle": "items[i].reviewedWorks[w].citation",
+    "items[i].reviewedWorks[w].agents[*].name": "items[i].reviewedWorks[w].citation",
+    "items[i].reviewedWorks[w].publication.placeTerm": "items[i].reviewedWorks[w].citation",
+    "items[i].reviewedWorks[w].publication.publisher": "items[i].reviewedWorks[w].citation",
+    "items[i].reviewedWorks[w].publication.dateIssued": "items[i].reviewedWorks[w].citation",
+}
+
+
+def _article_opening_text_aligner():
+    from text_geometry_aligner import CPSATCandidateSelector, TextAligner
+    from text_geometry_aligner.normalization import TextNormalizationPipeline
+    from text_geometry_aligner.text_matching.candidate_generators import (
+        AnchoredFuzzyTextCandidateGenerator,
+        CompositeCandidateGenerator,
+        ExactTextCandidateGenerator,
+        FuzzyCandidateConfig,
+    )
+
+    return TextAligner(
+        candidate_generator=CompositeCandidateGenerator((
+            ExactTextCandidateGenerator(),
+            AnchoredFuzzyTextCandidateGenerator(FuzzyCandidateConfig()),
+        )),
+        candidate_selector=CPSATCandidateSelector(
+            time_limit_seconds=_ALIGNMENT_TIME_LIMIT_SECONDS,
+            require_optimal=False,
+        ),
+        normalizer=TextNormalizationPipeline.from_optional_names(["lowercase", "strip-punctuation"]),
+        min_similarity=0.5,
+        skip_keys=_SKIP_KEYS,
+        copy_identical_paths=_COPIED_PATHS,
+        inside_paths=_INSIDE_PATHS,
+        prefer_sibling_proximity=True,
+    )
+
 _RESPONSE_SCHEMA = {
     "type": "object",
     "required": ["items"],
@@ -48,6 +102,29 @@ _RESPONSE_SCHEMA = {
         },
     },
 }
+
+
+def _forced_response_schema(min_items: int = 1) -> dict:
+    """Schema for forced extraction requiring at least `min_items` non-empty openings.
+
+    Leaves item properties unconstrained (except `minProperties: 1`) so xgrammar
+    does not override the model's trained JSON key ordering.
+    """
+    return {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+            "items": {
+                "type": "array",
+                "minItems": max(1, int(min_items)),
+                "items": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": True,
+                },
+            },
+        },
+    }
 
 
 def read_ocr(alto_path):
@@ -110,33 +187,99 @@ class TocDestinationEngineVLMArticleOpening:
         self.vlm_config = VLMConfig.from_config(vlm, "Article destination vlm config")
         self.local = self.vlm_config.vllm_server
         self.client = client
+        self._active_api_url: str | None = None
 
-    def process(self, pages) -> TocDestinationResult:
+    @contextlib.contextmanager
+    def session(self):
+        """Keep the local vLLM server alive across repeated destination passes."""
+        if self._active_api_url is not None:
+            yield self._active_api_url
+            return
+        with serve(self.local) as api_url:
+            self._active_api_url = api_url
+            try:
+                yield api_url
+            finally:
+                self._active_api_url = None
+
+    @contextlib.contextmanager
+    def _api_url(self):
+        if self._active_api_url is not None:
+            yield self._active_api_url
+            return
+        with serve(self.local) as api_url:
+            yield api_url
+
+    def process(
+        self,
+        pages,
+        *,
+        min_items_by_page: Mapping[str, int] | None = None,
+    ) -> TocDestinationResult:
         proposals, reports = [], []
         if not pages:
             return TocDestinationResult(entries=())
-        with serve(self.local) as api_url:
-            client = VLMClient(
+        forced_pages = {
+            page_key: int(min_items)
+            for page_key, min_items in (min_items_by_page or {}).items()
+            if int(min_items) >= 1
+        }
+        forced_count = 0
+        with self._api_url() as api_url:
+            normal_client = VLMClient(
                 replace(self.vlm_config, api_url=api_url),
                 self.client,
                 local=True,
                 require_complete=True,
             )
+            forced_client = (
+                VLMClient(
+                    replace(self.vlm_config, api_url=api_url, response_format="schema"),
+                    self.client,
+                    local=True,
+                    require_complete=True,
+                )
+                if forced_pages
+                else None
+            )
             for page in pages:
+                min_items = forced_pages.get(page.page_key)
+                if min_items is not None:
+                    forced_count += 1
+                    client = forced_client
+                    schema = _forced_response_schema(min_items)
+                    request_id = f"{page.page_key}:min{min_items}"
+                else:
+                    client = normal_client
+                    schema = _RESPONSE_SCHEMA
+                    request_id = page.page_key
                 ocr, body = read_ocr(page.alto_path)
                 image = line24_image(page, body)
                 try:
                     reply = client.request(
-                        [VLMPrompt("user", ocr)], [image], _RESPONSE_SCHEMA, request_id=page.page_key,
+                        [VLMPrompt("user", ocr)],
+                        [image],
+                        schema,
+                        request_id=request_id,
                     )
                 except VLMResponseError as error:
-                    logger.warning("Skipping malformed article proposals on %s: %s", page.page_key, error)
+                    logger.warning(
+                        "Skipping malformed %sarticle proposals on %s: %s",
+                        "forced " if min_items is not None else "",
+                        page.page_key,
+                        error,
+                    )
                     if error.report is not None:
                         reports.append(error.report.for_engine(self.name, (), [page.page_key]))
                     continue
                 reports.append(reply.report.for_engine(self.name, (), [page.page_key]))
                 proposals.extend(self._proposals(page, reply.data["items"]))
-        logger.info("Article destination stage proposed %d opening(s) from %d scans", len(proposals), len(pages))
+        logger.info(
+            "Article destination stage proposed %d opening(s) from %d scan(s) (%d forced)",
+            len(proposals),
+            len(pages),
+            forced_count,
+        )
         return TocDestinationResult(
             entries=tuple(proposals),
             reports=tuple(reports),
@@ -152,18 +295,15 @@ class TocDestinationEngineVLMArticleOpening:
             text = str(value).strip()
             return text or None
 
-        def make_ev(text, *, lang=None, bbox=None, alto=None):
-            cleaned = clean_text(text)
-            if cleaned is None:
+        def work_imprint(work):
+            publication = work.get("publication")
+            if not isinstance(publication, dict):
                 return None
-            return DetectionEvidence(
-                cleaned,
-                0.9,
-                bbox,
-                page.page_key,
-                alto=AltoRefs() if alto is None else alto,
-                lang=lang if isinstance(lang, str) else None,
-            )
+            return ", ".join(
+                str(publication[key]).strip()
+                for key in ("placeTerm", "publisher", "dateIssued")
+                if clean_text(publication.get(key))
+            ) or None
 
         candidates = []
         for item in items:
@@ -173,28 +313,17 @@ class TocDestinationEngineVLMArticleOpening:
                 None,
             )
             if main_index is not None:
-                info = title_infos[main_index]
-                anchor_text = clean_text(info.get("title") or info.get("subTitle"))
-                candidates.append(("title", anchor_text, main_index, item))
+                candidates.append((main_index, item))
                 continue
             works = objects(item.get("reviewedWorks"))
             if item.get("genre") == "review" and works:
-                anchor_text = None
-                for work in works:
-                    for info in objects(work.get("titleInfo")):
-                        anchor_text = clean_text(info.get("title"))
-                        if anchor_text:
-                            subtitle = clean_text(info.get("subTitle"))
-                            if subtitle:
-                                anchor_text = f"{anchor_text}: {subtitle}"
-                            break
-                    if anchor_text:
-                        break
-                    anchor_text = clean_text(work.get("citation"))
-                    if anchor_text:
-                        break
-                if anchor_text:
-                    candidates.append(("review", anchor_text, None, item))
+                has_review_anchor = any(
+                    any(clean_text(info.get("title")) for info in objects(work.get("titleInfo")))
+                    or clean_text(work.get("citation"))
+                    for work in works
+                )
+                if has_review_anchor:
+                    candidates.append((None, item))
 
         if not candidates:
             return ()
@@ -202,46 +331,92 @@ class TocDestinationEngineVLMArticleOpening:
         alto = ALTOReader().read(str(page.alto_path))
         # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
         to_image = toc_page_to_image(page, alto)
-        aligned = _text_aligner(reorder_columns=False).align_pages(
-            [alto], {"titles": [anchor_text for _, anchor_text, _, _ in candidates]},
+        # Pass the raw VLM JSON directly; _SKIP_KEYS excludes non-text labels.
+        aligned = _article_opening_text_aligner().align_pages(
+            [alto], {"items": [item for _, item in candidates]}
         )
-        regions = {region.json_text_path[-1]: region for region in aligned.pages[0].regions
-                   if region.json_text_path and region.alto_geometry is not None}
+        regions = {
+            tuple(region.json_text_path): region
+            for region in aligned.pages[0].regions
+            if region.json_text_path and region.alto_geometry is not None
+        }
+
+        def make_ev(text, *, lang=None, path=None):
+            cleaned = clean_text(text)
+            if cleaned is None:
+                return None
+            region = None if path is None else regions.get(path)
+            geometry = None if region is None else region.alto_geometry
+            return DetectionEvidence(
+                cleaned,
+                0.9,
+                None if geometry is None else to_image.box(geometry),
+                page.page_key,
+                alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),
+                lang=lang if isinstance(lang, str) else None,
+            )
+
+        def make_union_ev(text, *, lang=None, paths=()):
+            cleaned = clean_text(text)
+            if cleaned is None:
+                return None
+            matched = [r for p in paths if (r := regions.get(p)) is not None]
+            if not matched:
+                return make_ev(cleaned, lang=lang)
+            words = [w for r in matched for w in r.words]
+            xs0 = [r.alto_geometry.x_min for r in matched]
+            ys0 = [r.alto_geometry.y_min for r in matched]
+            xs1 = [r.alto_geometry.x_max for r in matched]
+            ys1 = [r.alto_geometry.y_max for r in matched]
+            from types import SimpleNamespace
+            union_geom = SimpleNamespace(
+                x_min=min(xs0), y_min=min(ys0), x_max=max(xs1), y_max=max(ys1),
+                width=max(xs1) - min(xs0), height=max(ys1) - min(ys0),
+            )
+            return DetectionEvidence(
+                cleaned,
+                0.9,
+                to_image.box(union_geom),
+                page.page_key,
+                alto=AltoRefs.from_words(words),
+                lang=lang if isinstance(lang, str) else None,
+            )
 
         proposals = []
-        for ordinal, (anchor_kind, anchor_text, main_index, item) in enumerate(candidates):
-            region = regions.get(ordinal)
-            geometry = None if region is None else region.alto_geometry
-            bbox = None if geometry is None else to_image.box(geometry)
-            anchor_alto = AltoRefs.from_words(None if region is None else region.words)
-
+        for ordinal, (main_index, item) in enumerate(candidates):
+            item_path = ("items", ordinal)
             title_infos = objects(item.get("titleInfo"))
             title_ev = subtitle_ev = part_number_ev = None
             parallel_titles = []
             if main_index is not None:
                 main_info = title_infos[main_index]
                 main_lang = main_info.get("lang")
+                main_tpath = (*item_path, "titleInfo", main_index)
                 if clean_text(main_info.get("title")):
-                    title_ev = make_ev(main_info.get("title"), lang=main_lang, bbox=bbox, alto=anchor_alto)
-                    subtitle_ev = make_ev(main_info.get("subTitle"), lang=main_lang)
+                    title_ev = make_ev(main_info.get("title"), lang=main_lang, path=(*main_tpath, "title"))
+                    subtitle_ev = make_ev(main_info.get("subTitle"), lang=main_lang, path=(*main_tpath, "subTitle"))
                 else:
-                    title_ev = make_ev(main_info.get("subTitle"), lang=main_lang, bbox=bbox, alto=anchor_alto)
-                part_number_ev = make_ev(main_info.get("partNumber"), lang=main_lang)
+                    title_ev = make_ev(main_info.get("subTitle"), lang=main_lang, path=(*main_tpath, "subTitle"))
+                part_number_ev = make_ev(
+                    main_info.get("partNumber"), lang=main_lang, path=(*main_tpath, "partNumber")
+                )
                 for index, info in enumerate(title_infos):
                     if index == main_index:
                         continue
                     lang = info.get("lang")
+                    tpath = (*item_path, "titleInfo", index)
                     version = TocTitleVersion(
-                        title=make_ev(info.get("title"), lang=lang),
-                        subtitle=make_ev(info.get("subTitle"), lang=lang),
-                        part_number=make_ev(info.get("partNumber"), lang=lang),
+                        title=make_ev(info.get("title"), lang=lang, path=(*tpath, "title")),
+                        subtitle=make_ev(info.get("subTitle"), lang=lang, path=(*tpath, "subTitle")),
+                        part_number=make_ev(info.get("partNumber"), lang=lang, path=(*tpath, "partNumber")),
                     )
                     if version != TocTitleVersion():
                         parallel_titles.append(version)
 
             agents = []
-            for agent in objects(item.get("agents")):
-                name_ev = make_ev(agent.get("name"))
+            for agent_index, agent in enumerate(objects(item.get("agents"))):
+                apath = (*item_path, "agents", agent_index)
+                name_ev = make_ev(agent.get("name"), path=(*apath, "name"))
                 if name_ev is None:
                     continue
                 role_raw = agent.get("role")
@@ -260,32 +435,30 @@ class TocDestinationEngineVLMArticleOpening:
                     role=role,
                     name=name_ev,
                     type=name_type,
-                    affiliations=tuple(ev for value in strings(agent.get("affiliation")) if (ev := make_ev(value))),
-                    terms_of_address=tuple(
-                        ev for value in strings(agent.get("termsOfAddress")) if (ev := make_ev(value))
+                    affiliations=tuple(
+                        ev for k, value in enumerate(strings(agent.get("affiliation")))
+                        if (ev := make_ev(value, path=(*apath, "affiliation", k)))
                     ),
-                    emails=tuple(ev for value in strings(agent.get("email")) if (ev := make_ev(value))),
+                    terms_of_address=tuple(
+                        ev for k, value in enumerate(strings(agent.get("termsOfAddress")))
+                        if (ev := make_ev(value, path=(*apath, "termsOfAddress", k)))
+                    ),
+                    emails=tuple(
+                        ev for k, value in enumerate(strings(agent.get("email")))
+                        if (ev := make_ev(value, path=(*apath, "email", k)))
+                    ),
                 ))
 
             reviewed_works = []
-            used_review_anchor = False
-            for work in objects(item.get("reviewedWorks")):
+            for work_index, work in enumerate(objects(item.get("reviewedWorks"))):
+                wpath = (*item_path, "reviewedWorks", work_index)
                 work_infos = objects(work.get("titleInfo"))
                 work_info = work_infos[0] if work_infos else {}
                 work_lang = work_info.get("lang")
-                work_title_text = clean_text(work_info.get("title"))
-                work_sub_text = clean_text(work_info.get("subTitle"))
-                attach_title_bbox = anchor_kind == "review" and not used_review_anchor and work_title_text is not None
-                attach_citation_bbox = (
-                    anchor_kind == "review" and not used_review_anchor and not attach_title_bbox
-                    and clean_text(work.get("citation")) is not None
-                )
-                if attach_title_bbox or attach_citation_bbox:
-                    used_review_anchor = True
 
                 work_agents = []
-                for person in objects(work.get("agents")):
-                    person_name = make_ev(person.get("name"))
+                for person_index, person in enumerate(objects(work.get("agents"))):
+                    person_name = make_ev(person.get("name"), path=(*wpath, "agents", person_index, "name"))
                     if person_name is None:
                         continue
                     role_raw = person.get("role")
@@ -302,31 +475,18 @@ class TocDestinationEngineVLMArticleOpening:
                     )
                     work_agents.append(TocAgent(role=role, name=person_name, type=name_type))
 
-                publication = work.get("publication")
-                imprint_text = None
-                if isinstance(publication, dict):
-                    imprint_text = ", ".join(
-                        str(publication[key]).strip()
-                        for key in ("placeTerm", "publisher", "dateIssued")
-                        if clean_text(publication.get(key))
-                    ) or None
-
                 built_work = TocReviewedWork(
-                    title=make_ev(
-                        work_title_text,
-                        lang=work_lang,
-                        bbox=bbox if attach_title_bbox else None,
-                        alto=anchor_alto if attach_title_bbox else None,
+                    title=make_ev(work_info.get("title"), lang=work_lang, path=(*wpath, "titleInfo", 0, "title")),
+                    subtitle=make_ev(
+                        work_info.get("subTitle"), lang=work_lang, path=(*wpath, "titleInfo", 0, "subTitle")
                     ),
-                    subtitle=make_ev(work_sub_text, lang=work_lang),
                     agents=tuple(work_agents),
-                    citation=make_ev(
-                        work.get("citation"),
-                        bbox=bbox if attach_citation_bbox else None,
-                        alto=anchor_alto if attach_citation_bbox else None,
+                    citation=make_ev(work.get("citation"), path=(*wpath, "citation")),
+                    imprint=make_union_ev(
+                        work_imprint(work),
+                        paths=tuple((*wpath, "publication", key) for key in ("placeTerm", "publisher", "dateIssued")),
                     ),
-                    imprint=make_ev(imprint_text),
-                    etal=make_ev(work.get("etal")),
+                    etal=make_ev(work.get("etal"), path=(*wpath, "etal")),
                 )
                 if built_work != TocReviewedWork():
                     reviewed_works.append(built_work)
@@ -339,15 +499,27 @@ class TocDestinationEngineVLMArticleOpening:
             )
             languages = tuple(ClassifiedValue(text=lang, confidence=0.9) for lang in strings(item.get("language")))
             abstracts = tuple(
-                ev for abstract in objects(item.get("abstracts"))
-                if (ev := make_ev(abstract.get("text"), lang=abstract.get("lang")))
-            )
-            keywords = tuple(
                 ev
-                for kw_group in objects(item.get("keywords"))
-                for word in strings(kw_group.get("values"))
-                if (ev := make_ev(word, lang=kw_group.get("lang")))
+                for abs_index, abstract in enumerate(objects(item.get("abstracts")))
+                if (
+                    ev := make_ev(
+                        abstract.get("text"),
+                        lang=abstract.get("lang"),
+                        path=(*item_path, "abstracts", abs_index, "text"),
+                    )
+                )
             )
+            keywords = []
+            for g_index, kw_group in enumerate(objects(item.get("keywords"))):
+                for k_index, word in enumerate(strings(kw_group.get("values"))):
+                    ev = make_ev(
+                        word,
+                        lang=kw_group.get("lang"),
+                        path=(*item_path, "keywords", g_index, "values", k_index),
+                    )
+                    if ev is not None:
+                        keywords.append(ev)
+            keywords = tuple(keywords)
 
             proposals.append(DestinationEntry(
                 title=title_ev,
@@ -356,10 +528,10 @@ class TocDestinationEngineVLMArticleOpening:
                 parallel_titles=tuple(parallel_titles),
                 part_number=part_number_ev,
                 agents=tuple(agents),
-                author_cipher=make_ev(item.get("authorCipher")),
+                author_cipher=make_ev(item.get("authorCipher"), path=(*item_path, "authorCipher")),
                 reviewed_works=tuple(reviewed_works),
                 article_genre=article_genre,
-                date_issued=make_ev(item.get("dateIssued")),
+                date_issued=make_ev(item.get("dateIssued"), path=(*item_path, "dateIssued")),
                 language=languages,
                 abstracts=abstracts,
                 keywords=keywords,

@@ -492,3 +492,362 @@ def test_wrapper_rejects_unknown_and_duplicate_destination_evidence(
         )
 
     alignment_engine.process.assert_not_called()
+
+
+def test_wrapper_loops_on_missed_aligned_pages_until_convergence(
+    tmp_path,
+    write_engine_config,
+    read_engine_config,
+    pipeline_inputs,
+    evidence,
+    physical_page_number,
+):
+    import contextlib
+
+    write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
+    image_paths, alto_paths, _, _ = pipeline_inputs("toc", "p1", "p2", "p3", "p4")
+    page_types = [
+        ("tableOfContents", 0.9),
+        ("normalPage", 0.9),
+        ("normalPage", 0.9),
+        ("normalPage", 0.9),
+        ("normalPage", 0.9),
+    ]
+    entry1 = TocEntryBase("toc", evidence("Alpha", "toc"))
+    entry2 = TocEntryBase("toc", evidence("Beta", "toc"))
+    entry3 = TocEntryBase("toc", evidence("Gamma", "toc"))
+    entry4 = TocEntryBase("toc", evidence("Delta", "toc"))
+    extraction_engine = types.SimpleNamespace(
+        process=lambda pages: TocBase((entry1, entry2, entry3, entry4))
+    )
+
+    events = []
+    dest_calls = []
+
+    class _DestEngine:
+        @contextlib.contextmanager
+        def session(self):
+            events.append("session_enter")
+            try:
+                yield
+            finally:
+                events.append("session_exit")
+
+        def process(self, pages, *, min_items_by_page=None):
+            call_num = len(dest_calls) + 1
+            events.append(f"dest_{call_num}")
+            dest_calls.append(
+                (
+                    tuple(p.page_key for p in pages),
+                    None if min_items_by_page is None else dict(min_items_by_page),
+                )
+            )
+            if call_num == 1:
+                # First destination scan runs on ALL non-TOC pages, enforcing
+                # p1 (min=1) and p2 (min=2) proposed by initial page-number alignment.
+                # p1 fails to recover (must NOT be retried later); p2 recovers both
+                # entries on the first scan; p3 runs unforced and emits 1 proposal.
+                return TocDestinationResult(
+                    entries=(
+                        DestinationEntry(evidence("Beta", "p2")),
+                        DestinationEntry(evidence("Beta-2", "p2")),
+                        DestinationEntry(evidence("Wrong title on p3", "p3")),
+                    )
+                )
+            # Second destination scan runs ONLY on newly proposed p4.
+            return TocDestinationResult(
+                entries=(DestinationEntry(evidence("Delta", "p4")),)
+            )
+
+    align_calls = []
+
+    def fake_align(**kwargs):
+        call_num = len(align_calls) + 1
+        events.append(f"align_{call_num}")
+        align_calls.append(kwargs["destination_entries"])
+        if call_num == 1:
+            # Initial page-number-only alignment (before destination runs).
+            return TocResult(
+                entries=(
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry1.title_toc_page,
+                        page_start_key="p1",
+                        destination=None,
+                    ),
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry2.title_toc_page,
+                        page_start_key="p2",
+                        destination=None,
+                        children=(
+                            TocEntryResult(
+                                toc_page_key="toc",
+                                title_toc_page=evidence("Beta-2", "toc"),
+                                page_start_key="p2",
+                                destination=None,
+                            ),
+                        ),
+                    ),
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry3.title_toc_page,
+                        page_start_key=None,
+                        destination=None,
+                    ),
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry4.title_toc_page,
+                        page_start_key=None,
+                        destination=None,
+                    ),
+                )
+            )
+        if call_num == 2:
+            # After full destination scan:
+            # - p1 is STILL missing (attempted=1 -> won't be retried again)
+            # - p2 is matched with both entries
+            # - p3 is aligned and already has 1 destination proposal -> not retried
+            # - p4 just became aligned via new anchor -> queued for next tick!
+            return TocResult(
+                entries=(
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry1.title_toc_page,
+                        page_start_key="p1",
+                        destination=None,
+                    ),
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry2.title_toc_page,
+                        page_start_key="p2",
+                        destination=DestinationEntry(evidence("Beta", "p2")),
+                        children=(
+                            TocEntryResult(
+                                toc_page_key="toc",
+                                title_toc_page=evidence("Beta-2", "toc"),
+                                page_start_key="p2",
+                                destination=DestinationEntry(evidence("Beta-2", "p2")),
+                            ),
+                        ),
+                    ),
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry3.title_toc_page,
+                        page_start_key="p3",
+                        destination=None,
+                    ),
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry4.title_toc_page,
+                        page_start_key="p4",
+                        destination=None,
+                    ),
+                )
+            )
+        return TocResult(
+            entries=(
+                TocEntryResult(
+                    toc_page_key="toc",
+                    title_toc_page=entry4.title_toc_page,
+                    page_start_key="p4",
+                    destination=DestinationEntry(evidence("Delta", "p4")),
+                ),
+            )
+        )
+
+    engine = TocPipelineCoreEngine(
+        read_engine_config(tmp_path),
+        toc_extraction_engine=extraction_engine,
+        toc_destination_engine=_DestEngine(),
+        toc_alignment_engine=types.SimpleNamespace(process=fake_align),
+    )
+
+    result = engine.process(
+        image_paths,
+        alto_paths,
+        page_types=page_types,
+        page_numbers=(
+            physical_page_number("1", "p1"),
+            physical_page_number("2", "p2"),
+            physical_page_number("3", "p3"),
+            physical_page_number("4", "p4"),
+        ),
+    )
+
+    assert events == [
+        "session_enter",
+        "align_1",
+        "dest_1",
+        "align_2",
+        "dest_2",
+        "align_3",
+        "session_exit",
+    ]
+    assert align_calls[0] is None
+    assert dest_calls == [
+        (("p1", "p2", "p3", "p4"), {"p1": 1, "p2": 2}),
+        (("p4",), {"p4": 1}),
+    ]
+    assert [
+        (item.resolved_page_key(), item.title.text)
+        for item in align_calls[2]
+    ] == [
+        ("p2", "Beta"),
+        ("p2", "Beta-2"),
+        ("p3", "Wrong title on p3"),
+        ("p4", "Delta"),
+    ]
+    assert len(result.entries) == 1
+    assert result.entries[0].destination.title.text == "Delta"
+
+
+def test_wrapper_loops_uniformly_without_page_numbers(
+    tmp_path,
+    write_engine_config,
+    read_engine_config,
+    pipeline_inputs,
+    evidence,
+):
+    write_engine_config(tmp_path, {"name": "toc_core_engine_pipeline"})
+    image_paths, alto_paths, _, _ = pipeline_inputs("toc", "p1", "p2")
+    entry = TocEntryBase("toc", evidence("Alpha", "toc"))
+    events = []
+    dest_calls = []
+
+    class _DestEngine:
+        def process(self, pages, *, min_items_by_page=None):
+            call_num = len(dest_calls) + 1
+            events.append(f"dest_{call_num}")
+            dest_calls.append(
+                (
+                    tuple(p.page_key for p in pages),
+                    None if min_items_by_page is None else dict(min_items_by_page),
+                )
+            )
+            if call_num == 1:
+                return TocDestinationResult(entries=())
+            return TocDestinationResult(
+                entries=(DestinationEntry(evidence("Alpha", "p2")),)
+            )
+
+    align_calls = 0
+
+    def fake_align(**kwargs):
+        nonlocal align_calls
+        align_calls += 1
+        events.append(f"align_{align_calls}")
+        if align_calls == 1:
+            # No destination entries or page numbers yet -> unresolved.
+            return TocResult(
+                entries=(
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry.title_toc_page,
+                        page_start_key=None,
+                        destination=None,
+                    ),
+                )
+            )
+        if align_calls == 2:
+            return TocResult(
+                entries=(
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry.title_toc_page,
+                        page_start_key="p2",
+                        destination=None,
+                    ),
+                )
+            )
+        return TocResult(
+            entries=(
+                TocEntryResult(
+                    toc_page_key="toc",
+                    title_toc_page=entry.title_toc_page,
+                    page_start_key="p2",
+                    destination=DestinationEntry(evidence("Alpha", "p2")),
+                ),
+            )
+        )
+
+    engine = TocPipelineCoreEngine(
+        read_engine_config(tmp_path),
+        toc_extraction_engine=types.SimpleNamespace(
+            process=lambda pages: TocBase((entry,))
+        ),
+        toc_destination_engine=_DestEngine(),
+        toc_alignment_engine=types.SimpleNamespace(process=fake_align),
+    )
+
+    result = engine.process(
+        image_paths,
+        alto_paths,
+        page_types=[
+            ("tableOfContents", 0.9),
+            ("normalPage", 0.9),
+            ("normalPage", 0.9),
+        ],
+    )
+
+    assert events == ["align_1", "dest_1", "align_2", "dest_2", "align_3"]
+    assert dest_calls == [
+        (("p1", "p2"), {}),
+        (("p2",), {"p2": 1}),
+    ]
+    assert result.entries[0].destination.title.text == "Alpha"
+
+
+def test_wrapper_skips_retry_when_disabled_in_config(
+    tmp_path,
+    write_engine_config,
+    read_engine_config,
+    pipeline_inputs,
+    evidence,
+    physical_page_number,
+):
+    write_engine_config(
+        tmp_path,
+        {"name": "toc_core_engine_pipeline", "retry_missed_destinations": False},
+    )
+    image_paths, alto_paths, _, _ = pipeline_inputs("toc", "p1")
+    entry = TocEntryBase("toc", evidence("Alpha", "toc"))
+    dest_calls = []
+
+    class _DestEngine:
+        def process(self, pages, *, min_items_by_page=None):
+            dest_calls.append(min_items_by_page)
+            return TocDestinationResult(entries=())
+
+    alignment_engine = types.SimpleNamespace(
+        process=mock.Mock(
+            return_value=TocResult(
+                entries=(
+                    TocEntryResult(
+                        toc_page_key="toc",
+                        title_toc_page=entry.title_toc_page,
+                        page_start_key="p1",
+                        destination=None,
+                    ),
+                )
+            )
+        )
+    )
+    engine = TocPipelineCoreEngine(
+        read_engine_config(tmp_path),
+        toc_extraction_engine=types.SimpleNamespace(
+            process=lambda pages: TocBase((entry,))
+        ),
+        toc_destination_engine=_DestEngine(),
+        toc_alignment_engine=alignment_engine,
+    )
+
+    engine.process(
+        image_paths,
+        alto_paths,
+        page_types=[("tableOfContents", 0.9), ("normalPage", 0.9)],
+        page_numbers=(physical_page_number("1", "p1"),),
+    )
+
+    assert dest_calls == [None]
+    assert alignment_engine.process.call_count == 1

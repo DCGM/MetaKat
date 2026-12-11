@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import contextlib
+import inspect
 import logging
 import time
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
@@ -122,7 +125,7 @@ class TocPipelineCoreEngine(TocCoreEngine):
     """Compose independently replaceable chapter-processing stages."""
 
     # The settings this engine accepts; the pipeline rejects any other before it runs.
-    CONFIG_KEYS = frozenset({"name", *_STAGE_ENGINES})
+    CONFIG_KEYS = frozenset({"name", "retry_missed_destinations", *_STAGE_ENGINES})
 
     def __init__(
         self,
@@ -134,6 +137,10 @@ class TocPipelineCoreEngine(TocCoreEngine):
     ):
         super().__init__(config)
         require_known_keys(self.config, self.CONFIG_KEYS, "TOC pipeline core config")
+        retry_missed = self.config.get("retry_missed_destinations", True)
+        if not isinstance(retry_missed, bool):
+            raise ValueError("retry_missed_destinations must be a boolean")
+        self.retry_missed_destinations = retry_missed
         self.toc_extraction_engine = (
             toc_extraction_engine
             or self._load_stage("extraction")
@@ -211,39 +218,22 @@ class TocPipelineCoreEngine(TocCoreEngine):
         destination_pages = tuple(
             page for page in pages if page.page_key not in toc_page_keys
         )
-        stage_started = time.perf_counter()
-        logger.info(
-            "Starting TOC destination stage for %d non-TOC page(s)",
-            len(destination_pages),
-        )
-        destination_result = self.toc_destination_engine.process(
-            destination_pages
-        )
-        logger.info(
-            "Completed TOC destination stage in %.3f s: "
-            "destination_entries=%s",
-            time.perf_counter() - stage_started,
-            _evidence_capability_status(destination_result.entries),
-        )
-        if (
-            destination_result.entries is None
-            and external_destination_page_numbers is None
-        ):
-            raise ValueError(
-                "The three-stage TOC pipeline requires the destination stage "
-                "or external input to supply destination-entry or "
-                "destination-page-number evidence"
-            )
-        destination_entries = _filter_destination_entries(
-            destination_result.entries,
-            pages,
-            toc_page_keys,
-        )
         destination_page_numbers = _filter_destination_page_numbers(
             external_destination_page_numbers,
             pages,
             toc_page_keys,
         )
+        pages_by_key = {page.page_key: page for page in destination_pages}
+        use_feedback_loop = (
+            self.retry_missed_destinations
+            and _supports_forced_destination(self.toc_destination_engine)
+        )
+        session_cm = (
+            self.toc_destination_engine.session()
+            if destination_pages and hasattr(self.toc_destination_engine, "session")
+            else contextlib.nullcontext()
+        )
+        reports = [*reference_toc.reports]
         logger.info(
             "Destination page-number evidence for TOC alignment: "
             "source=%s, status=%s",
@@ -252,36 +242,124 @@ class TocPipelineCoreEngine(TocCoreEngine):
             else "externally supplied",
             _evidence_capability_status(destination_page_numbers),
         )
+        with session_cm:
+            destination_entries: tuple[DestinationEntry, ...] | None = None
+            attempted: dict[str, int] = {}
+            has_run_destination = False
+            aligned_toc: TocResult | None = None
+            iteration = 0
+            while True:
+                iteration += 1
+                next_min_items: dict[str, int] = {}
+                if has_run_destination or use_feedback_loop:
+                    logger.info(
+                        "Passing all %d document page(s) and %d selected TOC page(s) "
+                        "to TOC alignment (iteration %d); destination_entries=%s, "
+                        "destination_page_numbers=%s",
+                        len(pages),
+                        len(toc_page_keys),
+                        iteration,
+                        _evidence_capability_status(destination_entries),
+                        _evidence_capability_status(destination_page_numbers),
+                    )
+                    stage_started = time.perf_counter()
+                    logger.info("Starting TOC alignment stage (iteration %d)", iteration)
+                    aligned_toc = self.toc_alignment_engine.process(
+                        pages=pages,
+                        toc_pages=toc_pages,
+                        reference_toc=reference_toc,
+                        destination_entries=destination_entries,
+                        destination_page_numbers=destination_page_numbers,
+                    )
+                    logger.info(
+                        "Completed TOC alignment stage (iteration %d) in %.3f s: "
+                        "root_entries=%d, total_entries=%d",
+                        iteration,
+                        time.perf_counter() - stage_started,
+                        len(aligned_toc.entries),
+                        _count_resolved_entries(aligned_toc.entries),
+                    )
+                    if has_run_destination and (
+                        not use_feedback_loop or destination_entries is None
+                    ):
+                        break
+                    next_min_items = {
+                        key: count
+                        for key, count in _missed_destination_pages(
+                            aligned_toc.entries,
+                            destination_entries or (),
+                            toc_page_keys,
+                            attempted,
+                        ).items()
+                        if key in pages_by_key
+                    }
 
-        logger.info(
-            "Passing all %d document page(s) and %d selected TOC page(s) "
-            "to TOC alignment; destination_entries=%s, "
-            "destination_page_numbers=%s",
-            len(pages),
-            len(toc_page_keys),
-            _evidence_capability_status(destination_entries),
-            _evidence_capability_status(destination_page_numbers),
-        )
+                if not has_run_destination:
+                    target_pages = destination_pages
+                else:
+                    target_pages = tuple(pages_by_key[key] for key in next_min_items)
+                    if not target_pages:
+                        break
 
-        stage_started = time.perf_counter()
-        logger.info("Starting TOC alignment stage")
-        aligned_toc = self.toc_alignment_engine.process(
-            pages=pages,
-            toc_pages=toc_pages,
-            reference_toc=reference_toc,
-            destination_entries=destination_entries,
-            destination_page_numbers=destination_page_numbers,
-        )
-        logger.info(
-            "Completed TOC alignment stage in %.3f s: root_entries=%d, "
-            "total_entries=%d",
-            time.perf_counter() - stage_started,
-            len(aligned_toc.entries),
-            _count_resolved_entries(aligned_toc.entries),
-        )
-        reports = (*reference_toc.reports, *destination_result.reports)
+                attempted.update(next_min_items)
+                stage_started = time.perf_counter()
+                if use_feedback_loop:
+                    logger.info(
+                        "Starting TOC destination stage (iteration %d) on %d page(s) "
+                        "(enforcing %d proposed page(s): %s)",
+                        iteration,
+                        len(target_pages),
+                        len(next_min_items),
+                        next_min_items,
+                    )
+                    destination_result = self.toc_destination_engine.process(
+                        target_pages,
+                        min_items_by_page=next_min_items,
+                    )
+                else:
+                    logger.info(
+                        "Starting TOC destination stage for %d non-TOC page(s)",
+                        len(target_pages),
+                    )
+                    destination_result = self.toc_destination_engine.process(target_pages)
+                logger.info(
+                    "Completed TOC destination stage (iteration %d) in %.3f s: "
+                    "destination_entries=%s",
+                    iteration,
+                    time.perf_counter() - stage_started,
+                    _evidence_capability_status(destination_result.entries),
+                )
+                reports.extend(destination_result.reports)
+                if (
+                    not has_run_destination
+                    and destination_result.entries is None
+                    and external_destination_page_numbers is None
+                ):
+                    raise ValueError(
+                        "The three-stage TOC pipeline requires the destination stage "
+                        "or external input to supply destination-entry or "
+                        "destination-page-number evidence"
+                    )
+                iteration_entries = _filter_destination_entries(
+                    destination_result.entries,
+                    pages,
+                    toc_page_keys,
+                )
+                if not has_run_destination:
+                    destination_entries = iteration_entries
+                    has_run_destination = True
+                else:
+                    if not iteration_entries:
+                        break
+                    assert destination_entries is not None
+                    destination_entries = _merge_destination_entries(
+                        destination_entries,
+                        iteration_entries,
+                    )
+
+        assert aligned_toc is not None
         if reports:
-            aligned_toc = replace(aligned_toc, reports=reports)
+            aligned_toc = replace(aligned_toc, reports=tuple(reports))
         return self._prune_titleless_entries(aligned_toc)
 
     @staticmethod
@@ -474,6 +552,76 @@ def _evidence_capability_status(evidence: Sequence | None) -> str:
     if not evidence:
         return "implemented-empty"
     return f"implemented(count={len(evidence)})"
+
+
+def _supports_forced_destination(engine: TocDestinationEngine) -> bool:
+    process_fn = getattr(engine, "process", None)
+    if process_fn is None:
+        return False
+    try:
+        params = inspect.signature(process_fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return "min_items_by_page" in params
+
+
+def _missed_destination_pages(
+    entries: Sequence[TocEntryResult],
+    current_entries: Sequence[DestinationEntry],
+    toc_page_keys: set[str],
+    attempted: dict[str, int],
+) -> dict[str, int]:
+    """Return `{page_key: min_items}` for aligned pages needing another destination pass.
+
+    A page is queued with `min_items = total_aligned[page_key]` when:
+    1. `current_proposals[page_key] < total_aligned[page_key]` (which implies
+       at least one aligned TOC entry on the page has `destination is None`), and
+    2. `total_aligned[page_key] > attempted.get(page_key, 0)` (not already
+       forced at this count in an earlier iteration).
+    """
+    total_aligned: Counter[str] = Counter()
+    order: list[str] = []
+
+    def visit(items: Sequence[TocEntryResult]) -> None:
+        for entry in items:
+            page_key = entry.page_start_key
+            if page_key is not None and page_key not in toc_page_keys:
+                if page_key not in total_aligned:
+                    order.append(page_key)
+                total_aligned[page_key] += 1
+            if entry.children:
+                visit(entry.children)
+
+    visit(entries)
+    current_counts: Counter[str] = Counter(
+        page_key
+        for item in current_entries
+        if (page_key := item.resolved_page_key()) is not None
+    )
+    return {
+        page_key: total_aligned[page_key]
+        for page_key in order
+        if current_counts[page_key] < total_aligned[page_key]
+        and total_aligned[page_key] > attempted.get(page_key, 0)
+    }
+
+
+def _merge_destination_entries(
+    existing_entries: Sequence[DestinationEntry],
+    new_entries: Sequence[DestinationEntry],
+) -> tuple[DestinationEntry, ...]:
+    """Merge newly recovered entries into existing ones, replacing entries on re-read pages."""
+    replaced_pages = {
+        page_key
+        for item in new_entries
+        if (page_key := item.resolved_page_key()) is not None
+    }
+    kept = [
+        item
+        for item in existing_entries
+        if item.resolved_page_key() not in replaced_pages
+    ]
+    return tuple([*kept, *new_entries])
 
 
 def _filter_destination_entries(

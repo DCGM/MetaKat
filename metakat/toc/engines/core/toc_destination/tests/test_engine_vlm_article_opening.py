@@ -121,3 +121,159 @@ def test_config_validation_and_vlm_overrides():
         TocDestinationEngineVLMArticleOpening(_config(extra_key=1))
     with pytest.raises(ValueError, match="must not set api_url"):
         TocDestinationEngineVLMArticleOpening(_config(vlm={"api_url": "http://example.org"}))
+
+
+def test_forced_process_uses_schema_and_reuses_session(tmp_path):
+    endpoint = _Endpoint(
+        {"items": []},
+        {
+            "items": [
+                {
+                    "titleInfo": [{"title": "Pramen u cesty", "lang": "cze"}],
+                    "keywords": [{"values": ["voda"], "lang": "cze"}],
+                }
+            ]
+        },
+    )
+    engine = TocDestinationEngineVLMArticleOpening(_config(), client=endpoint.client())
+    page = _page(tmp_path)
+    serve_calls = 0
+
+    @contextlib.contextmanager
+    def counting_serve(local_config):
+        nonlocal serve_calls
+        serve_calls += 1
+        yield "http://127.0.0.1:18124/v1"
+
+    with mock.patch.object(module, "serve", side_effect=counting_serve):
+        with engine.session():
+            pass1 = engine.process([page])
+            pass2 = engine.process([page], min_items_by_page={"0010": 1})
+
+    assert serve_calls == 1
+    assert pass1.entries == ()
+    assert len(pass2.entries) == 1
+    assert pass2.entries[0].title.text == "Pramen u cesty"
+    assert [kw.text for kw in pass2.entries[0].keywords] == ["voda"]
+    assert endpoint.requests[0]["response_format"] == {"type": "json_object"}
+    rf = endpoint.requests[1]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["schema"]["properties"]["items"]["minItems"] == 1
+
+
+def test_forced_process_rejects_empty_items_and_empty_objects(tmp_path):
+    endpoint = _Endpoint({"items": []}, {"items": [{}]})
+    engine = TocDestinationEngineVLMArticleOpening(_config(), client=endpoint.client())
+    page1 = _page(tmp_path, key="0010")
+    page2 = _page(tmp_path, key="0011")
+
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process([page1, page2], min_items_by_page={"0010": 1, "0011": 1})
+
+    assert result.entries == ()
+    assert len(result.reports) == 2
+    assert all(report.status == "failed" for report in result.reports)
+
+
+def test_process_enforces_only_specified_pages_and_leaves_others_normal(tmp_path):
+    endpoint = _Endpoint(
+        {"items": []},
+        {"items": [{"titleInfo": [{"title": "Pramen u cesty"}]}]},
+    )
+    engine = TocDestinationEngineVLMArticleOpening(_config(), client=endpoint.client())
+    page1 = _page(tmp_path, key="0010")
+    page2 = _page(tmp_path, key="0011")
+
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process([page1, page2], min_items_by_page={"0011": 1})
+
+    assert len(result.entries) == 1
+    assert result.entries[0].resolved_page_key() == "0011"
+    assert endpoint.requests[0]["response_format"] == {"type": "json_object"}
+    rf = endpoint.requests[1]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["schema"]["properties"]["items"]["minItems"] == 1
+
+
+def test_aligns_all_article_fields_and_copies_shared_affiliation(tmp_path):
+    rich_alto = """\
+<alto xmlns="http://www.loc.gov/standards/alto/ns-v4#">
+  <Layout><Page ID="P1" WIDTH="1000" HEIGHT="1500"><PrintSpace>
+    <TextBlock ID="B1">
+      <TextLine ID="L1" HEIGHT="30">
+        <String ID="W1" CONTENT="Pramen" HPOS="100" VPOS="100" WIDTH="120" HEIGHT="30"/>
+        <String ID="W2" CONTENT="u" HPOS="230" VPOS="100" WIDTH="20" HEIGHT="30"/>
+        <String ID="W3" CONTENT="cesty" HPOS="260" VPOS="100" WIDTH="80" HEIGHT="30"/>
+      </TextLine>
+      <TextLine ID="L2" HEIGHT="24">
+        <String ID="W4" CONTENT="Studie" HPOS="100" VPOS="150" WIDTH="90" HEIGHT="24"/>
+        <String ID="W5" CONTENT="o" HPOS="200" VPOS="150" WIDTH="20" HEIGHT="24"/>
+        <String ID="W6" CONTENT="vodě" HPOS="230" VPOS="150" WIDTH="70" HEIGHT="24"/>
+      </TextLine>
+      <TextLine ID="L3" HEIGHT="24">
+        <String ID="W7" CONTENT="Jan" HPOS="100" VPOS="200" WIDTH="50" HEIGHT="24"/>
+        <String ID="W8" CONTENT="Novák" HPOS="160" VPOS="200" WIDTH="80" HEIGHT="24"/>
+        <String ID="W9" CONTENT="Eva" HPOS="260" VPOS="200" WIDTH="50" HEIGHT="24"/>
+        <String ID="W10" CONTENT="Malá" HPOS="320" VPOS="200" WIDTH="60" HEIGHT="24"/>
+      </TextLine>
+      <TextLine ID="L4" HEIGHT="22">
+        <String ID="W11" CONTENT="Univerzita" HPOS="100" VPOS="240" WIDTH="140" HEIGHT="22"/>
+        <String ID="W12" CONTENT="Karlova" HPOS="250" VPOS="240" WIDTH="110" HEIGHT="22"/>
+      </TextLine>
+      <TextLine ID="L5" HEIGHT="20">
+        <String ID="W13" CONTENT="jan@cuni.cz" HPOS="100" VPOS="280" WIDTH="150" HEIGHT="20"/>
+      </TextLine>
+      <TextLine ID="L6" HEIGHT="20">
+        <String ID="W14" CONTENT="Klíčová" HPOS="100" VPOS="340" WIDTH="90" HEIGHT="20"/>
+        <String ID="W15" CONTENT="slova:" HPOS="200" VPOS="340" WIDTH="70" HEIGHT="20"/>
+        <String ID="W16" CONTENT="hydrologie" HPOS="280" VPOS="340" WIDTH="130" HEIGHT="20"/>
+      </TextLine>
+    </TextBlock>
+  </PrintSpace></Page></Layout>
+</alto>
+"""
+    image_path = tmp_path / "rich.jpg"
+    alto_path = tmp_path / "rich.xml"
+    Image.new("RGB", (1000, 1500), "white").save(image_path)
+    alto_path.write_text(rich_alto, encoding="utf-8")
+    page = TocPageInput(
+        page_key="rich",
+        position=0,
+        image_path=image_path,
+        alto_path=alto_path,
+        image_dimensions=PageDimensions(1000, 1500),
+        alto_dimensions=PageDimensions(1000, 1500),
+    )
+    endpoint = _Endpoint(
+        {
+            "items": [
+                {
+                    "titleInfo": [{"title": "Pramen u cesty", "subTitle": "Studie o vodě", "lang": "cze"}],
+                    "agents": [
+                        {"role": "author", "name": "Jan Novák", "affiliation": ["Univerzita Karlova"], "email": ["jan@cuni.cz"]},
+                        {"role": "author", "name": "Eva Malá", "affiliation": ["Univerzita Karlova"]},
+                    ],
+                    "keywords": [{"lang": "cze", "values": ["hydrologie"]}],
+                }
+            ]
+        }
+    )
+    engine = TocDestinationEngineVLMArticleOpening(_config(), client=endpoint.client())
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process([page])
+
+    assert len(result.entries) == 1
+    entry = result.entries[0]
+    assert entry.title is not None and entry.title.bbox is not None
+    assert entry.subtitle is not None and entry.subtitle.bbox is not None
+    assert entry.subtitle.alto.words == ("W4", "W5", "W6")
+    assert len(entry.agents) == 2
+    assert entry.agents[0].name.bbox is not None and entry.agents[0].name.alto.words == ("W7", "W8")
+    assert entry.agents[1].name.bbox is not None and entry.agents[1].name.alto.words == ("W9", "W10")
+    # Shared printed affiliation is copied to both authors via copy_identical_paths.
+    assert entry.agents[0].affiliations[0].bbox is not None
+    assert entry.agents[1].affiliations[0].bbox == entry.agents[0].affiliations[0].bbox
+    assert entry.agents[0].emails[0].bbox is not None and entry.agents[0].emails[0].alto.words == ("W13",)
+    assert entry.keywords[0].bbox is not None and entry.keywords[0].alto.words == ("W16",)
+
+

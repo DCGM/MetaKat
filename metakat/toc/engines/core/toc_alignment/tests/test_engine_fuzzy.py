@@ -1352,7 +1352,7 @@ def test_alignment_accepts_both_evidence_collections_empty(
         )
     )
 
-    with caplog.at_level(logging.WARNING, logger=ALIGNMENT_LOGGER):
+    with caplog.at_level(logging.INFO, logger=ALIGNMENT_LOGGER):
         result = engine.process(
             pages=_pages(2),
             reference_toc=reference,
@@ -1360,7 +1360,7 @@ def test_alignment_accepts_both_evidence_collections_empty(
             destination_page_numbers=(),
         )
 
-    assert _log_output(caplog)
+    assert "Skipping TOC alignment" in _log_output(caplog)
     assert result.entries[0].page_start_key is None
 
 
@@ -1790,7 +1790,9 @@ def test_failed_title_fallback_logs_final_reason(
                     ),
                 )
             ),
-            destination_entries=(),
+            destination_entries=(
+                DestinationEntry(evidence("Unrelated heading", "page-1")),
+            ),
         )
 
     assert result.entries[0].page_start_key is None

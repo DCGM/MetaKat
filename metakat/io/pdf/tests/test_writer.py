@@ -291,9 +291,12 @@ def test_chapter_outline_label_combines_all_available_fields(tmp_path, page_imag
             document.xref_get_key(destination_link["xref"], "Contents")[1]
         )
         notes = list(document[1].annots())
-        assert len(notes) == 1
-        assert notes[0].info["subject"] == "Chapter metadata"
-        assert "pageNumberStartTocPage: 12 (0.90)" in notes[0].info["content"]
+        summary = [n for n in notes if n.info["subject"] == "Chapter metadata"]
+        per_box = [n for n in notes if n.info["subject"] == "Chapter detection"]
+        assert len(summary) == 1
+        assert "pageNumberStartTocPage: 12 (0.90)" in summary[0].info["content"]
+        assert len(per_box) == 1
+        assert per_box[0].info["content"] == "title: Destination title (0.80)"
     finally:
         document.close()
 
@@ -997,3 +1000,271 @@ def test_a_value_without_a_confidence_is_listed_without_one():
     assert _bibliographic_line("title", supplied) == "title: Kytice"
     assert _bibliographic_line("title", read) == "title: KYTICE (0.93)"
     assert _detection_note_text("title", "Kytice", None) == "title: Kytice"
+
+
+def test_pdf_writer_covers_every_bibliographic_and_internal_part_schema_field():
+    from metakat.schemas.base_objects import MetakatBibliographic, MetakatInternalPart
+
+    expected_biblio = {
+        name
+        for name in MetakatBibliographic.model_fields
+        if name not in pdf_module._BIBLIO_STRUCTURAL_FIELDS
+    }
+    expected_internal = {
+        name
+        for name in MetakatInternalPart.model_fields
+        if name not in pdf_module._INTERNAL_PART_STRUCTURAL_FIELDS
+    }
+    assert set(pdf_module._BIBLIO_FIELD_NAMES) == expected_biblio
+    assert set(pdf_module._INTERNAL_PART_ANNOTATION_FIELDS) == expected_internal
+
+
+def test_geometryless_article_and_unresolved_entry_are_never_silently_dropped(tmp_path, page_image):
+    from metakat.schemas.base_objects import (
+        AgentValue,
+        ClassifiedValue,
+        MetakatArticle,
+        NameType,
+        TitleValue,
+    )
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("1/2022", 0.9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    dest_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    resolved_without_boxes = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        titleTocPage=[TitleValue(text="Editorial", confidence=0.95, lang="eng", translated=True, id=uuid4())],
+        author=[AgentValue(text="Jan Novák", confidence=0.9, type=NameType.PERSONAL, id=uuid4())],
+        affiliation=[_v("FHS UK", 0.9)],
+        email=[_v("jan@example.cz", 0.9)],
+        dateIssued=[_v("2022", 0.9)],
+        keywords=[Value(text="historie", confidence=0.9, lang="cze", id=uuid4())],
+        language=[ClassifiedValue(text="eng", confidence=0.9)],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+        pageIndexEnd=_run(2),
+    )
+    unresolved_item = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        titleTocPage=[_v("Missing page article", 0.85)],
+        pageIndexTocPage=1,
+        pageIndexStart=None,
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, dest_page, resolved_without_boxes, unresolved_item],
+        page_to_image_mapping={toc_page.id: "p0.jpg", dest_page.id: "p1.jpg"},
+    )
+    output = tmp_path / "no_boxes.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        assert doc.get_toc() == [
+            [1, "Editorial", 2],
+            [1, "[unresolved] Missing page article", 1],
+        ]
+        toc_notes = [
+            annot.info.get("content", "")
+            for annot in doc[0].annots()
+            if annot.info.get("subject") == "Article metadata"
+        ]
+        dest_notes = [
+            annot.info.get("content", "")
+            for annot in doc[1].annots()
+            if annot.info.get("subject") == "Article metadata"
+        ]
+        assert len(toc_notes) == 2
+        assert len(dest_notes) == 1
+        note = dest_notes[0]
+        assert "titleTocPage: Editorial [lang=eng, translated] (0.95)" in note
+        assert "author: Jan Novák [personal] (0.90)" in note
+        assert "affiliation: FHS UK (0.90)" in note
+        assert "email: jan@example.cz (0.90)" in note
+        assert "dateIssued: 2022 (0.90)" in note
+        assert "keywords: historie [lang=cze] (0.90)" in note
+        assert "language: eng (0.90)" in note
+
+
+def test_title_bibliography_and_missing_title_page_fallback_are_rendered(tmp_path, page_image):
+    from metakat.schemas.base_objects import ClassifiedValue, FormType
+
+    title = MetakatTitle(
+        id=uuid4(),
+        hierarchy=HierarchyType.PERIODICAL,
+        title=[_v("Dějiny - teorie - kritika", 0.95)],
+        frequency=[_v("2x ročně", 0.9)],
+        language=[ClassifiedValue(text="cze", confidence=0.95)],
+        originalLanguage=[ClassifiedValue(text="eng", confidence=0.8)],
+        form=ClassifiedValue(text=FormType.PRINT, confidence=0.99),
+        copyrightDate=[_v("2022", 0.9)],
+    )
+    volume = MetakatVolume(
+        id=uuid4(),
+        parent_id=title.id,
+        hierarchy=HierarchyType.PERIODICAL,
+        partNumber=[_v("19", 0.9)],
+    )
+    page = MetakatPage(
+        id=uuid4(),
+        batch_id=uuid4(),
+        batch_index=0,
+        pageIndex=1,
+        parent_id=volume.id,
+        pageType=(PageType.NORMAL_PAGE, 0.95),
+    )
+    page_image(tmp_path / "p0.jpg")
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[title, volume, page],
+        page_to_image_mapping={page.id: "p0.jpg"},
+    )
+    output = tmp_path / "title_biblio.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        biblio_notes = [
+            annot.info.get("content", "")
+            for annot in doc[0].annots()
+            if annot.info.get("subject") == "Complete bibliographic information"
+        ]
+        assert len(biblio_notes) == 2
+        title_note = next(n for n in biblio_notes if n.startswith("Title bibliography"))
+        assert "title: Dějiny - teorie - kritika (0.95)" in title_note
+        assert "frequency: 2x ročně (0.90)" in title_note
+        assert "language: cze (0.95)" in title_note
+        assert "originalLanguage: eng (0.80)" in title_note
+        assert "form: print (0.99)" in title_note
+        assert "copyrightDate: 2022 (0.90)" in title_note
+        vol_note = next(n for n in biblio_notes if n.startswith("Volume bibliography"))
+        assert "partNumber: 19 (0.90)" in vol_note
+
+
+def test_article_destination_distributes_tooltips_to_individual_boxes(tmp_path, page_image):
+    from metakat.schemas.base_objects import MetakatArticle
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("1/2022", 0.9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    dest_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    title_v = _v("World Unity", 0.9)
+    sub_v = _v("Localising the World State", 0.9)
+    author_v = _v("Anna Keim", 0.9)
+    kw_v = _v("utopia", 0.9)
+    article = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        title=[title_v],
+        subTitle=[sub_v],
+        author=[author_v],
+        keywords=[kw_v],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+        pageIndexEnd=_run(2),
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, dest_page, article],
+        page_to_image_mapping={toc_page.id: "p0.jpg", dest_page.id: "p1.jpg"},
+        detection_to_page_mapping={
+            title_v.id: dest_page.id,
+            sub_v.id: dest_page.id,
+            author_v.id: dest_page.id,
+            kw_v.id: dest_page.id,
+        },
+        detection_to_bbox={
+            title_v.id: (10, 10, 60, 12),
+            sub_v.id: (10, 30, 60, 12),
+            author_v.id: (10, 50, 40, 10),
+            kw_v.id: (10, 80, 30, 10),
+        },
+    )
+    output = tmp_path / "distributed.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        dest_annots = list(doc[1].annots() or [])
+        summary = [a for a in dest_annots if a.info.get("subject") == "Article metadata"]
+        per_box = [a for a in dest_annots if a.info.get("subject") == "Article detection"]
+        assert len(summary) == 1
+        assert len(per_box) == 4
+        contents = {a.info.get("content") for a in per_box}
+        assert contents == {
+            "title: World Unity (0.90)",
+            "subTitle: Localising the World State (0.90)",
+            "author: Anna Keim (0.90)",
+            "keywords: utopia (0.90)",
+        }
+
+
+def test_internal_part_tooltip_pairs_destination_and_toc_fields():
+    from metakat.schemas.base_objects import MetakatArticle
+
+    article = MetakatArticle(
+        id=uuid4(),
+        parent_id=uuid4(),
+        title=[_v("WORLD UNITY", 0.9)],
+        titleTocPage=[_v("World Unity", 0.95)],
+        author=[_v("Anna Elisabeth Keim", 0.9)],
+        authorTocPage=[_v("Anna Keim", 0.95)],
+        affiliation=[_v("MLU Halle", 0.9)],
+        affiliationTocPage=[_v("Halle", 0.95)],
+        email=[_v("anna@example.de", 0.9)],
+        pageIndexTocPage=4,
+        pageIndexStart=_run(15),
+        pageIndexEnd=_run(41),
+    )
+    text = pdf_module._chapter_annotation_text(article, level=2)
+    lines = text.splitlines()
+    assert lines.index("titleTocPage: World Unity (0.95)") == lines.index("title: WORLD UNITY (0.90)") + 1
+    assert lines.index("authorTocPage: Anna Keim (0.95)") == lines.index("author: Anna Elisabeth Keim (0.90)") + 1
+    assert lines.index("affiliationTocPage: Halle (0.95)") == lines.index("affiliation: MLU Halle (0.90)") + 1
+
+
+def test_toc_summary_tooltip_is_placed_on_left_side_of_toc_record(tmp_path, page_image):
+    from metakat.schemas.base_objects import MetakatArticle
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("1/2022", 0.9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    dest_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    toc_title = _v("World Unity", 0.95)
+    article = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        titleTocPage=[toc_title],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+        pageIndexEnd=_run(2),
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, dest_page, article],
+        page_to_image_mapping={toc_page.id: "p0.jpg", dest_page.id: "p1.jpg"},
+        detection_to_page_mapping={toc_title.id: toc_page.id},
+        detection_to_bbox={toc_title.id: (60, 40, 80, 15)},
+    )
+    output = tmp_path / "toc_left.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        page = doc[0]
+        annots = list(page.annots() or [])
+        summary = [a for a in annots if a.info.get("subject") == "Article metadata"]
+        per_box = [a for a in annots if a.info.get("subject") == "TOC detection"]
+        assert len(summary) == 1
+        assert len(per_box) == 1
+        # Summary note is on the left of the TOC box; per-box detection note is on the right.
+        assert summary[0].rect.x0 < per_box[0].rect.x0
+
+
+
+

@@ -255,6 +255,17 @@ class TocAlignmentEngineFuzzy:
         )
         destination_entries = tuple(destination_entries or ())
         destination_page_numbers = tuple(destination_page_numbers or ())
+        if not destination_entries and not destination_page_numbers:
+            logger.info(
+                "Skipping TOC alignment: no destination entries or "
+                "destination page numbers available"
+            )
+            return TocResult(
+                entries=tuple(
+                    _unresolved_entry_result(root)
+                    for root in reference_toc.entries
+                )
+            )
         position_by_key = {
             page.page_key: page.position for page in ordered_pages
         }
@@ -435,23 +446,8 @@ class TocAlignmentEngineFuzzy:
             )
             if entry.title_toc_page is None and destination is not None:
                 titleless_entries_with_destination_titles += 1
-            resolved_by_identity[id(entry)] = TocEntryResult(
-                toc_page_key=entry.toc_page_key,
-                title_toc_page=entry.title_toc_page,
-                subtitle_toc_page=entry.subtitle_toc_page,
-                description_toc_page=entry.description_toc_page,
-                agents_toc_page=entry.agents_toc_page,
-                etal_toc_page=entry.etal_toc_page,
-                author_cipher_toc_page=entry.author_cipher_toc_page,
-                parallel_titles_toc_page=entry.parallel_titles_toc_page,
-                title_translated_toc_page=entry.title_translated_toc_page,
-                part_number_toc_page=entry.part_number_toc_page,
-                designation_toc_page=entry.designation_toc_page,
-                page_number_toc_page=entry.page_number_toc_page,
-                page_reference_toc_page=entry.page_reference_toc_page,
-                page_runs_toc_page=entry.page_runs_toc_page,
-                kind_toc_page=entry.kind_toc_page,
-                reviewed_works_toc_page=entry.reviewed_works_toc_page,
+            resolved_by_identity[id(entry)] = _build_entry_result(
+                entry,
                 destination=destination,
                 page_start_key=page_start_key,
                 page_end_key=page_end_key,
@@ -2661,3 +2657,42 @@ def _substring_levenshtein_distance(target: str, source: str) -> int:
             )
         previous = current
     return min(previous)
+
+
+def _build_entry_result(
+    entry: TocEntryBase,
+    *,
+    destination: DestinationEntry | None = None,
+    page_start_key: str | None = None,
+    page_end_key: str | None = None,
+    children: tuple[TocEntryResult, ...] = (),
+) -> TocEntryResult:
+    return TocEntryResult(
+        toc_page_key=entry.toc_page_key,
+        title_toc_page=entry.title_toc_page,
+        subtitle_toc_page=entry.subtitle_toc_page,
+        description_toc_page=entry.description_toc_page,
+        agents_toc_page=entry.agents_toc_page,
+        etal_toc_page=entry.etal_toc_page,
+        author_cipher_toc_page=entry.author_cipher_toc_page,
+        parallel_titles_toc_page=entry.parallel_titles_toc_page,
+        title_translated_toc_page=entry.title_translated_toc_page,
+        part_number_toc_page=entry.part_number_toc_page,
+        designation_toc_page=entry.designation_toc_page,
+        page_number_toc_page=entry.page_number_toc_page,
+        page_reference_toc_page=entry.page_reference_toc_page,
+        page_runs_toc_page=entry.page_runs_toc_page,
+        kind_toc_page=entry.kind_toc_page,
+        reviewed_works_toc_page=entry.reviewed_works_toc_page,
+        destination=destination,
+        page_start_key=page_start_key,
+        page_end_key=page_end_key,
+        children=children,
+    )
+
+
+def _unresolved_entry_result(entry: TocEntryBase) -> TocEntryResult:
+    return _build_entry_result(
+        entry,
+        children=tuple(_unresolved_entry_result(child) for child in entry.children),
+    )
