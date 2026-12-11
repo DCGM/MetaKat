@@ -303,6 +303,26 @@ def test_forced_process_rejects_empty_entries_and_empty_objects(tmp_path):
     assert all(report.status == "failed" for report in result.reports)
 
 
+def test_process_enforces_only_specified_pages_and_leaves_others_normal(tmp_path):
+    endpoint = _Endpoint(
+        {"entries": []},
+        {"entries": [{"titleInfo": [{"title": "Britanie a Amerika."}]}]},
+    )
+    engine = TocDestinationEngineVLMChapterOpening(_config(), client=endpoint.client())
+    page1 = _page(tmp_path, key="0010")
+    page2 = _page(tmp_path, key="0011")
+
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process([page1, page2], min_items_by_page={"0011": 1})
+
+    assert len(result.entries) == 1
+    assert result.entries[0].resolved_page_key() == "0011"
+    assert endpoint.requests[0]["response_format"] == {"type": "json_object"}
+    rf = endpoint.requests[1]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["schema"]["properties"]["entries"]["minItems"] == 1
+
+
 
 def test_registered_in_toc_pipeline():
     from metakat.toc.engines.core.toc_core_engine_pipeline import _STAGE_ENGINES

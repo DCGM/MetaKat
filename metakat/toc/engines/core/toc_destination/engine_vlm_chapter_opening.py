@@ -165,25 +165,38 @@ class TocDestinationEngineVLMChapterOpening:
         proposals, reports = [], []
         if not pages:
             return TocDestinationResult(entries=())
-        forced = min_items_by_page is not None
+        forced_pages = {
+            page_key: int(min_entries)
+            for page_key, min_entries in (min_items_by_page or {}).items()
+            if int(min_entries) >= 1
+        }
+        forced_count = 0
         with self._api_url() as api_url:
-            vlm_config = (
-                replace(self.vlm_config, api_url=api_url, response_format="schema")
-                if forced
-                else replace(self.vlm_config, api_url=api_url)
-            )
-            client = VLMClient(
-                vlm_config,
+            normal_client = VLMClient(
+                replace(self.vlm_config, api_url=api_url),
                 self.client,
                 local=True,
                 require_complete=True,
             )
+            forced_client = (
+                VLMClient(
+                    replace(self.vlm_config, api_url=api_url, response_format="schema"),
+                    self.client,
+                    local=True,
+                    require_complete=True,
+                )
+                if forced_pages
+                else None
+            )
             for page in pages:
-                if forced:
-                    min_entries = max(1, int(min_items_by_page.get(page.page_key, 1)))
+                min_entries = forced_pages.get(page.page_key)
+                if min_entries is not None:
+                    forced_count += 1
+                    client = forced_client
                     schema = _forced_response_schema(min_entries)
                     request_id = f"{page.page_key}:min{min_entries}"
                 else:
+                    client = normal_client
                     schema = _RESPONSE_SCHEMA
                     request_id = page.page_key
                 ocr, body = read_ocr(page.alto_path)
@@ -198,7 +211,7 @@ class TocDestinationEngineVLMChapterOpening:
                 except VLMResponseError as error:
                     logger.warning(
                         "Skipping malformed %schapter proposals on %s: %s",
-                        "forced " if forced else "",
+                        "forced " if min_entries is not None else "",
                         page.page_key,
                         error,
                     )
@@ -208,10 +221,10 @@ class TocDestinationEngineVLMChapterOpening:
                 reports.append(reply.report.for_engine(self.name, (), [page.page_key]))
                 proposals.extend(self._proposals(page, reply.data["entries"]))
         logger.info(
-            "Chapter destination %s proposed %d opening(s) from %d scan(s)",
-            "forced pass" if forced else "stage",
+            "Chapter destination stage proposed %d opening(s) from %d scan(s) (%d forced)",
             len(proposals),
             len(pages),
+            forced_count,
         )
         return TocDestinationResult(
             entries=tuple(proposals),
