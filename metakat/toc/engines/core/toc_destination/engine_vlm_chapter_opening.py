@@ -1,4 +1,5 @@
 """Read book chapter openings with the trained OCR-and-image chat format."""
+import contextlib
 import logging
 from collections.abc import Mapping
 from dataclasses import replace
@@ -73,6 +74,85 @@ _RESPONSE_SCHEMA = {
 }
 
 
+def _forced_response_schema(min_entries: int = 1) -> dict:
+    """Schema for forced pass-2 extraction requiring at least `min_entries` non-empty openings."""
+    min_entries = max(1, int(min_entries))
+    title_entry = {
+        "type": "object",
+        "required": ["titleInfo"],
+        "properties": {
+            "designation": {"type": ["string", "null"]},
+            "partNumber": {"type": ["string", "integer", "null"]},
+            "titleInfo": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "required": ["title"],
+                    "properties": {
+                        "title": {"type": "string", "minLength": 1},
+                        "lang": {"type": ["string", "null"]},
+                    },
+                },
+            },
+        },
+    }
+    designation_entry = {
+        "type": "object",
+        "required": ["designation"],
+        "properties": {
+            "designation": {"type": "string", "minLength": 1},
+            "partNumber": {"type": ["string", "integer", "null"]},
+            "titleInfo": {
+                "type": ["array", "null"],
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": ["string", "null"]},
+                        "lang": {"type": ["string", "null"]},
+                    },
+                },
+            },
+        },
+    }
+    part_number_entry = {
+        "type": "object",
+        "required": ["partNumber"],
+        "properties": {
+            "designation": {"type": ["string", "null"]},
+            "partNumber": {
+                "anyOf": [
+                    {"type": "string", "minLength": 1},
+                    {"type": "integer"},
+                ],
+            },
+            "titleInfo": {
+                "type": ["array", "null"],
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": ["string", "null"]},
+                        "lang": {"type": ["string", "null"]},
+                    },
+                },
+            },
+        },
+    }
+    return {
+        "type": "object",
+        "required": ["entries"],
+        "properties": {
+            "entries": {
+                "type": "array",
+                "minItems": min_entries,
+                "items": {
+                    "anyOf": [title_entry, designation_entry, part_number_entry],
+                },
+            },
+        },
+    }
+
+
 class TocDestinationEngineVLMChapterOpening:
     """Propose book chapter and section openings from non-TOC pages through local vLLM."""
 
@@ -98,36 +178,86 @@ class TocDestinationEngineVLMChapterOpening:
         self.vlm_config = VLMConfig.from_config(vlm, "Chapter destination vlm config")
         self.local = self.vlm_config.vllm_server
         self.client = client
+        self._active_api_url: str | None = None
 
-    def process(self, pages) -> TocDestinationResult:
+    @contextlib.contextmanager
+    def session(self):
+        """Keep the local vLLM server alive across pass-1 and pass-2 calls."""
+        if self._active_api_url is not None:
+            yield self._active_api_url
+            return
+        with serve(self.local) as api_url:
+            self._active_api_url = api_url
+            try:
+                yield api_url
+            finally:
+                self._active_api_url = None
+
+    @contextlib.contextmanager
+    def _api_url(self):
+        if self._active_api_url is not None:
+            yield self._active_api_url
+            return
+        with serve(self.local) as api_url:
+            yield api_url
+
+    def process(
+        self,
+        pages,
+        *,
+        min_items_by_page: Mapping[str, int] | None = None,
+    ) -> TocDestinationResult:
         proposals, reports = [], []
         if not pages:
             return TocDestinationResult(entries=())
-        with serve(self.local) as api_url:
+        forced = min_items_by_page is not None
+        with self._api_url() as api_url:
+            vlm_config = (
+                replace(self.vlm_config, api_url=api_url, response_format="schema")
+                if forced
+                else replace(self.vlm_config, api_url=api_url)
+            )
             client = VLMClient(
-                replace(self.vlm_config, api_url=api_url),
+                vlm_config,
                 self.client,
                 local=True,
                 require_complete=True,
             )
             for page in pages:
+                if forced:
+                    min_entries = max(1, int(min_items_by_page.get(page.page_key, 1)))
+                    schema = _forced_response_schema(min_entries)
+                    request_id = f"{page.page_key}:min{min_entries}"
+                else:
+                    schema = _RESPONSE_SCHEMA
+                    request_id = page.page_key
                 ocr, body = read_ocr(page.alto_path)
                 image = line24_image(page, body)
                 try:
                     reply = client.request(
                         [VLMPrompt("user", ocr)],
                         [image],
-                        _RESPONSE_SCHEMA,
-                        request_id=page.page_key,
+                        schema,
+                        request_id=request_id,
                     )
                 except VLMResponseError as error:
-                    logger.warning("Skipping malformed chapter proposals on %s: %s", page.page_key, error)
+                    logger.warning(
+                        "Skipping malformed %schapter proposals on %s: %s",
+                        "forced " if forced else "",
+                        page.page_key,
+                        error,
+                    )
                     if error.report is not None:
                         reports.append(error.report.for_engine(self.name, (), [page.page_key]))
                     continue
                 reports.append(reply.report.for_engine(self.name, (), [page.page_key]))
                 proposals.extend(self._proposals(page, reply.data["entries"]))
-        logger.info("Chapter destination stage proposed %d opening(s) from %d scans", len(proposals), len(pages))
+        logger.info(
+            "Chapter destination %s proposed %d opening(s) from %d scan(s)",
+            "forced pass" if forced else "stage",
+            len(proposals),
+            len(pages),
+        )
         return TocDestinationResult(
             entries=tuple(proposals),
             reports=tuple(reports),

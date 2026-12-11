@@ -121,3 +121,56 @@ def test_config_validation_and_vlm_overrides():
         TocDestinationEngineVLMArticleOpening(_config(extra_key=1))
     with pytest.raises(ValueError, match="must not set api_url"):
         TocDestinationEngineVLMArticleOpening(_config(vlm={"api_url": "http://example.org"}))
+
+
+def test_forced_process_uses_schema_and_reuses_session(tmp_path):
+    endpoint = _Endpoint(
+        {"items": []},
+        {
+            "items": [
+                {
+                    "titleInfo": [{"title": "Pramen u cesty", "lang": "cze"}],
+                    "keywords": [{"values": ["voda"], "lang": "cze"}],
+                }
+            ]
+        },
+    )
+    engine = TocDestinationEngineVLMArticleOpening(_config(), client=endpoint.client())
+    page = _page(tmp_path)
+    serve_calls = 0
+
+    @contextlib.contextmanager
+    def counting_serve(local_config):
+        nonlocal serve_calls
+        serve_calls += 1
+        yield "http://127.0.0.1:18124/v1"
+
+    with mock.patch.object(module, "serve", side_effect=counting_serve):
+        with engine.session():
+            pass1 = engine.process([page])
+            pass2 = engine.process([page], min_items_by_page={"0010": 1})
+
+    assert serve_calls == 1
+    assert pass1.entries == ()
+    assert len(pass2.entries) == 1
+    assert pass2.entries[0].title.text == "Pramen u cesty"
+    assert [kw.text for kw in pass2.entries[0].keywords] == ["voda"]
+    assert endpoint.requests[0]["response_format"] == {"type": "json_object"}
+    rf = endpoint.requests[1]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["schema"]["properties"]["items"]["minItems"] == 1
+
+
+def test_forced_process_rejects_empty_items_and_empty_objects(tmp_path):
+    endpoint = _Endpoint({"items": []}, {"items": [{}]})
+    engine = TocDestinationEngineVLMArticleOpening(_config(), client=endpoint.client())
+    page1 = _page(tmp_path, key="0010")
+    page2 = _page(tmp_path, key="0011")
+
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process([page1, page2], min_items_by_page={"0010": 1, "0011": 1})
+
+    assert result.entries == ()
+    assert len(result.reports) == 2
+    assert all(report.status == "failed" for report in result.reports)
+

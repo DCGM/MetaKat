@@ -249,6 +249,57 @@ def test_config_validation_and_vlm_overrides():
         TocDestinationEngineVLMChapterOpening(_config(vlm={"api_url": "http://example.org"}))
 
 
+def test_forced_process_uses_schema_and_reuses_session(tmp_path):
+    endpoint = _Endpoint(
+        {"entries": []},
+        {
+            "entries": [
+                {"titleInfo": [{"title": "Britanie a Amerika.", "lang": "cze"}]},
+                {"designation": "Kapitola III.", "partNumber": "III"},
+            ]
+        },
+    )
+    engine = TocDestinationEngineVLMChapterOpening(_config(), client=endpoint.client())
+    page = _page(tmp_path)
+    serve_calls = 0
+
+    @contextlib.contextmanager
+    def counting_serve(local_config):
+        nonlocal serve_calls
+        serve_calls += 1
+        yield "http://127.0.0.1:18125/v1"
+
+    with mock.patch.object(module, "serve", side_effect=counting_serve):
+        with engine.session():
+            pass1 = engine.process([page])
+            pass2 = engine.process([page], min_items_by_page={"0010": 2})
+
+    assert serve_calls == 1
+    assert pass1.entries == ()
+    assert len(pass2.entries) == 2
+    assert pass2.entries[0].title.text == "Britanie a Amerika."
+    assert pass2.entries[1].designation.text == "Kapitola III."
+    assert endpoint.requests[0]["response_format"] == {"type": "json_object"}
+    rf = endpoint.requests[1]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["schema"]["properties"]["entries"]["minItems"] == 2
+
+
+def test_forced_process_rejects_empty_entries_and_empty_objects(tmp_path):
+    endpoint = _Endpoint({"entries": []}, {"entries": [{}]})
+    engine = TocDestinationEngineVLMChapterOpening(_config(), client=endpoint.client())
+    page1 = _page(tmp_path, key="0010")
+    page2 = _page(tmp_path, key="0011")
+
+    with mock.patch.object(module, "serve", side_effect=_fake_serve):
+        result = engine.process([page1, page2], min_items_by_page={"0010": 1, "0011": 1})
+
+    assert result.entries == ()
+    assert len(result.reports) == 2
+    assert all(report.status == "failed" for report in result.reports)
+
+
+
 def test_registered_in_toc_pipeline():
     from metakat.toc.engines.core.toc_core_engine_pipeline import _STAGE_ENGINES
 

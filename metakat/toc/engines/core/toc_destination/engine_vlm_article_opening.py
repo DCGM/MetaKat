@@ -1,5 +1,6 @@
 """Read article openings with the trained OCR-and-image chat format."""
 import base64
+import contextlib
 import io
 import logging
 from collections.abc import Mapping
@@ -48,6 +49,64 @@ _RESPONSE_SCHEMA = {
         },
     },
 }
+
+
+def _forced_response_schema(min_items: int = 1) -> dict:
+    """Schema for forced pass-2 extraction requiring at least `min_items` non-empty openings."""
+    min_items = max(1, int(min_items))
+    title_item = {
+        "type": "object",
+        "additionalProperties": True,
+        "required": ["titleInfo"],
+        "properties": {
+            "titleInfo": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "anyOf": [
+                        {
+                            "required": ["title"],
+                            "properties": {"title": {"type": "string", "minLength": 1}},
+                        },
+                        {
+                            "required": ["subTitle"],
+                            "properties": {"subTitle": {"type": "string", "minLength": 1}},
+                        },
+                    ],
+                },
+            },
+            "agents": {"type": "array", "items": {"type": "object"}},
+        },
+    }
+    review_item = {
+        "type": "object",
+        "additionalProperties": True,
+        "required": ["genre", "reviewedWorks"],
+        "properties": {
+            "genre": {"const": "review"},
+            "reviewedWorks": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "object", "additionalProperties": True},
+            },
+            "agents": {"type": "array", "items": {"type": "object"}},
+        },
+    }
+    return {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+            "items": {
+                "type": "array",
+                "minItems": min_items,
+                "items": {
+                    "anyOf": [title_item, review_item],
+                },
+            },
+        },
+    }
 
 
 def read_ocr(alto_path):
@@ -110,33 +169,86 @@ class TocDestinationEngineVLMArticleOpening:
         self.vlm_config = VLMConfig.from_config(vlm, "Article destination vlm config")
         self.local = self.vlm_config.vllm_server
         self.client = client
+        self._active_api_url: str | None = None
 
-    def process(self, pages) -> TocDestinationResult:
+    @contextlib.contextmanager
+    def session(self):
+        """Keep the local vLLM server alive across pass-1 and pass-2 calls."""
+        if self._active_api_url is not None:
+            yield self._active_api_url
+            return
+        with serve(self.local) as api_url:
+            self._active_api_url = api_url
+            try:
+                yield api_url
+            finally:
+                self._active_api_url = None
+
+    @contextlib.contextmanager
+    def _api_url(self):
+        if self._active_api_url is not None:
+            yield self._active_api_url
+            return
+        with serve(self.local) as api_url:
+            yield api_url
+
+    def process(
+        self,
+        pages,
+        *,
+        min_items_by_page: Mapping[str, int] | None = None,
+    ) -> TocDestinationResult:
         proposals, reports = [], []
         if not pages:
             return TocDestinationResult(entries=())
-        with serve(self.local) as api_url:
+        forced = min_items_by_page is not None
+        with self._api_url() as api_url:
+            vlm_config = (
+                replace(self.vlm_config, api_url=api_url, response_format="schema")
+                if forced
+                else replace(self.vlm_config, api_url=api_url)
+            )
             client = VLMClient(
-                replace(self.vlm_config, api_url=api_url),
+                vlm_config,
                 self.client,
                 local=True,
                 require_complete=True,
             )
             for page in pages:
+                if forced:
+                    min_items = max(1, int(min_items_by_page.get(page.page_key, 1)))
+                    schema = _forced_response_schema(min_items)
+                    request_id = f"{page.page_key}:min{min_items}"
+                else:
+                    schema = _RESPONSE_SCHEMA
+                    request_id = page.page_key
                 ocr, body = read_ocr(page.alto_path)
                 image = line24_image(page, body)
                 try:
                     reply = client.request(
-                        [VLMPrompt("user", ocr)], [image], _RESPONSE_SCHEMA, request_id=page.page_key,
+                        [VLMPrompt("user", ocr)],
+                        [image],
+                        schema,
+                        request_id=request_id,
                     )
                 except VLMResponseError as error:
-                    logger.warning("Skipping malformed article proposals on %s: %s", page.page_key, error)
+                    logger.warning(
+                        "Skipping malformed %sarticle proposals on %s: %s",
+                        "forced " if forced else "",
+                        page.page_key,
+                        error,
+                    )
                     if error.report is not None:
                         reports.append(error.report.for_engine(self.name, (), [page.page_key]))
                     continue
                 reports.append(reply.report.for_engine(self.name, (), [page.page_key]))
                 proposals.extend(self._proposals(page, reply.data["items"]))
-        logger.info("Article destination stage proposed %d opening(s) from %d scans", len(proposals), len(pages))
+        logger.info(
+            "Article destination %s proposed %d opening(s) from %d scan(s)",
+            "forced pass" if forced else "stage",
+            len(proposals),
+            len(pages),
+        )
         return TocDestinationResult(
             entries=tuple(proposals),
             reports=tuple(reports),
