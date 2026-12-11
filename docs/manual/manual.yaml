@@ -35,6 +35,11 @@ chapters:
     title: Introduction
 
 parts:
+  - title: Technical description
+    chapters:
+      - wiki: Technical-description
+      - wiki: Configuration-reference
+
   - title: User guide
     chapters:
       - wiki: User-guide
@@ -47,11 +52,6 @@ parts:
       - wiki: Deployment-guide
       - wiki: Deploying-DocAPI
       - wiki: Deploying-the-worker
-
-  - title: Technical description
-    chapters:
-      - wiki: Technical-description
-      - wiki: Configuration-reference
 
 appendix:
   - wiki: Engines-and-models
