@@ -22,12 +22,17 @@ from metakat.common.aux.document_groups import (
 )
 from metakat.io.metakat_json import read_metakat_io
 from metakat.schemas.base_objects import (
+    AgentValue,
+    ClassifiedValue,
     DocumentType,
+    MetakatBibliographic,
     MetakatChapter,
     MetakatElement,
+    MetakatInternalPart,
     MetakatIO,
     MetakatPage,
     PageType,
+    TitleValue,
     TocEntryKind,
     Value,
 )
@@ -69,117 +74,53 @@ _INTERNAL_PART_TYPES = frozenset({
     DocumentType.ARTICLE.value,
 })
 
-_INTERNAL_PART_ANNOTATION_FIELDS = (
-    # Titles & designations
-    "designationTocPage",
-    "partNumberTocPage",
-    "titleTocPage",
-    "subTitleTocPage",
-    "partNumber",
-    "title",
-    "subTitle",
-    # Agents (TOC page)
-    "authorTocPage",
-    "editorTocPage",
-    "translatorTocPage",
-    "illustratorTocPage",
-    "photographerTocPage",
-    "composerTocPage",
-    "reviewerTocPage",
-    "issuingBodyTocPage",
-    "contributorTocPage",
-    "otherTocPage",
-    "etalTocPage",
-    "authorCipherTocPage",
-    # Agents (destination page)
-    "author",
-    "editor",
-    "translator",
-    "illustrator",
-    "photographer",
-    "composer",
-    "reviewer",
-    "issuingBody",
-    "contributor",
-    "other",
-    "etal",
-    "authorCipher",
-    # Reviewed works (TOC & destination pages)
-    "reviewedWorkTitleTocPage",
-    "reviewedWorkAuthorTocPage",
-    "reviewedWorkCitationTocPage",
-    "reviewedWorkTitle",
-    "reviewedWorkAuthor",
-    "reviewedWorkImprint",
-    "reviewedWorkCitation",
-    # Classification & abstracts
-    "language",
-    "abstractTocPage",
-    "abstract",
-    # Page references & numbers
-    "pageReferenceTocPage",
-    "pageNumberStartTocPage",
-    "pageNumberEndTocPage",
+_INTERNAL_PART_STRUCTURAL_FIELDS = frozenset({
+    "type",
+    "id",
+    "parent_id",
+    "groups",
+    "pageIndexStart",
+    "pageIndexEnd",
+    "pageIndexTocPage",
+    "entryKindTocPage",
+})
+
+_BIBLIO_STRUCTURAL_FIELDS = frozenset({
+    "type",
+    "id",
+    "parent_id",
+    "hierarchy",
+    "groups",
+})
+
+# Derive field lists directly from the Pydantic schemas so newly added fields
+# are rendered automatically instead of being silently ignored.
+_INTERNAL_PART_ANNOTATION_FIELDS = tuple(
+    name
+    for name in MetakatInternalPart.model_fields
+    if name not in _INTERNAL_PART_STRUCTURAL_FIELDS
 )
 
-_TOC_EVIDENCE_FIELDS = (
-    "designationTocPage",
-    "partNumberTocPage",
-    "titleTocPage",
-    "subTitleTocPage",
-    "authorTocPage",
-    "editorTocPage",
-    "authorCipherTocPage",
-    "reviewedWorkTitleTocPage",
-    "reviewedWorkAuthorTocPage",
-    "reviewedWorkCitationTocPage",
-    "pageReferenceTocPage",
-    "pageNumberStartTocPage",
-    "pageNumberEndTocPage",
+_TOC_EVIDENCE_FIELDS = tuple(
+    name for name in _INTERNAL_PART_ANNOTATION_FIELDS if name.endswith("TocPage")
 )
 
-_BIBLIO_FIELD_NAMES = (
-    "title",
-    "subTitle",
-    "partName",
-    "partNumber",
-    "dateIssued",
-    "edition",
-    "placeTerm",
-    "publisher",
-    "publisherStatement",
-    "manufacturePublisher",
-    "manufacturePublisherStatement",
-    "manufacturePlaceTerm",
-    "author",
-    "illustrator",
-    "photographer",
-    "translator",
-    "editor",
-    "seriesName",
-    "seriesPartNumber",
-    "composer",
-    "reviewer",
-    "issuingBody",
-    "contributor",
-    "other",
-    "termsOfAddress",
-    "nameDate",
-    "nameDescription",
-    "affiliation",
-    "etal",
-    "distributor",
-    "distributionPlaceTerm",
-    "seriesIssn",
-    "seriesEditor",
-    "seriesEditorTermsOfAddress",
-    "seriesEditorDate",
-    "seriesEditorDescription",
-    "seriesEditorAffiliation",
-    "illustrativeContent",
-    "isbn",
-    "issn",
+_DESTINATION_EVIDENCE_FIELDS = tuple(
+    name for name in _INTERNAL_PART_ANNOTATION_FIELDS if not name.endswith("TocPage")
 )
+
+_BIBLIO_FIELD_NAMES = tuple(
+    name
+    for name in MetakatBibliographic.model_fields
+    if name not in _BIBLIO_STRUCTURAL_FIELDS
+)
+
+_BIBLIO_ELEMENT_TYPES = frozenset({
+    DocumentType.TITLE.value,
+    DocumentType.VOLUME.value,
+    DocumentType.ISSUE.value,
+    DocumentType.SUPPLEMENT.value,
+})
 
 
 @dataclass(frozen=True)
@@ -280,6 +221,7 @@ def create_interactive_pdf(
             page_maps,
             rendered_by_page_id,
         )
+        corner_slots: dict[UUID, int] = defaultdict(int)
         _insert_toc_links(
             pymupdf,
             document,
@@ -288,6 +230,7 @@ def create_interactive_pdf(
             page_maps,
             rendered_by_page_id,
             chapter_destinations,
+            corner_slots=corner_slots,
         )
         _insert_page_metadata_notes(
             pymupdf,
@@ -295,6 +238,7 @@ def create_interactive_pdf(
             metakat_io,
             groups,
             rendered_by_page_id,
+            corner_slots=corner_slots,
         )
         _insert_detection_boxes(
             pymupdf,
@@ -855,11 +799,10 @@ def _build_outline(
             fallback = heading_fallback_destination(chapter, group, visiting)
             outline.append([level, label, fallback.pdf_index + 1])
             included = True
-        elif start_index is None:
-            logger.warning(
-                "Chapter %s has no pageIndexStart; skipping bookmark",
-                chapter.id,
-            )
+        elif start_index is None and label is not None:
+            fallback = heading_fallback_destination(chapter, group, visiting)
+            outline.append([level, f"[unresolved] {label}", fallback.pdf_index + 1])
+            included = True
         elif destination is None:
             logger.warning(
                 "Chapter %s pageIndexStart=%s is not present in %s %s; "
@@ -1016,7 +959,10 @@ def _chapter_label(chapter: MetakatChapter) -> str | None:
         or _value_text(chapter.title)
         or _value_text(chapter.reviewedWorkTitleTocPage)
         or _value_text(chapter.reviewedWorkTitle)
+        or _value_text(chapter.reviewedWorkCitationTocPage)
+        or _value_text(chapter.reviewedWorkCitation)
         or _value_text(chapter.designationTocPage)
+        or _value_text(chapter.partNumber)
     )
     parts = (
         _value_text(chapter.partNumberTocPage),
@@ -1039,7 +985,11 @@ def _insert_toc_links(
     page_maps: dict[UUID, dict[int, _RenderedPage]],
     rendered_by_page_id: dict[UUID, _RenderedPage],
     chapter_destinations: dict[UUID, _RenderedPage],
+    *,
+    corner_slots: dict[UUID, int] | None = None,
 ) -> None:
+    if corner_slots is None:
+        corner_slots = defaultdict(int)
     detection_to_bbox = metakat_io.detection_to_bbox or {}
     detection_to_page = metakat_io.detection_to_page_mapping or {}
     chapters = [
@@ -1080,42 +1030,41 @@ def _insert_toc_links(
         evidence_page_ids = {page_id for page_id, _ in evidence}
         if source is None and len(evidence_page_ids) == 1:
             source = rendered_by_page_id[next(iter(evidence_page_ids))]
-        if source is None:
-            logger.warning(
-                "Chapter %s has no resolvable TOC source page; skipping link",
-                chapter.id,
-            )
-            continue
 
         source_rectangle = None
-        bboxes = [bbox for page_id, bbox in evidence if page_id == source.page.id]
-        if not bboxes:
-            logger.warning(
-                "Chapter %s has no TOC geometry on page %s; bookmark only",
-                chapter.id,
-                source.page.id,
-            )
-        else:
-            rectangle = _scaled_union_rectangle(
-                pymupdf,
-                document[source.pdf_index].rect,
-                source,
-                bboxes,
-            )
-            if rectangle is None:
-                logger.warning(
-                    "Chapter %s has no usable TOC geometry; bookmark only",
-                    chapter.id,
+        if source is not None:
+            bboxes = [bbox for page_id, bbox in evidence if page_id == source.page.id]
+            if bboxes:
+                rectangle = _scaled_union_rectangle(
+                    pymupdf,
+                    document[source.pdf_index].rect,
+                    source,
+                    bboxes,
                 )
-            else:
-                source_rectangle = rectangle
-                # Always leave the chapter's metadata next to its TOC entry,
-                # even when no destination page could be matched below.
+                if rectangle is not None:
+                    source_rectangle = rectangle
+                    # Always leave the chapter's metadata next to its TOC entry,
+                    # even when no destination page could be matched below.
+                    _add_sticky_note(
+                        document[source.pdf_index],
+                        _note_point(
+                            document[source.pdf_index].rect,
+                            source_rectangle,
+                        ),
+                        description,
+                        subject=subject,
+                    )
+            if source_rectangle is None:
+                # Even without TOC bounding-box geometry, keep the entry's full
+                # metadata visible on its TOC page in a corner sticky note.
+                slot = corner_slots[source.page.id]
+                corner_slots[source.page.id] += 1
                 _add_sticky_note(
                     document[source.pdf_index],
-                    _note_point(
+                    _corner_note_point(
                         document[source.pdf_index].rect,
-                        source_rectangle,
+                        "top_left",
+                        slot,
                     ),
                     description,
                     subject=subject,
@@ -1124,7 +1073,7 @@ def _insert_toc_links(
         if destination is None:
             continue
 
-        if source_rectangle is not None:
+        if source is not None and source_rectangle is not None:
             _insert_described_link(
                 pymupdf,
                 document[source.pdf_index],
@@ -1136,60 +1085,102 @@ def _insert_toc_links(
                 description,
             )
 
-        destination_anchor = (
-            _first(chapter.title)
-            or _first(chapter.reviewedWorkTitle)
-            or _first(chapter.partNumber)
-        )
-        destination_title = _evidence_rectangle(
+        destination_title_rectangle = _destination_anchor_rectangle(
             pymupdf,
             document,
-            destination_anchor,
+            chapter,
+            destination,
             detection_to_bbox,
             detection_to_page,
             rendered_by_page_id,
         )
-        destination_title_rectangle = None
-        if destination_title is not None:
-            title_page, destination_title_rectangle = destination_title
-            if title_page.page.id != destination.page.id:
-                logger.warning(
-                    "Chapter %s destination-title detection is on page %s, "
-                    "but pageIndexStart resolves to page %s; skipping "
-                    "destination annotation",
-                    chapter.id,
-                    title_page.page.id,
-                    destination.page.id,
-                )
-                destination_title_rectangle = None
-            else:
-                _add_sticky_note(
-                    document[destination.pdf_index],
-                    _note_point(
-                        document[destination.pdf_index].rect,
-                        destination_title_rectangle,
-                    ),
-                    description,
-                    subject=subject,
-                )
-
         if destination_title_rectangle is not None:
-            reverse_link = {
-                "kind": pymupdf.LINK_GOTO,
-                "from": destination_title_rectangle,
-                "page": source.pdf_index,
-            }
-            if source_rectangle is not None:
-                reverse_link["to"] = pymupdf.Point(
-                    source_rectangle.x0,
-                    source_rectangle.y0,
-                )
-            _insert_described_link(
-                pymupdf,
+            _add_sticky_note(
                 document[destination.pdf_index],
-                reverse_link,
+                _note_point(
+                    document[destination.pdf_index].rect,
+                    destination_title_rectangle,
+                ),
                 description,
+                subject=subject,
             )
+            if source is not None:
+                reverse_link = {
+                    "kind": pymupdf.LINK_GOTO,
+                    "from": destination_title_rectangle,
+                    "page": source.pdf_index,
+                }
+                if source_rectangle is not None:
+                    reverse_link["to"] = pymupdf.Point(
+                        source_rectangle.x0,
+                        source_rectangle.y0,
+                    )
+                _insert_described_link(
+                    pymupdf,
+                    document[destination.pdf_index],
+                    reverse_link,
+                    description,
+                )
+        else:
+            # Resolved destination page without destination bbox (e.g. aligned
+            # from page-number evidence alone): still place a corner sticky note
+            # so the resolved part is never invisible on its opening page.
+            slot = corner_slots[destination.page.id]
+            corner_slots[destination.page.id] += 1
+            _add_sticky_note(
+                document[destination.pdf_index],
+                _corner_note_point(
+                    document[destination.pdf_index].rect,
+                    "top_left",
+                    slot,
+                ),
+                description,
+                subject=subject,
+            )
+
+
+def _destination_anchor_rectangle(
+    pymupdf,
+    document,
+    chapter: MetakatChapter,
+    destination: _RenderedPage,
+    detection_to_bbox: dict,
+    detection_to_page: dict,
+    rendered_by_page_id: dict[UUID, _RenderedPage],
+):
+    preferred = (
+        "title",
+        "reviewedWorkTitle",
+        "reviewedWorkCitation",
+        "partNumber",
+        "subTitle",
+    )
+    field_order = (
+        *preferred,
+        *(name for name in _DESTINATION_EVIDENCE_FIELDS if name not in preferred),
+    )
+    for field_name in field_order:
+        raw = getattr(chapter, field_name, None)
+        if not raw:
+            continue
+        values = raw if isinstance(raw, list) else (raw,)
+        for value in values:
+            if not isinstance(value, Value):
+                continue
+            found = _evidence_rectangle(
+                pymupdf,
+                document,
+                value,
+                detection_to_bbox,
+                detection_to_page,
+                rendered_by_page_id,
+            )
+            if found is None:
+                continue
+            found_page, rectangle = found
+            if found_page.page.id == destination.page.id:
+                return rectangle
+    return None
 
 
 def _chapter_level(
@@ -1217,9 +1208,6 @@ def _chapter_annotation_text(
         values = raw if isinstance(raw, list) else [raw]
         for value in values:
             lines.append(_bibliographic_line(field_name, value))
-    if chapter.articleGenre is not None:
-        genre_text = getattr(chapter.articleGenre.text, "value", chapter.articleGenre.text)
-        lines.append(f"articleGenre: {genre_text}{_confidence_suffix(chapter.articleGenre.confidence)}")
     lines.append(f"level: {level}")
     if chapter.entryKindTocPage is not None:
         lines.append(f"entryKindTocPage: {TocEntryKind(chapter.entryKindTocPage.text).value} "
@@ -1255,7 +1243,11 @@ def _insert_page_metadata_notes(
     metakat_io: MetakatIO,
     groups: list[LowestDocumentGroup],
     rendered_by_page_id: dict[UUID, _RenderedPage],
+    *,
+    corner_slots: dict[UUID, int] | None = None,
 ) -> None:
+    if corner_slots is None:
+        corner_slots = defaultdict(int)
     detection_to_bbox = metakat_io.detection_to_bbox or {}
     detection_to_page = metakat_io.detection_to_page_mapping or {}
     pages = [
@@ -1302,21 +1294,22 @@ def _insert_page_metadata_notes(
                 subject="Page number",
             )
 
+    elements_by_id = {element.id: element for element in metakat_io.elements}
     biblio_elements = [
         element
         for element in metakat_io.elements
-        if element.type
-        in {DocumentType.VOLUME.value, DocumentType.ISSUE.value, DocumentType.SUPPLEMENT.value}
+        if element.type in _BIBLIO_ELEMENT_TYPES
     ]
     evidence_by_detection: dict[UUID, list[tuple[str, Value]]] = defaultdict(
         list
     )
-    evidence_by_element: dict[UUID, list[tuple[str, Value]]] = {}
+    evidence_by_element: dict[UUID, list[tuple[str, Value | ClassifiedValue]]] = {}
     for element in biblio_elements:
         evidence = list(_bibliographic_evidence(element))
         evidence_by_element[element.id] = evidence
         for field_name, value in evidence:
-            evidence_by_detection[value.id].append((field_name, value))
+            if isinstance(value, Value):
+                evidence_by_detection[value.id].append((field_name, value))
 
     for detection_id, evidence in evidence_by_detection.items():
         rectangle_result = _detection_rectangle(
@@ -1328,11 +1321,6 @@ def _insert_page_metadata_notes(
             rendered_by_page_id,
         )
         if rectangle_result is None:
-            logger.warning(
-                "Bibliographic detection %s has no usable page geometry; "
-                "skipping sticky note",
-                detection_id,
-            )
             continue
         rendered, rectangle = rectangle_result
         field_name, value = evidence[0]
@@ -1340,28 +1328,36 @@ def _insert_page_metadata_notes(
         _add_sticky_note(
             pdf_page,
             _note_point(pdf_page.rect, rectangle),
-            _detection_note_text(field_name, value.text, value.confidence),
+            _bibliographic_line(field_name, value),
             subject="Bibliographic detection",
         )
 
-    aggregate_slots: dict[UUID, int] = defaultdict(int)
     group_by_container_id = {group.container.id: group for group in groups}
+    descendant_pages_by_unit: dict[UUID, list[MetakatPage]] = defaultdict(list)
+    for group in groups:
+        for ancestor in _ancestors(group.container, elements_by_id):
+            descendant_pages_by_unit[ancestor.id].extend(group.pages)
+
     for element in biblio_elements:
         evidence = evidence_by_element.get(element.id, [])
         if not evidence:
             continue
         group = group_by_container_id.get(element.id)
         if group is not None:
-            candidate_pages = group.pages
+            candidate_pages = list(group.pages)
         else:
             candidate_page_ids = {
                 detection_to_page.get(value.id) for _, value in evidence
             }
-            candidate_pages = tuple(
+            candidate_pages = [
                 page
                 for page in pages
                 if page.id in candidate_page_ids
-            )
+            ]
+            if not candidate_pages:
+                candidate_pages = descendant_pages_by_unit.get(element.id, [])
+        if not candidate_pages:
+            continue
         title_pages = sorted(
             (
                 page
@@ -1371,19 +1367,17 @@ def _insert_page_metadata_notes(
             ),
             key=lambda page: page.batch_index,
         )
-        if not title_pages:
-            logger.info(
-                "%s %s has bibliographic information but no TitlePage; "
-                "skipping aggregate sticky note",
-                element.type,
-                element.id,
-            )
+        if title_pages:
+            target_page = title_pages[0]
+        else:
+            rep = next((p for p in candidate_pages if p.representative), None)
+            target_page = rep or min(candidate_pages, key=lambda page: page.batch_index)
+        rendered = rendered_by_page_id.get(target_page.id)
+        if rendered is None:
             continue
-        title_page = title_pages[0]
-        rendered = rendered_by_page_id[title_page.id]
         pdf_page = document[rendered.pdf_index]
-        slot = aggregate_slots[title_page.id]
-        aggregate_slots[title_page.id] += 1
+        slot = corner_slots[target_page.id]
+        corner_slots[target_page.id] += 1
         lines = tuple(
             dict.fromkeys(
                 _bibliographic_line(field_name, item) for field_name, item in evidence
@@ -1443,8 +1437,13 @@ def _insert_detection_boxes(
 
 def _bibliographic_evidence(element):
     for field_name in _BIBLIO_FIELD_NAMES:
-        for value in getattr(element, field_name) or []:
-            yield field_name, value
+        raw = getattr(element, field_name, None)
+        if raw is None:
+            continue
+        values = raw if isinstance(raw, list) else (raw,)
+        for value in values:
+            if isinstance(value, (Value, ClassifiedValue)):
+                yield field_name, value
 
 
 def _confidence_suffix(confidence: Optional[float]) -> str:
@@ -1452,8 +1451,18 @@ def _confidence_suffix(confidence: Optional[float]) -> str:
     return "" if confidence is None else f" ({confidence:.2f})"
 
 
-def _bibliographic_line(field_name: str, value: Value) -> str:
-    return f"{field_name}: {value.text}{_confidence_suffix(value.confidence)}"
+def _bibliographic_line(field_name: str, value: Value | ClassifiedValue) -> str:
+    text = getattr(value.text, "value", value.text)
+    qualifiers: list[str] = []
+    if getattr(value, "lang", None):
+        qualifiers.append(f"lang={value.lang}")
+    if isinstance(value, TitleValue) and value.translated:
+        qualifiers.append("translated")
+    if isinstance(value, AgentValue) and value.type is not None:
+        agent_type = getattr(value.type, "value", value.type)
+        qualifiers.append(str(agent_type))
+    qualifier_str = f" [{', '.join(qualifiers)}]" if qualifiers else ""
+    return f"{field_name}: {text}{qualifier_str}{_confidence_suffix(value.confidence)}"
 
 
 def _evidence_rectangle(

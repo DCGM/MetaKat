@@ -997,3 +997,146 @@ def test_a_value_without_a_confidence_is_listed_without_one():
     assert _bibliographic_line("title", supplied) == "title: Kytice"
     assert _bibliographic_line("title", read) == "title: KYTICE (0.93)"
     assert _detection_note_text("title", "Kytice", None) == "title: Kytice"
+
+
+def test_pdf_writer_covers_every_bibliographic_and_internal_part_schema_field():
+    from metakat.schemas.base_objects import MetakatBibliographic, MetakatInternalPart
+
+    expected_biblio = {
+        name
+        for name in MetakatBibliographic.model_fields
+        if name not in pdf_module._BIBLIO_STRUCTURAL_FIELDS
+    }
+    expected_internal = {
+        name
+        for name in MetakatInternalPart.model_fields
+        if name not in pdf_module._INTERNAL_PART_STRUCTURAL_FIELDS
+    }
+    assert set(pdf_module._BIBLIO_FIELD_NAMES) == expected_biblio
+    assert set(pdf_module._INTERNAL_PART_ANNOTATION_FIELDS) == expected_internal
+
+
+def test_geometryless_article_and_unresolved_entry_are_never_silently_dropped(tmp_path, page_image):
+    from metakat.schemas.base_objects import (
+        AgentValue,
+        ClassifiedValue,
+        MetakatArticle,
+        NameType,
+        TitleValue,
+    )
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("1/2022", 0.9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    dest_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    resolved_without_boxes = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        titleTocPage=[TitleValue(text="Editorial", confidence=0.95, lang="eng", translated=True, id=uuid4())],
+        author=[AgentValue(text="Jan Novák", confidence=0.9, type=NameType.PERSONAL, id=uuid4())],
+        affiliation=[_v("FHS UK", 0.9)],
+        email=[_v("jan@example.cz", 0.9)],
+        dateIssued=[_v("2022", 0.9)],
+        keywords=[Value(text="historie", confidence=0.9, lang="cze", id=uuid4())],
+        language=[ClassifiedValue(text="eng", confidence=0.9)],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+        pageIndexEnd=_run(2),
+    )
+    unresolved_item = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        titleTocPage=[_v("Missing page article", 0.85)],
+        pageIndexTocPage=1,
+        pageIndexStart=None,
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, dest_page, resolved_without_boxes, unresolved_item],
+        page_to_image_mapping={toc_page.id: "p0.jpg", dest_page.id: "p1.jpg"},
+    )
+    output = tmp_path / "no_boxes.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        assert doc.get_toc() == [
+            [1, "Editorial", 2],
+            [1, "[unresolved] Missing page article", 1],
+        ]
+        toc_notes = [
+            annot.info.get("content", "")
+            for annot in doc[0].annots()
+            if annot.info.get("subject") == "Article metadata"
+        ]
+        dest_notes = [
+            annot.info.get("content", "")
+            for annot in doc[1].annots()
+            if annot.info.get("subject") == "Article metadata"
+        ]
+        assert len(toc_notes) == 2
+        assert len(dest_notes) == 1
+        note = dest_notes[0]
+        assert "titleTocPage: Editorial [lang=eng, translated] (0.95)" in note
+        assert "author: Jan Novák [personal] (0.90)" in note
+        assert "affiliation: FHS UK (0.90)" in note
+        assert "email: jan@example.cz (0.90)" in note
+        assert "dateIssued: 2022 (0.90)" in note
+        assert "keywords: historie [lang=cze] (0.90)" in note
+        assert "language: eng (0.90)" in note
+
+
+def test_title_bibliography_and_missing_title_page_fallback_are_rendered(tmp_path, page_image):
+    from metakat.schemas.base_objects import ClassifiedValue, FormType
+
+    title = MetakatTitle(
+        id=uuid4(),
+        hierarchy=HierarchyType.PERIODICAL,
+        title=[_v("Dějiny - teorie - kritika", 0.95)],
+        frequency=[_v("2x ročně", 0.9)],
+        language=[ClassifiedValue(text="cze", confidence=0.95)],
+        originalLanguage=[ClassifiedValue(text="eng", confidence=0.8)],
+        form=ClassifiedValue(text=FormType.PRINT, confidence=0.99),
+        copyrightDate=[_v("2022", 0.9)],
+    )
+    volume = MetakatVolume(
+        id=uuid4(),
+        parent_id=title.id,
+        hierarchy=HierarchyType.PERIODICAL,
+        partNumber=[_v("19", 0.9)],
+    )
+    page = MetakatPage(
+        id=uuid4(),
+        batch_id=uuid4(),
+        batch_index=0,
+        pageIndex=1,
+        parent_id=volume.id,
+        pageType=(PageType.NORMAL_PAGE, 0.95),
+    )
+    page_image(tmp_path / "p0.jpg")
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[title, volume, page],
+        page_to_image_mapping={page.id: "p0.jpg"},
+    )
+    output = tmp_path / "title_biblio.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        biblio_notes = [
+            annot.info.get("content", "")
+            for annot in doc[0].annots()
+            if annot.info.get("subject") == "Complete bibliographic information"
+        ]
+        assert len(biblio_notes) == 2
+        title_note = next(n for n in biblio_notes if n.startswith("Title bibliography"))
+        assert "title: Dějiny - teorie - kritika (0.95)" in title_note
+        assert "frequency: 2x ročně (0.90)" in title_note
+        assert "language: cze (0.95)" in title_note
+        assert "originalLanguage: eng (0.80)" in title_note
+        assert "form: print (0.99)" in title_note
+        assert "copyrightDate: 2022 (0.90)" in title_note
+        vol_note = next(n for n in biblio_notes if n.startswith("Volume bibliography"))
+        assert "partNumber: 19 (0.90)" in vol_note
+
