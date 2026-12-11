@@ -68,8 +68,7 @@ docker compose -f compose.worker.yml up -d
 
 Full deployment instructions, GPU setup, migration and rollback:
 [Deploying the worker](https://github.com/DCGM/MetaKat/wiki/Deploying-the-worker).
-Version policy, lock updates and publishing:
-[Worker releases](https://github.com/DCGM/MetaKat/wiki/Worker-releases).
+Version policy, lock updates and publishing: [Releasing](#releasing) below.
 
 Dependency requirements in `pyproject.toml` and the submodules describe allowed
 versions; they do not certify a working environment. `requirements.in` supplies
@@ -99,8 +98,8 @@ TorchInductor/Triton compilation; CI exercises an offline compiled operation. Th
 For an intentional refresh, resolve to a temporary candidate file with `uv pip
 compile --upgrade --torch-backend cu129 --emit-find-links`, review its diff, then
 test that exact selection in a clean image and representative jobs. Adopt it only after validation; retain or bound
-older versions when newer ones fail. See the wiki's release instructions for the
-command and checks.
+older versions when newer ones fail, and release it as described in
+[Releasing](#releasing).
 
 The release tag is the version. Release tags are `vMAJOR.MINOR.PATCH`
 (`check_version.py`); the release workflow builds the image with `VERSION`
@@ -111,11 +110,48 @@ values the run produced, and prints it with `--version` and in the job summary
 reports `local`. Outputs carry the version only, never a commit: a release
 version is exactly one tagged commit. The workflow checks the outputs of the
 image it built (`check_outputs.py`) before publishing it. Only a release tag builds the image in CI. `pyproject.toml`'s
-version is a placeholder pip needs; nothing reads it. Full tags are never
-reused; patches include dependency/image rebuilds. During 0.x, breaking changes require a minor bump and migration notes;
+version is a placeholder pip needs; nothing reads it. A published full tag is
+never reused; patches include dependency/image rebuilds. During 0.x, breaking changes require a minor bump and migration notes;
 from 1.0 they require a major bump. Worker, engine and DocAPI versions are
 independent. GHCR gets full versions and floating major/minor/latest aliases;
 production should pin a release digest. A release must be on main and pass CI.
+
+## Releasing
+
+A release is a tag on main; the workflow then builds, checks and publishes both
+images. Everything it checks is checked locally first, so a release build only
+repeats what already passed:
+
+1. **Test image.** Build the test target and run the whole suite in it, without
+   networking, exactly as the workflow does. Tests run on the host cannot replace
+   this: only the image shows what the build context and `.dockerignore` leave out.
+
+   ```bash
+   docker build --target test -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:test .
+   docker run --rm --network none metakat-worker:test
+   ```
+
+2. **Every engine on a GPU.** Build the vLLM image (`--target worker --build-arg
+   APP_BASE=base-vllm`, see [Two images](#two-images)) and run a small job through
+   every engine on a local DocAPI, with the worker in Compose as a UID that has no
+   account in the image (such as the host user's). Check in the worker's log that
+   each local VLM started and answered; a batch whose pages never reach a VLM does
+   not test it. A page can be sent to one by marking its type `titlePage` in the
+   batch's `metakat.json` (annotated values, see the wiki's Preparing input).
+3. **Version.** Choose `vMAJOR.MINOR.PATCH` by the policy above. A change that
+   existing deployments must follow, such as in `compose.worker.yml` or
+   `.env.example`, needs at least a minor bump and a migration note.
+4. **Tag.** Push the commits to main, then an annotated tag on that commit, and
+   follow the workflow run to the end.
+5. **A failed build.** If the workflow fails before publishing, nothing is
+   released under the tag: fix the cause on main and move the tag to the fixed
+   commit. Once its images are published, a tag never moves; fix it in the next
+   version.
+6. **Check the images** on GHCR, both tags and the floating aliases:
+   `docker buildx imagetools inspect ghcr.io/dcgm/metakat-worker:vX.Y.Z-vllm`.
+7. **Release notes.** Write the GitHub release by hand: what changed for users and
+   deployments, migration steps, how the release was validated, and the image tags.
+   Update the wiki where deployment or usage changed.
 
 ## Two images
 
