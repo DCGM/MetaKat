@@ -1,0 +1,28 @@
+name: periodical.openai.gpt-6-luna.medium
+version: v1.12.0
+description: |
+  CS
+  DŮLEŽITÉ — NEVEŘEJNÁ DATA: Vybrané snímky stran a rozpoznaný text se odesílají externí službě AI přes OpenRouter. Požadavky používají politiku Zero Data Retention (ZDR). Neveřejná data odesílejte pouze tehdy, pokud tomuto zpracování rozumíte a sami jste posoudili, že ZDR splňuje vaše požadavky na ochranu dat.
+
+  Rozpoznává čísla a typy stran, odděluje jednotlivá čísla periodika a získává jejich bibliografické údaje. Seskupuje čísla do ročníků pod společný titul periodika.
+
+  Použijte pro po sobě následující čísla nebo ročníky jednoho časopisu, novin či jiného periodika. Zachovejte pořadí snímků a čísla každého ročníku ponechte pohromadě. Nekombinujte různé tituly periodik ani nepřidávejte knihy.
+
+  Nezpracovává obsahy ani kapitoly.
+
+  Orientační poplatky za externí zpracování: 0,003–0,005 USD za snímek titulní strany. Tyto poplatky se vztahují pouze na snímky odeslané k externímu zpracování. Skutečná cena se může lišit.
+
+  EN
+  IMPORTANT — PRIVATE DATA: Selected page images and recognized text are sent to an external AI service via OpenRouter. Requests use Zero Data Retention (ZDR). Do not submit private data unless you understand this processing and have decided for yourself that ZDR is sufficient for your requirements.
+
+  Identifies page numbers and page types, separates issues and extracts their bibliographic details. Groups issues into volumes under their periodical title.
+
+  Use for consecutive issues or volumes of a single journal, newspaper or other periodical. Keep pages in scan order, with the issues of each volume together. Do not mix different periodical titles or include books.
+
+  Does not extract tables of contents or chapters.
+
+  Approximate external processing fees: USD 0.003–0.005 per title-page image. Only pages sent for external processing incur these fees. Actual costs may vary.
+stages:
+  biblio: biblio/openai-gpt-6-luna-medium-periodical
+  page_type: page_type/metakat-page-type-v1.0.4
+  page_number: page_number/metakat-page-number-yolo-v1.0.3

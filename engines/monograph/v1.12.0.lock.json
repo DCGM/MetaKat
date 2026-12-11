@@ -1,0 +1,138 @@
+{
+  "name": "monograph",
+  "version": "v1.12.0",
+  "description": "CS\nRozpoznává čísla a typy stran, odděluje knihy či díly v dávce a získává bibliografické údaje, například název, autory a údaje o vydání.\n\nPoužijte pro jednu samostatnou knihu, několik vzájemně nesouvisejících samostatných knih nebo díly jednoho vícedílného díla. Zachovejte pořadí snímků. Nekombinujte samostatné knihy s díly vícedílného díla, různá vícedílná díla ani knihy s časopisy či novinami.\n\nNezpracovává obsahy ani kapitoly.\n\nZpracování nevyužívá externí službu AI a není spojeno s poplatky za její použití.\n\nEN\nIdentifies page numbers and page types, separates books or parts within the scan, and extracts bibliographic details such as titles, authors and publication information.\n\nUse for one standalone book, several unrelated standalone books, or parts of one multipart work. Keep pages in scan order. Do not mix standalone books with multipart works, combine different multipart works, or include journals or newspapers.\n\nDoes not extract tables of contents or chapters.\n\nProcessing does not use an external AI service or incur external AI usage fees.\n",
+  "definition": {
+    "page_number": {
+      "core": {
+        "name": "page_number_core_engine_yolo",
+        "model_path": "models/metakat-page-number-yolo/model.pt",
+        "labels": {
+          "PageNumber": "page-number"
+        },
+        "yolo_batch_size": 8,
+        "yolo_confidence_threshold": 0.25,
+        "yolo_image_size": 1280,
+        "minimum_overlap_coverage": 0.65,
+        "page_number_edge_band_ratio": 0.15,
+        "page_number_edge_score_weight": 0.65
+      },
+      "bind": {
+        "name": "page_number_bind_engine_base"
+      }
+    },
+    "page_type": {
+      "core": {
+        "name": "page_type_core_engine_context",
+        "image_checkpoint_path": "models/metakat-page-type/dino/model.pt",
+        "image": {
+          "batch_size": 32,
+          "expected_sha256": "d08f6d05da58efff5748274f487c2583d94cad5ee9e0490a57e40c3a3832f80e"
+        },
+        "text_model_dir": "models/metakat-page-type/mmbert",
+        "text": {
+          "batch_size": 8,
+          "max_tokens_per_batch": 16384,
+          "max_length": 8192,
+          "max_chars": 4000,
+          "normalization": "ocr_lines"
+        },
+        "checkpoint_path": "models/metakat-page-type/context.pt",
+        "inference": {
+          "window_size": 512,
+          "tail": "regular",
+          "start_threshold": 0.5,
+          "batch_size": 8,
+          "overlap": 64,
+          "overlap_merge": {
+            "method": "center_logits",
+            "ramp_end_fraction_of_overlap": 0.75,
+            "ignored_edge_fraction_of_overlap": 0.1875,
+            "ramp_power": 3
+          }
+        }
+      },
+      "bind": {
+        "name": "page_type_bind_engine_base"
+      }
+    },
+    "biblio": {
+      "core": {
+        "name": "biblio_core_engine_yolo_monograph",
+        "model_path": "models/metakat-monograph-biblio-yolo/model.pt",
+        "labels": {
+          "Title": "Title",
+          "Subtitle": "Subtitle",
+          "PlaceTerm": "PlaceTerm",
+          "Author": "Author",
+          "DateIssued": "DateIssued",
+          "Publisher": "Publisher",
+          "SeriesName": "SeriesName",
+          "SeriesNumber": "SeriesNumber",
+          "ManufacturePublisher": "ManufacturePublisher",
+          "ManufacturePlaceTerm": "ManufacturePlaceTerm",
+          "Edition": "Edition",
+          "Translator": "Translator",
+          "PartNumber": "PartNumber",
+          "PartName": "PartName",
+          "Editor": "Editor",
+          "Illustrator": "Illustrator",
+          "Photographer": "Photographer",
+          "PeriodicalIssuePartNumber": "PeriodicalIssuePartNumber",
+          "PeriodicalIssueDateIssued": "PeriodicalIssueDateIssued",
+          "PeriodicalVolumePartNumber": "PeriodicalVolumePartNumber",
+          "PeriodicalVolumeDateIssued": "PeriodicalVolumeDateIssued",
+          "Redaktor": "PeriodicalEditor"
+        },
+        "yolo_batch_size": 8,
+        "yolo_confidence_threshold": 0.25,
+        "yolo_image_size": 1280,
+        "minimum_overlap_coverage": 0.65,
+        "label_deduplication_groups": []
+      },
+      "bind": {
+        "name": "biblio_bind_engine_monograph"
+      }
+    }
+  },
+  "models": {
+    "metakat-monograph-biblio-yolo@v5.0.0": {
+      "repo": "BUT-FIT/metakat-monograph-biblio-yolo",
+      "revision": "v5.0.0",
+      "files": {
+        "models/metakat-monograph-biblio-yolo/LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+        "models/metakat-monograph-biblio-yolo/README.md": "018b0885ff1a0a94b358a8298f2acfcb832f0742897ffc2938472bd6b11b3e7f",
+        "models/metakat-monograph-biblio-yolo/model.pt": "5aa390e453872274f556749bfb2d7fe1b4646c1173497a5688255bd99b92b21f",
+        "models/metakat-monograph-biblio-yolo/training.yaml": "e07db00b9573f7938ad104201848f86ff28225d05229f29435fa1676b7ae0cf9"
+      }
+    },
+    "metakat-page-number-yolo@v1.0.3": {
+      "repo": "BUT-FIT/metakat-page-number-yolo",
+      "revision": "v1.0.3",
+      "files": {
+        "models/metakat-page-number-yolo/LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+        "models/metakat-page-number-yolo/README.md": "86a1a39d2eb9d66aecc9ca222a1ef90a39ff18900e9fb3433420e3c97c5132ce",
+        "models/metakat-page-number-yolo/model.pt": "3c482e189005bd5423c19c7488deee1fa6a3236688bd65ca057e8a4d2b82ab39",
+        "models/metakat-page-number-yolo/training.yaml": "e07db00b9573f7938ad104201848f86ff28225d05229f29435fa1676b7ae0cf9"
+      }
+    },
+    "metakat-page-type@v1.0.4": {
+      "repo": "BUT-FIT/metakat-page-type",
+      "revision": "v1.0.4",
+      "files": {
+        "models/metakat-page-type/LICENSE-Apache-2.0": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "models/metakat-page-type/README.md": "a39e20eae39345b52d737b354c64248d5eeaeb3d837e310da4ad272580432590",
+        "models/metakat-page-type/context.pt": "9cdc876b050b2855cccd7f9a1587a7b9c6096cd852ebff5b391e6d461c5b6466",
+        "models/metakat-page-type/dino/model.pt": "d08f6d05da58efff5748274f487c2583d94cad5ee9e0490a57e40c3a3832f80e",
+        "models/metakat-page-type/inference.json": "312651e909b8a404f8b4ec3dada1a548e4f50492853583152ad6fdf418543af5",
+        "models/metakat-page-type/mmbert/LICENSE": "6ece9b1d32c0963e36ac7ce8615285d3130f8ace2e596d4ee6fa3e74257103a6",
+        "models/metakat-page-type/mmbert/config.json": "47b40fd2e1df8299426dd5f4bb18c28f028cfafcb51b73645f83e596d187eb37",
+        "models/metakat-page-type/mmbert/pytorch_model.bin": "8ea64ec1ea4eb8fca0fc14b69a2ae571de6bfbc25fd214bb932dd4aba6a3a04e",
+        "models/metakat-page-type/mmbert/special_tokens_map.json": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351",
+        "models/metakat-page-type/mmbert/tokenizer.json": "197d4cc5406ee12cc50c8b5511f2393cc32d9db321545979ce041c1199178356",
+        "models/metakat-page-type/mmbert/tokenizer_config.json": "1d2f82c1341a79748e00efe82e67690f99d00b3c2a894f2b23128fd9d3519da3",
+        "models/metakat-page-type/page-type-architecture.svg": "371ae60a86f6408a7c3fc7837c5869a5db2485143596dd125856e0dc929e563f"
+      }
+    }
+  }
+}

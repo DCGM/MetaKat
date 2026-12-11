@@ -1,0 +1,30 @@
+name: article.openai.gpt-6-luna.medium
+version: v1.12.0
+description: |
+  CS
+  DŮLEŽITÉ — NEVEŘEJNÁ DATA: Vybrané snímky stran a rozpoznaný text se odesílají externí službě AI přes OpenRouter. Požadavky používají politiku Zero Data Retention (ZDR). Neveřejná data odesílejte pouze tehdy, pokud tomuto zpracování rozumíte a sami jste posoudili, že ZDR splňuje vaše požadavky na ochranu dat.
+
+  Získává bibliografické údaje o periodikách (ročnících a číslech) a extrahuje články a recenze z obsahu i úvodních stran článků. Zároveň rozpoznává čísla a typy stran a odděluje jednotlivá čísla v dávce.
+
+  Použijte pro čísla nebo ročníky periodik (časopisů, sborníků). Zachovejte pořadí snímků. Nekombinujte periodika s monografiemi.
+
+  Orientační poplatky za externí zpracování: 0,003–0,005 USD za snímek titulní strany a 0,002–0,003 USD za snímek obsahu. Tyto poplatky se vztahují pouze na snímky odeslané k externímu zpracování. Úvodní strany článků se zpracovávají lokálně bez poplatků. Skutečná cena se může lišit, zejména u dlouhých či hustě popsaných obsahů.
+
+  EN
+  IMPORTANT — PRIVATE DATA: Selected page images and recognized text are sent to an external AI service via OpenRouter. Requests use Zero Data Retention (ZDR). Do not submit private data unless you understand this processing and have decided for yourself that ZDR is sufficient for your requirements.
+
+  Extracts periodical (volume and issue) bibliographic details together with articles and reviews from both tables of contents and article opening pages. Also identifies page numbers, page types and separate issues within the scan.
+
+  Use for periodical issues or volumes (journals, proceedings). Keep pages in scan order. Do not mix periodicals with monographs.
+
+  Approximate external processing fees: USD 0.003–0.005 per title-page image and USD 0.002–0.003 per table-of-contents image. Only pages sent for external processing incur these fees; article opening pages are processed locally at no charge. Actual costs may vary, especially for long or dense tables of contents.
+stages:
+  biblio:
+    stage: biblio/openai-gpt-6-luna-medium-periodical
+    override:
+      core:
+        vlm:
+          max_attempts: 1
+  toc: toc/openai-gpt-6-luna-medium-article-title-page-qwen
+  page_type: page_type/metakat-page-type-v1.0.4
+  page_number: page_number/metakat-page-number-yolo-v1.0.3

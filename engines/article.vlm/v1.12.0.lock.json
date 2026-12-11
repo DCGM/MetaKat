@@ -1,0 +1,226 @@
+{
+  "name": "article.vlm",
+  "version": "v1.12.0",
+  "description": "CS\nZískává bibliografické údaje o periodikách (ročnících a číslech) a extrahuje články a recenze z obsahu i úvodních stran článků pomocí lokálních VLM modelů. Zároveň rozpoznává čísla a typy stran a odděluje jednotlivá čísla v dávce.\n\nPoužijte pro čísla nebo ročníky periodik (časopisů, sborníků). Zachovejte pořadí snímků. Nekombinujte periodika s monografiemi.\n\nZpracování nevyužívá externí službu AI a není spojeno s poplatky za její použití.\n\nEN\nExtracts periodical (volume and issue) bibliographic details together with articles and reviews from both tables of contents and article opening pages using local fine-tuned VLMs. Also identifies page numbers, page types and separate issues within the scan.\n\nUse for periodical issues or volumes (journals, proceedings). Keep pages in scan order. Do not mix periodicals with monographs.\n\nProcessing does not use an external AI service or incur external AI usage fees.\n",
+  "definition": {
+    "page_number": {
+      "core": {
+        "name": "page_number_core_engine_yolo",
+        "model_path": "models/metakat-page-number-yolo/model.pt",
+        "labels": {
+          "PageNumber": "page-number"
+        },
+        "yolo_batch_size": 8,
+        "yolo_confidence_threshold": 0.25,
+        "yolo_image_size": 1280,
+        "minimum_overlap_coverage": 0.65,
+        "page_number_edge_band_ratio": 0.15,
+        "page_number_edge_score_weight": 0.65
+      },
+      "bind": {
+        "name": "page_number_bind_engine_base"
+      }
+    },
+    "page_type": {
+      "core": {
+        "name": "page_type_core_engine_context",
+        "image_checkpoint_path": "models/metakat-page-type/dino/model.pt",
+        "image": {
+          "batch_size": 32,
+          "expected_sha256": "d08f6d05da58efff5748274f487c2583d94cad5ee9e0490a57e40c3a3832f80e"
+        },
+        "text_model_dir": "models/metakat-page-type/mmbert",
+        "text": {
+          "batch_size": 8,
+          "max_tokens_per_batch": 16384,
+          "max_length": 8192,
+          "max_chars": 4000,
+          "normalization": "ocr_lines"
+        },
+        "checkpoint_path": "models/metakat-page-type/context.pt",
+        "inference": {
+          "window_size": 512,
+          "tail": "regular",
+          "start_threshold": 0.5,
+          "batch_size": 8,
+          "overlap": 64,
+          "overlap_merge": {
+            "method": "center_logits",
+            "ramp_end_fraction_of_overlap": 0.75,
+            "ignored_edge_fraction_of_overlap": 0.1875,
+            "ramp_power": 3
+          }
+        }
+      },
+      "bind": {
+        "name": "page_type_bind_engine_base"
+      }
+    },
+    "biblio": {
+      "core": {
+        "name": "biblio_core_engine_vlm_periodical",
+        "vlm": {
+          "vllm_server": {
+            "model_dir": "models/metakat-periodical-biblio-qwen",
+            "vllm_args": [
+              "--max-model-len",
+              "8192",
+              "--limit-mm-per-prompt",
+              "{\"image\":1}",
+              "--default-chat-template-kwargs",
+              "{\"enable_thinking\":false}",
+              "--enforce-eager"
+            ]
+          },
+          "response_format": "json",
+          "max_tokens": null,
+          "temperature": 0,
+          "max_attempts": 1
+        }
+      },
+      "bind": {
+        "name": "biblio_bind_engine_periodical"
+      }
+    },
+    "toc": {
+      "core": {
+        "name": "toc_core_engine_pipeline",
+        "extraction": {
+          "name": "toc_extraction_engine_vlm_windowed",
+          "vlm": {
+            "vllm_server": {
+              "model_dir": "models/metakat-article-toc-qwen",
+              "vllm_args": [
+                "--max-model-len",
+                "8192",
+                "--limit-mm-per-prompt",
+                "{\"image\":1}",
+                "--default-chat-template-kwargs",
+                "{\"enable_thinking\":false}",
+                "--enforce-eager"
+              ]
+            },
+            "response_format": "json",
+            "max_tokens": null,
+            "temperature": 0,
+            "max_attempts": 1
+          }
+        },
+        "destination": {
+          "name": "toc_destination_engine_vlm_article_opening",
+          "vlm": {
+            "vllm_server": {
+              "model_dir": "models/metakat-article-title-page-qwen",
+              "vllm_args": [
+                "--max-model-len",
+                "8192",
+                "--limit-mm-per-prompt",
+                "{\"image\":1}",
+                "--default-chat-template-kwargs",
+                "{\"enable_thinking\":false}",
+                "--enforce-eager"
+              ]
+            },
+            "response_format": "json",
+            "max_tokens": null,
+            "temperature": 0,
+            "max_attempts": 1
+          }
+        },
+        "alignment": {
+          "name": "toc_alignment_engine_fuzzy",
+          "minimum_title_substring_similarity": 0.7,
+          "maximum_destination_page_position_offset_from_expected": 2,
+          "toc_monotonic_order_constraints": "auto",
+          "minimum_toc_number_monotonicity_ratio": 0.9,
+          "use_anchors": true,
+          "solver_time_limit_seconds": null,
+          "infer_chapter_ends": true,
+          "minimum_toc_monotonicity_score_for_end_inference": 0.9
+        }
+      },
+      "bind": {
+        "name": "toc_bind_engine_article"
+      }
+    }
+  },
+  "models": {
+    "metakat-article-title-page-qwen@v1.0.1": {
+      "repo": "BUT-FIT/metakat-article-title-page-qwen",
+      "revision": "v1.0.1",
+      "files": {
+        "models/metakat-article-title-page-qwen/LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+        "models/metakat-article-title-page-qwen/README.md": "9c634de3e2cb17d13ca7061a11758fdbba004090e8f7f2fe7ebf17527286c372",
+        "models/metakat-article-title-page-qwen/chat_template.jinja": "ea210e5b4997b7b1d3af5ee3ad34e7677ffe38df7469e8d88089789b5a27fae5",
+        "models/metakat-article-title-page-qwen/config.json": "03ac5dde275d9880cdbacb3166d945ffe78e8ecb7b70697d1c27a77416cbc0d4",
+        "models/metakat-article-title-page-qwen/generation_config.json": "e45e4d55e8da7734cfbbc9d145fe8b535133241cca1bc2027e667602f4db755e",
+        "models/metakat-article-title-page-qwen/model.safetensors-00001-of-00001.safetensors": "efcdbd65cee34cb33a2e5aaab9404c67625a3eadbad4420e81b016b9c79da124",
+        "models/metakat-article-title-page-qwen/model.safetensors.index.json": "aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9",
+        "models/metakat-article-title-page-qwen/processor_config.json": "e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f",
+        "models/metakat-article-title-page-qwen/tokenizer.json": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
+        "models/metakat-article-title-page-qwen/tokenizer_config.json": "27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726"
+      }
+    },
+    "metakat-article-toc-qwen@v1.0.0": {
+      "repo": "BUT-FIT/metakat-article-toc-qwen",
+      "revision": "v1.0.0",
+      "files": {
+        "models/metakat-article-toc-qwen/LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+        "models/metakat-article-toc-qwen/README.md": "a69a50a4ed2b574cdad598e6f38ad9e64403ffe898a8bbfe29918b6fce677eb8",
+        "models/metakat-article-toc-qwen/chat_template.jinja": "ea210e5b4997b7b1d3af5ee3ad34e7677ffe38df7469e8d88089789b5a27fae5",
+        "models/metakat-article-toc-qwen/config.json": "03ac5dde275d9880cdbacb3166d945ffe78e8ecb7b70697d1c27a77416cbc0d4",
+        "models/metakat-article-toc-qwen/generation_config.json": "e45e4d55e8da7734cfbbc9d145fe8b535133241cca1bc2027e667602f4db755e",
+        "models/metakat-article-toc-qwen/model.safetensors-00001-of-00001.safetensors": "f6b297230cc70be47ae11b54c6eabf002a9da7bd373c9ba48d7d022315d33cb0",
+        "models/metakat-article-toc-qwen/model.safetensors.index.json": "aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9",
+        "models/metakat-article-toc-qwen/processor_config.json": "e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f",
+        "models/metakat-article-toc-qwen/tokenizer.json": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
+        "models/metakat-article-toc-qwen/tokenizer_config.json": "27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726"
+      }
+    },
+    "metakat-page-number-yolo@v1.0.3": {
+      "repo": "BUT-FIT/metakat-page-number-yolo",
+      "revision": "v1.0.3",
+      "files": {
+        "models/metakat-page-number-yolo/LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+        "models/metakat-page-number-yolo/README.md": "86a1a39d2eb9d66aecc9ca222a1ef90a39ff18900e9fb3433420e3c97c5132ce",
+        "models/metakat-page-number-yolo/model.pt": "3c482e189005bd5423c19c7488deee1fa6a3236688bd65ca057e8a4d2b82ab39",
+        "models/metakat-page-number-yolo/training.yaml": "e07db00b9573f7938ad104201848f86ff28225d05229f29435fa1676b7ae0cf9"
+      }
+    },
+    "metakat-page-type@v1.0.4": {
+      "repo": "BUT-FIT/metakat-page-type",
+      "revision": "v1.0.4",
+      "files": {
+        "models/metakat-page-type/LICENSE-Apache-2.0": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "models/metakat-page-type/README.md": "a39e20eae39345b52d737b354c64248d5eeaeb3d837e310da4ad272580432590",
+        "models/metakat-page-type/context.pt": "9cdc876b050b2855cccd7f9a1587a7b9c6096cd852ebff5b391e6d461c5b6466",
+        "models/metakat-page-type/dino/model.pt": "d08f6d05da58efff5748274f487c2583d94cad5ee9e0490a57e40c3a3832f80e",
+        "models/metakat-page-type/inference.json": "312651e909b8a404f8b4ec3dada1a548e4f50492853583152ad6fdf418543af5",
+        "models/metakat-page-type/mmbert/LICENSE": "6ece9b1d32c0963e36ac7ce8615285d3130f8ace2e596d4ee6fa3e74257103a6",
+        "models/metakat-page-type/mmbert/config.json": "47b40fd2e1df8299426dd5f4bb18c28f028cfafcb51b73645f83e596d187eb37",
+        "models/metakat-page-type/mmbert/pytorch_model.bin": "8ea64ec1ea4eb8fca0fc14b69a2ae571de6bfbc25fd214bb932dd4aba6a3a04e",
+        "models/metakat-page-type/mmbert/special_tokens_map.json": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351",
+        "models/metakat-page-type/mmbert/tokenizer.json": "197d4cc5406ee12cc50c8b5511f2393cc32d9db321545979ce041c1199178356",
+        "models/metakat-page-type/mmbert/tokenizer_config.json": "1d2f82c1341a79748e00efe82e67690f99d00b3c2a894f2b23128fd9d3519da3",
+        "models/metakat-page-type/page-type-architecture.svg": "371ae60a86f6408a7c3fc7837c5869a5db2485143596dd125856e0dc929e563f"
+      }
+    },
+    "metakat-periodical-biblio-qwen@v1.0.0": {
+      "repo": "BUT-FIT/metakat-periodical-biblio-qwen",
+      "revision": "v1.0.0",
+      "files": {
+        "models/metakat-periodical-biblio-qwen/LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+        "models/metakat-periodical-biblio-qwen/README.md": "ec876bde6af021d9a747093ffab2e4e52534134786d438f5e2819d6ef46f38da",
+        "models/metakat-periodical-biblio-qwen/chat_template.jinja": "ea210e5b4997b7b1d3af5ee3ad34e7677ffe38df7469e8d88089789b5a27fae5",
+        "models/metakat-periodical-biblio-qwen/config.json": "03ac5dde275d9880cdbacb3166d945ffe78e8ecb7b70697d1c27a77416cbc0d4",
+        "models/metakat-periodical-biblio-qwen/generation_config.json": "e45e4d55e8da7734cfbbc9d145fe8b535133241cca1bc2027e667602f4db755e",
+        "models/metakat-periodical-biblio-qwen/model.safetensors-00001-of-00001.safetensors": "27bce5160be33b9682c993f67a44972d4e2ae906020c321857e28418cc8ad41d",
+        "models/metakat-periodical-biblio-qwen/model.safetensors.index.json": "aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9",
+        "models/metakat-periodical-biblio-qwen/processor_config.json": "e6b4f65fe8c3141d5e6357805da409a3a847d1026a0c0a147d5777183217457f",
+        "models/metakat-periodical-biblio-qwen/schema.json": "91d63bc3e030c9c6d0f54dd5a22957068e5ad721f7fd84eb8e60fb6651541c66",
+        "models/metakat-periodical-biblio-qwen/tokenizer.json": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
+        "models/metakat-periodical-biblio-qwen/tokenizer_config.json": "27332c3b27dc0efb3bc7893b5404223d2dda72441f7bce374d83460b1d3b2726"
+      }
+    }
+  }
+}

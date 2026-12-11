@@ -1,0 +1,24 @@
+name: monograph
+version: v1.12.0
+description: |
+  CS
+  Rozpoznává čísla a typy stran, odděluje knihy či díly v dávce a získává bibliografické údaje, například název, autory a údaje o vydání.
+
+  Použijte pro jednu samostatnou knihu, několik vzájemně nesouvisejících samostatných knih nebo díly jednoho vícedílného díla. Zachovejte pořadí snímků. Nekombinujte samostatné knihy s díly vícedílného díla, různá vícedílná díla ani knihy s časopisy či novinami.
+
+  Nezpracovává obsahy ani kapitoly.
+
+  Zpracování nevyužívá externí službu AI a není spojeno s poplatky za její použití.
+
+  EN
+  Identifies page numbers and page types, separates books or parts within the scan, and extracts bibliographic details such as titles, authors and publication information.
+
+  Use for one standalone book, several unrelated standalone books, or parts of one multipart work. Keep pages in scan order. Do not mix standalone books with multipart works, combine different multipart works, or include journals or newspapers.
+
+  Does not extract tables of contents or chapters.
+
+  Processing does not use an external AI service or incur external AI usage fees.
+stages:
+  page_number: page_number/metakat-page-number-yolo-v1.0.3
+  page_type: page_type/metakat-page-type-v1.0.4
+  biblio: biblio/metakat-monograph-biblio-yolo-v5.0.0

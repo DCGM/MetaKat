@@ -1,0 +1,24 @@
+name: periodical
+version: v1.12.0
+description: |
+  CS
+  Rozpoznává čísla a typy stran, odděluje jednotlivá čísla periodika a získává jejich bibliografické údaje. Seskupuje čísla do ročníků pod společný titul periodika.
+
+  Použijte pro po sobě následující čísla nebo ročníky jednoho časopisu, novin či jiného periodika. Zachovejte pořadí snímků a čísla každého ročníku ponechte pohromadě. Nekombinujte různé tituly periodik ani nepřidávejte knihy.
+
+  Nezpracovává obsahy ani kapitoly.
+
+  Zpracování nevyužívá externí službu AI a není spojeno s poplatky za její použití.
+
+  EN
+  Identifies page numbers and page types, separates issues and extracts their bibliographic details. Groups issues into volumes under their periodical title.
+
+  Use for consecutive issues or volumes of a single journal, newspaper or other periodical. Keep pages in scan order, with the issues of each volume together. Do not mix different periodical titles or include books.
+
+  Does not extract tables of contents or chapters.
+
+  Processing does not use an external AI service or incur external AI usage fees.
+stages:
+  page_number: page_number/metakat-page-number-yolo-v1.0.3
+  page_type: page_type/metakat-page-type-v1.0.4
+  biblio: biblio/metakat-periodical-biblio-yolo-v5.0.0
