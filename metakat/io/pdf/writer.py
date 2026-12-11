@@ -1086,13 +1086,14 @@ def _insert_toc_links(
                 )
                 if rectangle is not None:
                     source_rectangle = rectangle
-                    # Always leave the chapter's metadata next to its TOC entry,
-                    # even when no destination page could be matched below.
+                    # Always leave the chapter's metadata on the left beside its
+                    # TOC entry (not along the right-side page-number column).
                     _add_sticky_note(
                         document[source.pdf_index],
                         _note_point(
                             document[source.pdf_index].rect,
                             source_rectangle,
+                            side="left",
                         ),
                         description,
                         subject=subject,
@@ -1619,11 +1620,17 @@ def _add_sticky_note(page, point, content: str, *, subject: str) -> None:
     annotation.update()
 
 
-def _note_point(page_rectangle, anchor_rectangle):
-    x = min(
-        max(anchor_rectangle.x1 + 2, page_rectangle.x0 + 2),
-        page_rectangle.x1 - _NOTE_SIZE - 2,
-    )
+def _note_point(page_rectangle, anchor_rectangle, *, side: str = "right"):
+    if side == "left":
+        x = min(
+            max(anchor_rectangle.x0 - _NOTE_SIZE - 2, page_rectangle.x0 + 2),
+            page_rectangle.x1 - _NOTE_SIZE - 2,
+        )
+    else:
+        x = min(
+            max(anchor_rectangle.x1 + 2, page_rectangle.x0 + 2),
+            page_rectangle.x1 - _NOTE_SIZE - 2,
+        )
     y = min(
         max(anchor_rectangle.y0, page_rectangle.y0 + 2),
         page_rectangle.y1 - _NOTE_SIZE - 2,

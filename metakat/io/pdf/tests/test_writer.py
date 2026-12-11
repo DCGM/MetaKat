@@ -1227,4 +1227,44 @@ def test_internal_part_tooltip_pairs_destination_and_toc_fields():
     assert lines.index("affiliationTocPage: Halle (0.95)") == lines.index("affiliation: MLU Halle (0.90)") + 1
 
 
+def test_toc_summary_tooltip_is_placed_on_left_side_of_toc_record(tmp_path, page_image):
+    from metakat.schemas.base_objects import MetakatArticle
+
+    issue = MetakatIssue(id=uuid4(), partNumber=[_v("1/2022", 0.9)])
+    toc_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=0, pageIndex=1, parent_id=issue.id)
+    dest_page = MetakatPage(id=uuid4(), batch_id=uuid4(), batch_index=1, pageIndex=2, parent_id=issue.id)
+    page_image(tmp_path / "p0.jpg")
+    page_image(tmp_path / "p1.jpg")
+
+    toc_title = _v("World Unity", 0.95)
+    article = MetakatArticle(
+        id=uuid4(),
+        parent_id=issue.id,
+        titleTocPage=[toc_title],
+        pageIndexTocPage=1,
+        pageIndexStart=_run(2),
+        pageIndexEnd=_run(2),
+    )
+    io = MetakatIO(
+        batch_id=uuid4(),
+        elements=[issue, toc_page, dest_page, article],
+        page_to_image_mapping={toc_page.id: "p0.jpg", dest_page.id: "p1.jpg"},
+        detection_to_page_mapping={toc_title.id: toc_page.id},
+        detection_to_bbox={toc_title.id: (60, 40, 80, 15)},
+    )
+    output = tmp_path / "toc_left.pdf"
+    pdf_module.create_interactive_pdf(tmp_path, io, output)
+
+    with pymupdf.open(output) as doc:
+        page = doc[0]
+        annots = list(page.annots() or [])
+        summary = [a for a in annots if a.info.get("subject") == "Article metadata"]
+        per_box = [a for a in annots if a.info.get("subject") == "TOC detection"]
+        assert len(summary) == 1
+        assert len(per_box) == 1
+        # Summary note is on the left of the TOC box; per-box detection note is on the right.
+        assert summary[0].rect.x0 < per_box[0].rect.x0
+
+
+
 
