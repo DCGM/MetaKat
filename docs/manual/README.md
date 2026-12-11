@@ -36,6 +36,10 @@ make pdf WIKI=/path/to/MetaKat.wiki       # build from a local wiki checkout ins
 make tex                                  # also write build/manual.tex
 ```
 
+The built manual is committed as `MetaKat-manual.pdf` beside this README. After
+changing the manual or bumping the wiki, rebuild it and copy
+`build/MetaKat-manual.pdf` over it in the same commit.
+
 `make deps` installs mermaid-cli into `node_modules/` without its bundled
 browser; the system Chrome renders the diagrams.
 
