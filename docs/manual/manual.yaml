@@ -39,13 +39,6 @@ parts:
   - title: Technical description
     chapters:
       - wiki: Technical-description
-      - wiki: Page-number-processing
-      - wiki: Page-type-processing
-      - wiki: Bibliographic-processing
-      - wiki: TOC-processing
-      - wiki: Shared-components
-      - wiki: Input-parsing
-      - wiki: Exporters
       - wiki: Configuration-reference
 
 appendix:
