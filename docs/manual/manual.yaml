@@ -14,7 +14,7 @@ subtitle: Automatic metadata extraction for digitized books and periodicals
 # The title page, in the style of the VUT technical documentation, and the NAKI III funding page after it.
 title_page:
   title: Technická Dokumentace k Software MetaKat – Systém pro automatickou tvorbu strukturálních metadat
-  authors: Jan Kohut, Michal Hradiš
+  authors: Jan Kohút, Michal Hradiš, Jana Krýdová, Martin Lhoták, Ondřej Lehrl, Petr Žabička, Erika Skočovská, Magdalena Földvári, Anna Šmejkalová, Petr Kotýnek, Ivo Miláček
   organization: Vysoké učení technické v Brně
   place: Brno
 funding:

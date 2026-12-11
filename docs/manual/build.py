@@ -206,7 +206,8 @@ def titlepage(manifest: dict, build: Path, wiki: Path) -> Path:
     page, funding = manifest["title_page"], manifest["funding"]
     for key, value in {
         "VUTTITLE": latex_escape(page["title"]),
-        "AUTHORS": latex_escape(page["authors"]),
+        # A name is never broken across lines.
+        "AUTHORS": ", ".join(latex_escape(name.strip()).replace(" ", "~") for name in page["authors"].split(",")),
         "ORGANIZATION": latex_escape(page["organization"]),
         "PLACE": latex_escape(page["place"]),
         "YEAR": str(dt.date.today().year),
