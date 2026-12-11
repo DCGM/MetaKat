@@ -1,8 +1,8 @@
 # MetaKat
 
-MetaKat reads digitized books and periodicals and describes them: it finds where each document begins and
-ends, what every page is, what is printed on the title pages, and how the table of contents maps onto the
-pages. Its output is structured, catalog-ready metadata (MetaKat JSON and NDK MODS records), so that people
+In the digitization of books and periodicals, MetaKat reads their scans and describes them: it finds where each
+document begins and ends, what every page is, the documents' bibliographic metadata, and how the table of contents
+maps onto the pages. Its output is structured, catalog-ready metadata (MetaKat JSON and NDK MODS records), so that people
 describing a scanned collection can check and correct a proposal instead of typing everything by hand.
 
 MetaKat runs as a web service at <https://metakat.smart.lib.cas.cz> (API documentation at
@@ -10,7 +10,8 @@ MetaKat runs as a web service at <https://metakat.smart.lib.cas.cz> (API documen
 the MetaKat workers in this repository process the batches sent to it. Its results are checked and corrected
 in [MetaCheck](https://github.com/LIBCAS/MetaCheck).
 
-**The documentation is available on the [wiki](https://github.com/DCGM/MetaKat/wiki):**
+**The documentation is available on the [wiki](https://github.com/DCGM/MetaKat/wiki), and as one PDF built from it,
+the [MetaKat manual](docs/manual/MetaKat-manual.pdf), with the user guide and the technical documentation:**
 
 - [User guide](https://github.com/DCGM/MetaKat/wiki/User-guide): what to send to MetaKat, how to send it and what comes back.
 - [Deployment guide](https://github.com/DCGM/MetaKat/wiki/Deployment-guide): running your own MetaKat service.
