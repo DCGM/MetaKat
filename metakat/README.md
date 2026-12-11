@@ -766,7 +766,7 @@ process on the worker.
 ### Running it
 
 A worker is deployed as the released worker image, with
-`compose.worker.yml` and the settings of `worker.env.example`
+`compose.worker.yml` and the settings of `.env.example`
 ([docker README](worker/docapi/docker/README.md)). Compose mounts the worker
 key as a secret file, so it is never in the environment or on a command line.
 

@@ -174,5 +174,4 @@ cython_debug/
 .vscode/
 
 # Local container settings and credentials; examples remain tracked.
-metakat/worker/docapi/docker/worker.env
 metakat/worker/docapi/docker/secrets/

@@ -32,13 +32,14 @@ docker build --target test -f metakat/worker/docapi/docker/Dockerfile -t metakat
 docker run --rm --network none metakat-worker:test
 ```
 
-Copy `compose.worker.yml` and `worker.env.example` to a deployment directory,
-rename the environment file to `worker.env` and fill the uncommented required
+Copy `compose.worker.yml` and `.env.example` to a deployment directory,
+rename the environment file to `.env` and fill the uncommented required
 settings: image, API URL, host data directory and worker key path. Optional settings
 are documented with their defaults; uncomment and edit whichever you need.
 Compose loads this file into the worker, including polling, cleanup, processing,
 logging, mail, status reports and custom error messages. No YAML edits are needed.
-Keep it beside the Compose file; if renaming it, also set `WORKER_ENV_FILE` to its
+Keep it beside the Compose file: Compose reads `.env` there by itself, so no
+`--env-file` is needed. To use another name, also set `WORKER_ENV_FILE` to its
 path, because `--env-file` alone changes only Compose's substitution input.
 Store credentials in separate mode-600 files readable by `WORKER_UID`; use
 absolute host paths for `WORKER_DATA_DIR` and `WORKER_KEY_PATH`. For OpenRouter,
@@ -46,7 +47,7 @@ put its key in `WORKER_DATA_DIR/secrets/openrouter.key` and uncomment
 `OPENROUTER_API_KEY_FILE=/data/secrets/openrouter.key`. It is optional; engines
 without OpenRouter need no inference key. Other worker paths are container paths;
 keep persistent files under `/data`. Inline provider keys and SMTP passwords can
-also be set in `worker.env`; protect that file with mode 600 and use single quotes
+also be set in `.env`; protect that file with mode 600 and use single quotes
 for literal values containing `$` or `#`. The selected UID/GID must own the data directory. The default
 image account is `10001:10001`. Do not share writable caches between workers.
 
@@ -57,12 +58,12 @@ and upgrades.
 
 - **Download once:** a model is downloaded on the first job that needs it,
   once per worker, and engines that use the same model share it.
-- **Private repos:** they need `HF_TOKEN` in `worker.env`. The engine
+- **Private repos:** they need `HF_TOKEN` in `.env`. The engine
   registry's models are public.
 
 ```bash
-docker compose --env-file worker.env -f compose.worker.yml config --quiet
-docker compose --env-file worker.env -f compose.worker.yml up -d
+docker compose -f compose.worker.yml config --quiet
+docker compose -f compose.worker.yml up -d
 ```
 
 Full deployment instructions, GPU setup, migration and rollback:
@@ -149,7 +150,7 @@ docker build --target worker --build-arg APP_BASE=base-vllm \
   -f metakat/worker/docapi/docker/Dockerfile -t metakat-worker:local-vllm .
 ```
 
-The `VLLM_*` settings in `worker.env.example` tune it.
+The `VLLM_*` settings in `.env.example` tune it.
 
 The image sets `VLLM_USE_FLASHINFER_SAMPLER=0`: flashinfer's top-k/top-p sampler
 compiles a CUDA kernel when vLLM starts, with `nvcc` from a CUDA toolkit the

@@ -89,6 +89,8 @@ jobs:
           docker run --rm --network none metakat-worker:release python -c 'import torch; assert torch.version.cuda == "12.9", torch.version.cuda'
           docker run --rm --network none metakat-worker:release python -c 'import torch; x=torch.ones(8); f=torch.compile(lambda t: t.sin()+1); torch.testing.assert_close(f(x), x.sin()+1)'
           docker run --rm --network none metakat-worker:release python -m metakat.worker.docapi.metakat_worker --help
+          # Any WORKER_UID, one without an account in the image too: TorchInductor names its cache by the user.
+          docker run --rm --network none --user 4321:4321 metakat-worker:release python -c 'from torch._inductor.runtime.cache_dir_utils import default_cache_dir; print(default_cache_dir())'
           python metakat/worker/docapi/docker/smoke_worker.py metakat-worker:release
       - name: Check that the outputs record the version
         env:
@@ -138,6 +140,9 @@ jobs:
           # the runner lacks, so this checks the installation; serving is checked on a GPU.
           docker run --rm --network none metakat-worker:release-vllm sh -c 'test -x "$VLLM_EXECUTABLE" &&
             /opt/vllm/bin/python -c "import importlib.metadata as m, torch; print(\"vllm\", m.version(\"vllm\"), \"torch\", torch.__version__); assert torch.version.cuda == \"13.0\", torch.version.cuda"'
+          # vLLM compiles the model with TorchInductor, as any WORKER_UID (see above).
+          docker run --rm --network none --user 4321:4321 --entrypoint /opt/vllm/bin/python metakat-worker:release-vllm \
+            -c 'from torch._inductor.runtime.cache_dir_utils import default_cache_dir; print(default_cache_dir())'
           # MetaKat's environment is the production image's.
           docker run --rm --network none metakat-worker:release-vllm --version | grep -F "metakat $VERSION ("
           docker run --rm -i --network none metakat-worker:release-vllm python - "$VERSION" \

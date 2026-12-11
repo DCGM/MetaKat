@@ -73,6 +73,11 @@ LABEL org.opencontainers.image.source="https://github.com/DCGM/MetaKat" \
       org.opencontainers.image.created=$BUILD_DATE
 ENV APP_VERSION=$VERSION APP_GIT_COMMIT=$COMMIT_SHA DOCAPI_GIT_COMMIT=$DOCAPI_COMMIT \
     YOLO_AUTOINSTALL=false
+# The worker may run as any UID (WORKER_UID), which then has no account in the
+# image. getpass.getuser() reads USER before it looks the account up, so code that
+# asks for the user name does not fail: TorchInductor names its cache by it, and
+# vLLM, which compiles the model with it, exited while starting without it.
+ENV USER=worker
 WORKDIR /src
 COPY pyproject.toml ./
 COPY metakat ./metakat

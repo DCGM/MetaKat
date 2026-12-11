@@ -6,9 +6,10 @@ services:
     restart: ${WORKER_RESTART_POLICY:-unless-stopped}
     stop_grace_period: ${WORKER_STOP_GRACE_PERIOD:-2m}
     shm_size: ${WORKER_SHM_SIZE:-1gb}
-    # The same file supplies Compose substitutions and worker settings.
+    # .env beside this file supplies both Compose substitutions, which Compose
+    # reads from it by itself, and the worker's settings.
     env_file:
-      - ${WORKER_ENV_FILE:-worker.env}
+      - ${WORKER_ENV_FILE:-.env}
     environment:
       WORKER_KEY_FILE: /run/secrets/worker_key
     volumes:

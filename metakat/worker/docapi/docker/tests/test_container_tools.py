@@ -17,7 +17,7 @@ spec.loader.exec_module(version_module)
 def test_env_template_documents_all_worker_settings():
     from metakat.worker.docapi.config import Config
 
-    template = (DOCKER / "worker.env.example").read_text()
+    template = (DOCKER / ".env.example").read_text()
     names = set(re.findall(r"^(?:# )?([A-Z][A-Z_0-9]*)=", template, re.MULTILINE))
     # Authentication is mounted by Compose, rather than configured twice.
     assert set(Config.setting_names()) - names == {"WORKER_KEY", "WORKER_KEY_FILE"}
