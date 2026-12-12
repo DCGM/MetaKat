@@ -5,7 +5,14 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from metakat.common.models import AltoRefs, DetectionEvidence
-from metakat.common.vlm.client import VLMClient, VLMConfig, VLMPrompt, VLMResponseError
+from metakat.common.vlm.client import (
+    DEFAULT_VLM_CONFIDENCE,
+    VLMClient,
+    VLMConfig,
+    VLMPrompt,
+    VLMResponseError,
+    parse_vlm_confidence,
+)
 from metakat.common.vlm.local_server import serve
 from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.toc.engines.core.article_metadata import objects
@@ -55,7 +62,7 @@ def _destination_text_aligner():
         prefer_sibling_proximity=True,
     )
 
-_CONFIG_KEYS = {"name", "vlm"}
+_CONFIG_KEYS = {"name", "vlm", "confidence"}
 
 _RESPONSE_SCHEMA = {
     "type": "object",
@@ -119,6 +126,7 @@ class TocDestinationEngineVLMChapterOpening:
         require_known_keys(self.config, _CONFIG_KEYS, "Chapter destination config")
 
         self.name = self.config.get("name") or "toc_destination_engine_vlm_chapter_opening"
+        self.confidence = parse_vlm_confidence(self.config, "Chapter destination")
 
         vlm_overrides = self.config.get("vlm")
         if not isinstance(vlm_overrides, Mapping) or vlm_overrides.get("vllm_server") is None:
@@ -219,7 +227,14 @@ class TocDestinationEngineVLMChapterOpening:
                         reports.append(error.report.for_engine(self.name, (), [page.page_key]))
                     continue
                 reports.append(reply.report.for_engine(self.name, (), [page.page_key]))
-                proposals.extend(self._proposals(page, reply.data["entries"]))
+                proposals.extend(
+                    self._proposals(
+                        page,
+                        reply.data["entries"],
+                        confidences=reply.confidences,
+                        default_confidence=self.confidence,
+                    )
+                )
         logger.info(
             "Chapter destination stage proposed %d opening(s) from %d scan(s) (%d forced)",
             len(proposals),
@@ -232,8 +247,10 @@ class TocDestinationEngineVLMChapterOpening:
         )
 
     @staticmethod
-    def _proposals(page, entries):
+    def _proposals(page, entries, *, confidences=None, default_confidence: float = DEFAULT_VLM_CONFIDENCE):
         from text_geometry_aligner import ALTOReader
+
+        confidences = confidences or {}
 
         def clean_text(value):
             if isinstance(value, bool) or not isinstance(value, (str, int)):
@@ -242,7 +259,7 @@ class TocDestinationEngineVLMChapterOpening:
             return text or None
 
         candidates = []
-        for entry in entries:
+        for raw_index, entry in enumerate(entries):
             title_infos = objects(entry.get("titleInfo"))
             main_index = next(
                 (i for i, info in enumerate(title_infos) if clean_text(info.get("title"))),
@@ -252,17 +269,24 @@ class TocDestinationEngineVLMChapterOpening:
             part_number_text = clean_text(entry.get("partNumber"))
             if main_index is None and designation_text is None and part_number_text is None:
                 continue
-            candidates.append((entry, main_index, title_infos, designation_text, part_number_text))
+            candidates.append((raw_index, entry, main_index, title_infos, designation_text, part_number_text))
 
         if not candidates:
             return ()
+
+        raw_to_ordinal = {raw_index: ordinal for ordinal, (raw_index, *_) in enumerate(candidates)}
+        cand_confidences = {
+            ("entries", raw_to_ordinal[path[1]], *path[2:]): value
+            for path, value in confidences.items()
+            if len(path) >= 2 and path[0] == "entries" and path[1] in raw_to_ordinal
+        }
 
         alto = ALTOReader().read(str(page.alto_path))
         # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
         to_image = toc_page_to_image(page, alto)
         # Pass the raw VLM JSON directly; _SKIP_KEYS excludes non-text labels.
         aligned = _destination_text_aligner().align_pages(
-            [alto], {"entries": [entry for entry, *_ in candidates]}
+            [alto], {"entries": [entry for _, entry, *_ in candidates]}
         )
         regions = {
             tuple(region.json_text_path): region
@@ -276,9 +300,10 @@ class TocDestinationEngineVLMChapterOpening:
                 return None
             region = None if path is None else regions.get(path)
             geometry = None if region is None else region.alto_geometry
+            conf = default_confidence if path is None else cand_confidences.get(path, default_confidence)
             return DetectionEvidence(
                 cleaned,
-                0.9,
+                conf,
                 None if geometry is None else to_image.box(geometry),
                 page.page_key,
                 alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),
@@ -286,7 +311,7 @@ class TocDestinationEngineVLMChapterOpening:
             )
 
         proposals = []
-        for ordinal, (_, main_index, title_infos, designation_text, part_number_text) in enumerate(candidates):
+        for ordinal, (_, _, main_index, title_infos, designation_text, part_number_text) in enumerate(candidates):
             epath = ("entries", ordinal)
             title_ev = None
             parallel_titles = []

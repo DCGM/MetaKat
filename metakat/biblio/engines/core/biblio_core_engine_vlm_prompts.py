@@ -78,12 +78,14 @@ from metakat.biblio.engines.core.models import (
 from metakat.common.models import AgentRole, AltoRefs, DetectionEvidence
 from metakat.common.page_geometry import AltoToImage, alto_page_dimensions
 from metakat.common.vlm import (
+    DEFAULT_VLM_CONFIDENCE,
     VLMCallReport,
     VLMClient,
     VLMConfig,
     VLMImage,
     VLMResponseError,
     load_prompts,
+    parse_vlm_confidence,
     prompt_refs,
     prompt_sources,
     render_prompts,
@@ -97,7 +99,7 @@ logger = logging.getLogger(__name__)
 
 RESOURCES = Path(__file__).parent / "vlm_prompts"
 _CONFIG_KEYS = {"name", "vlm", "system_prompt_path", "user_prompt_path", "schema_path", "confidence"}
-DEFAULT_CONFIDENCE = 0.95
+DEFAULT_CONFIDENCE = DEFAULT_VLM_CONFIDENCE
 # The CP-SAT selection is exact but may take long on a page with many
 # candidates; past this limit the best selection found so far is used.
 _SELECTION_TIME_LIMIT_SECONDS = 10.0
@@ -148,13 +150,7 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
         self.schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
         self.prompt_refs = prompt_refs([*prompt_sources(prompt_files), ("schema", schema_path)])
 
-        self.confidence = self.config.get("confidence", DEFAULT_CONFIDENCE)
-        if (
-            isinstance(self.confidence, bool)
-            or not isinstance(self.confidence, (int, float))
-            or not 0 <= self.confidence <= 1
-        ):
-            raise ValueError("Biblio core confidence must be a number from 0 to 1")
+        self.confidence = parse_vlm_confidence(self.config, "Biblio core")
         self.aligner = _text_aligner()
         if self.local is not None:
             logger.info("Biblio core VLM: local model %s, response format %s",
@@ -257,7 +253,7 @@ class BiblioCoreEngineVLMPromptsBase(BiblioCoreEngine):
             geometry = None if region is None else region.alto_geometry
             return DetectionEvidence(
                 text=text.strip(),
-                confidence=self.confidence,
+                confidence=answer.confidence(path, self.confidence),
                 bbox=None if geometry is None else to_image[page_key].box(geometry),
                 page_key=page_key,
                 alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),

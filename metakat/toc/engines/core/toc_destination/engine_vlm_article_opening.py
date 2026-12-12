@@ -16,13 +16,22 @@ from metakat.toc.engines.core.models import (
 )
 from metakat.toc.engines.core.toc_destination.models import TocDestinationResult
 from metakat.common.models import AgentRole, AltoRefs, DetectionEvidence
-from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
+from metakat.common.vlm.client import (
+    DEFAULT_VLM_CONFIDENCE,
+    VLMClient,
+    VLMConfig,
+    VLMImage,
+    VLMPrompt,
+    VLMResponseError,
+    parse_vlm_confidence,
+)
 from metakat.common.vlm.image_preprocessing import (
     DEFAULT_LINE_HEIGHT_PX,
     line_height_target_size,
     weighted_median_line_height,
 )
 from metakat.common.vlm.local_server import serve
+from metakat.common.vlm.logprobs import mean_confidence
 from metakat.common.vlm.report import VLMImageSize
 from metakat.toc.engines.core.pipeline_utils import toc_page_to_image
 from metakat.engine_config import require_config_mapping, require_known_keys
@@ -30,7 +39,7 @@ from metakat.schemas.base_objects import ArticleGenre, ClassifiedValue, NameType
 
 logger = logging.getLogger(__name__)
 
-_CONFIG_KEYS = {"name", "vlm"}
+_CONFIG_KEYS = {"name", "vlm", "confidence"}
 
 _ALIGNMENT_TIME_LIMIT_SECONDS = 5.0
 
@@ -173,6 +182,7 @@ class TocDestinationEngineVLMArticleOpening:
         require_known_keys(self.config, _CONFIG_KEYS, "Article destination config")
 
         self.name = self.config.get("name") or "toc_destination_engine_vlm_article_opening"
+        self.confidence = parse_vlm_confidence(self.config, "Article destination")
 
         vlm_overrides = self.config.get("vlm")
         if not isinstance(vlm_overrides, Mapping) or vlm_overrides.get("vllm_server") is None:
@@ -273,7 +283,14 @@ class TocDestinationEngineVLMArticleOpening:
                         reports.append(error.report.for_engine(self.name, (), [page.page_key]))
                     continue
                 reports.append(reply.report.for_engine(self.name, (), [page.page_key]))
-                proposals.extend(self._proposals(page, reply.data["items"]))
+                proposals.extend(
+                    self._proposals(
+                        page,
+                        reply.data["items"],
+                        confidences=reply.confidences,
+                        default_confidence=self.confidence,
+                    )
+                )
         logger.info(
             "Article destination stage proposed %d opening(s) from %d scan(s) (%d forced)",
             len(proposals),
@@ -286,8 +303,10 @@ class TocDestinationEngineVLMArticleOpening:
         )
 
     @staticmethod
-    def _proposals(page, items):
+    def _proposals(page, items, *, confidences=None, default_confidence: float = DEFAULT_VLM_CONFIDENCE):
         from text_geometry_aligner import ALTOReader
+
+        confidences = confidences or {}
 
         def clean_text(value):
             if isinstance(value, bool) or not isinstance(value, (str, int)):
@@ -306,14 +325,14 @@ class TocDestinationEngineVLMArticleOpening:
             ) or None
 
         candidates = []
-        for item in items:
+        for raw_index, item in enumerate(items):
             title_infos = objects(item.get("titleInfo"))
             main_index = next(
                 (i for i, info in enumerate(title_infos) if clean_text(info.get("title") or info.get("subTitle"))),
                 None,
             )
             if main_index is not None:
-                candidates.append((main_index, item))
+                candidates.append((raw_index, main_index, item))
                 continue
             works = objects(item.get("reviewedWorks"))
             if item.get("genre") == "review" and works:
@@ -323,17 +342,24 @@ class TocDestinationEngineVLMArticleOpening:
                     for work in works
                 )
                 if has_review_anchor:
-                    candidates.append((None, item))
+                    candidates.append((raw_index, None, item))
 
         if not candidates:
             return ()
+
+        raw_to_ordinal = {raw_index: ordinal for ordinal, (raw_index, _, _) in enumerate(candidates)}
+        cand_confidences = {
+            ("items", raw_to_ordinal[path[1]], *path[2:]): value
+            for path, value in confidences.items()
+            if len(path) >= 2 and path[0] == "items" and path[1] in raw_to_ordinal
+        }
 
         alto = ALTOReader().read(str(page.alto_path))
         # The words' boxes are in ALTO coordinates; MetaKat gives boxes in image pixels.
         to_image = toc_page_to_image(page, alto)
         # Pass the raw VLM JSON directly; _SKIP_KEYS excludes non-text labels.
         aligned = _article_opening_text_aligner().align_pages(
-            [alto], {"items": [item for _, item in candidates]}
+            [alto], {"items": [item for _, _, item in candidates]}
         )
         regions = {
             tuple(region.json_text_path): region
@@ -347,9 +373,10 @@ class TocDestinationEngineVLMArticleOpening:
                 return None
             region = None if path is None else regions.get(path)
             geometry = None if region is None else region.alto_geometry
+            conf = default_confidence if path is None else cand_confidences.get(path, default_confidence)
             return DetectionEvidence(
                 cleaned,
-                0.9,
+                conf,
                 None if geometry is None else to_image.box(geometry),
                 page.page_key,
                 alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),
@@ -360,9 +387,17 @@ class TocDestinationEngineVLMArticleOpening:
             cleaned = clean_text(text)
             if cleaned is None:
                 return None
+            conf = mean_confidence(cand_confidences, paths, default_confidence)
             matched = [r for p in paths if (r := regions.get(p)) is not None]
             if not matched:
-                return make_ev(cleaned, lang=lang)
+                return DetectionEvidence(
+                    cleaned,
+                    conf,
+                    None,
+                    page.page_key,
+                    alto=AltoRefs(),
+                    lang=lang if isinstance(lang, str) else None,
+                )
             words = [w for r in matched for w in r.words]
             xs0 = [r.alto_geometry.x_min for r in matched]
             ys0 = [r.alto_geometry.y_min for r in matched]
@@ -375,15 +410,26 @@ class TocDestinationEngineVLMArticleOpening:
             )
             return DetectionEvidence(
                 cleaned,
-                0.9,
+                conf,
                 to_image.box(union_geom),
                 page.page_key,
                 alto=AltoRefs.from_words(words),
                 lang=lang if isinstance(lang, str) else None,
             )
 
+        def string_items(parent_path, key, raw):
+            if isinstance(raw, list):
+                return [
+                    ((*parent_path, key, idx), val.strip())
+                    for idx, val in enumerate(raw)
+                    if isinstance(val, str) and val.strip()
+                ]
+            if isinstance(raw, str) and raw.strip():
+                return [((*parent_path, key), raw.strip())]
+            return []
+
         proposals = []
-        for ordinal, (main_index, item) in enumerate(candidates):
+        for ordinal, (_, main_index, item) in enumerate(candidates):
             item_path = ("items", ordinal)
             title_infos = objects(item.get("titleInfo"))
             title_ev = subtitle_ev = part_number_ev = None
@@ -436,16 +482,16 @@ class TocDestinationEngineVLMArticleOpening:
                     name=name_ev,
                     type=name_type,
                     affiliations=tuple(
-                        ev for k, value in enumerate(strings(agent.get("affiliation")))
-                        if (ev := make_ev(value, path=(*apath, "affiliation", k)))
+                        ev for path, value in string_items(apath, "affiliation", agent.get("affiliation"))
+                        if (ev := make_ev(value, path=path))
                     ),
                     terms_of_address=tuple(
-                        ev for k, value in enumerate(strings(agent.get("termsOfAddress")))
-                        if (ev := make_ev(value, path=(*apath, "termsOfAddress", k)))
+                        ev for path, value in string_items(apath, "termsOfAddress", agent.get("termsOfAddress"))
+                        if (ev := make_ev(value, path=path))
                     ),
                     emails=tuple(
-                        ev for k, value in enumerate(strings(agent.get("email")))
-                        if (ev := make_ev(value, path=(*apath, "email", k)))
+                        ev for path, value in string_items(apath, "email", agent.get("email"))
+                        if (ev := make_ev(value, path=path))
                     ),
                 ))
 
@@ -493,11 +539,20 @@ class TocDestinationEngineVLMArticleOpening:
 
             genre_raw = item.get("genre")
             article_genre = (
-                ClassifiedValue(text=ArticleGenre(genre_raw), confidence=0.9)
+                ClassifiedValue(
+                    text=ArticleGenre(genre_raw),
+                    confidence=cand_confidences.get((*item_path, "genre"), default_confidence),
+                )
                 if isinstance(genre_raw, str) and genre_raw in ArticleGenre._value2member_map_
                 else None
             )
-            languages = tuple(ClassifiedValue(text=lang, confidence=0.9) for lang in strings(item.get("language")))
+            languages = tuple(
+                ClassifiedValue(
+                    text=lang,
+                    confidence=cand_confidences.get(path, default_confidence),
+                )
+                for path, lang in string_items(item_path, "language", item.get("language"))
+            )
             abstracts = tuple(
                 ev
                 for abs_index, abstract in enumerate(objects(item.get("abstracts")))
@@ -511,11 +566,11 @@ class TocDestinationEngineVLMArticleOpening:
             )
             keywords = []
             for g_index, kw_group in enumerate(objects(item.get("keywords"))):
-                for k_index, word in enumerate(strings(kw_group.get("values"))):
+                for path, word in string_items((*item_path, "keywords", g_index), "values", kw_group.get("values")):
                     ev = make_ev(
                         word,
                         lang=kw_group.get("lang"),
-                        path=(*item_path, "keywords", g_index, "values", k_index),
+                        path=path,
                     )
                     if ev is not None:
                         keywords.append(ev)

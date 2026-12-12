@@ -399,3 +399,56 @@ def test_vllm_server_and_extra_body_in_vlm_config():
         VLMConfig.from_config({"vllm_server": {"model_dir": "m"}, "api_url": "https://example.org/v1"})
     with pytest.raises(ValueError, match="extra_body must be an object"):
         VLMConfig.from_config({"vllm_server": {"model_dir": "m"}, "extra_body": ["bad"]})
+
+
+def test_logprobs_requested_for_local_client_and_parsed_into_reply():
+    import math
+    from types import SimpleNamespace
+
+    parts = [
+        ('{"title": "', -0.01),
+        ("Kytice", math.log(0.84)),
+        ('"}', -0.01),
+    ]
+    raw = "".join(text for text, _ in parts)
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content=raw),
+                finish_reason="stop",
+                logprobs=SimpleNamespace(
+                    content=[
+                        SimpleNamespace(token=text, logprob=lp, bytes=list(text.encode("utf-8")))
+                        for text, lp in parts
+                    ]
+                ),
+            )
+        ],
+        usage=None,
+    )
+    requests = []
+    fake_client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: (requests.append(kw), response)[1]))
+    )
+
+    # Local client requests logprobs by default when config.logprobs is None.
+    config = VLMConfig(api_url="http://127.0.0.1:18100/v1", model="local-qwen", api_key="local")
+    reply = VLMClient(config, fake_client, local=True).request(PROMPTS, [IMAGE], SCHEMA)
+    assert requests[-1]["logprobs"] is True
+    assert reply.data == {"title": "Kytice"}
+    assert reply.confidence(("title",), 0.95) == pytest.approx(0.84)
+    assert reply.confidence(("missing",), 0.95) == pytest.approx(0.95)
+
+    # Remote client does not request logprobs unless opted in.
+    VLMClient(config, fake_client, local=False).request(PROMPTS, [IMAGE], SCHEMA)
+    assert "logprobs" not in requests[-1]
+
+    # Explicit opt-in on remote and opt-out on local both take precedence.
+    VLMClient(VLMConfig(api_url="https://api.example/v1", model="gpt-4o", api_key="k", logprobs=True), fake_client, local=False).request(
+        PROMPTS, [IMAGE], SCHEMA
+    )
+    assert requests[-1]["logprobs"] is True
+    VLMClient(VLMConfig(api_url="http://127.0.0.1:18100/v1", model="local-qwen", api_key="local", logprobs=False), fake_client, local=True).request(
+        PROMPTS, [IMAGE], SCHEMA
+    )
+    assert "logprobs" not in requests[-1]

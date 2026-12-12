@@ -277,3 +277,49 @@ def test_aligns_all_article_fields_and_copies_shared_affiliation(tmp_path):
     assert entry.keywords[0].bbox is not None and entry.keywords[0].alto.words == ("W16",)
 
 
+def test_article_opening_propagates_logprob_confidences_through_filtered_items(tmp_path):
+    image_path = tmp_path / "p1.jpg"
+    alto_path = tmp_path / "p1.xml"
+    Image.new("RGB", (1000, 1500), "white").save(image_path)
+    alto_path.write_text(_ALTO, encoding="utf-8")
+    page = TocPageInput(
+        page_key="p1",
+        position=0,
+        image_path=image_path,
+        alto_path=alto_path,
+        image_dimensions=PageDimensions(1000, 1500),
+        alto_dimensions=PageDimensions(1000, 1500),
+    )
+    items = [
+        # Filtered out because it has no title/subtitle and is not a review.
+        {"titleInfo": [], "genre": "article"},
+        {
+            "titleInfo": [{"title": "Pramen u cesty", "lang": "cze"}],
+            "genre": "review",
+            "language": ["cze"],
+        },
+    ]
+    confidences = {
+        ("items", 1, "titleInfo", 0, "title"): 0.77,
+        ("items", 1, "genre"): 0.88,
+        ("items", 1, "language", 0): 0.91,
+    }
+    [entry] = TocDestinationEngineVLMArticleOpening._proposals(page, items, confidences=confidences)
+    assert entry.title is not None and entry.title.confidence == pytest.approx(0.77)
+    assert entry.article_genre is not None and entry.article_genre.confidence == pytest.approx(0.88)
+    assert entry.language[0].confidence == pytest.approx(0.91)
+
+    # Without logprobs, fallback defaults to 0.95 and can be tuned via engine config.
+    default_engine = TocDestinationEngineVLMArticleOpening(_config(), client=object())
+    assert default_engine.confidence == pytest.approx(0.95)
+    tuned_engine = TocDestinationEngineVLMArticleOpening({**_config(), "confidence": 0.72}, client=object())
+    assert tuned_engine.confidence == pytest.approx(0.72)
+    [fallback_entry] = TocDestinationEngineVLMArticleOpening._proposals(
+        page, items, default_confidence=tuned_engine.confidence
+    )
+    assert fallback_entry.title is not None and fallback_entry.title.confidence == pytest.approx(0.72)
+    with pytest.raises(ValueError, match="confidence"):
+        TocDestinationEngineVLMArticleOpening({**_config(), "confidence": 1.5}, client=object())
+
+
+

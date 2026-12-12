@@ -60,6 +60,12 @@ from xml.etree import ElementTree
 from metakat.common.models import PageDimensions
 from metakat.common.vlm.image_preprocessing import ImagePreprocessing, smallest_text_height
 from metakat.common.vlm.local_server import LocalModelConfig
+from metakat.common.vlm.logprobs import (
+    JsonPath,
+    extract_token_logprobs,
+    json_field_confidences,
+    mean_confidence as _mean_confidence,
+)
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize, VLMPricing, attempt
 from metakat.engine_config import require_known_keys
 
@@ -77,6 +83,15 @@ SHARED_PROMPTS = {"ocr_rules": Path(__file__).parent / "prompts" / "ocr_rules.tx
 # anything else (TIFF, JPEG 2000) is re-encoded as JPEG.
 _SENT_AS_IS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
+DEFAULT_VLM_CONFIDENCE = 0.95
+
+
+def parse_vlm_confidence(config: Mapping[str, Any], location: str = "VLM") -> float:
+    """Read and validate an engine's fallback `confidence` setting in [0, 1]."""
+    value = config.get("confidence", DEFAULT_VLM_CONFIDENCE)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        raise ValueError(f"{location} confidence must be a number from 0 to 1")
+    return float(value)
 
 
 @dataclass(frozen=True)
@@ -119,6 +134,10 @@ class VLMConfig:
     # Additional request body fields passed through to the endpoint (e.g. vLLM
     # sampling or structured-output parameters).
     extra_body: Optional[Mapping[str, Any]] = None
+    # Request output token logprobs to derive per-field confidences. None
+    # enables logprobs automatically for local vLLM servers and disables them
+    # for remote endpoints unless opted in.
+    logprobs: Optional[bool] = None
 
     def __post_init__(self) -> None:
         for name in ("api_url", "model"):
@@ -147,6 +166,8 @@ class VLMConfig:
             raise ValueError("VLM vllm_server must be a LocalModelConfig")
         if self.extra_body is not None and not isinstance(self.extra_body, Mapping):
             raise ValueError("VLM extra_body must be an object")
+        if self.logprobs is not None and not isinstance(self.logprobs, bool):
+            raise ValueError("VLM logprobs must be true or false")
         if self.api_key is None and self.api_key_env is None:
             raise ValueError("VLM config needs api_key or api_key_env")
 
@@ -280,10 +301,19 @@ class VLMResponseError(RuntimeError):
 
 @dataclass(frozen=True)
 class VLMReply:
-    """A valid reply's JSON and the report of the call that got it."""
+    """A valid reply's JSON, its call report, and per-field confidences (when logprobs are returned)."""
 
     data: Any
     report: VLMCallReport
+    confidences: Mapping[JsonPath, float] = field(default_factory=dict)
+
+    def confidence(self, path: JsonPath, default: float) -> float:
+        """Confidence for one JSON path, falling back to `default` when absent."""
+        return self.confidences.get(path, default)
+
+    def mean_confidence(self, paths: Sequence[JsonPath], default: float) -> float:
+        """Combined confidence across several JSON paths (geometric mean), or `default` when none are present."""
+        return _mean_confidence(self.confidences, paths, default)
 
 
 def load_prompts(prompt_files: Sequence[Mapping[str, str]]) -> list[VLMPrompt]:
@@ -401,7 +431,8 @@ class VLMClient:
             try:
                 # A reply without choices or output (some providers return an
                 # error object this way) counts as an invalid reply.
-                reply = parse_reply(reply_text(response), json_schema)
+                raw_text = reply_text(response)
+                reply = parse_reply(raw_text, json_schema)
             except (AttributeError, IndexError, TypeError, ValueError) as error:
                 errors.append(f"attempt {number}: {error}")
                 attempts.append(attempt(response, "invalid_reply", time.monotonic() - attempt_started,
@@ -411,12 +442,18 @@ class VLMClient:
                     request_id, self.config.model, number, self.config.max_attempts, error,
                 )
                 continue
+            tokens = extract_token_logprobs(response, self.config.api)
+            confidences = (
+                json_field_confidences(raw_text, _strip_json_fence(raw_text), tokens)
+                if tokens is not None
+                else {}
+            )
             attempts.append(attempt(response, "ok", time.monotonic() - attempt_started,
                                     pricing=self.config.pricing, local=self.local))
             call = report()
             logger.info("[%s] %s returned valid JSON (attempt %d): %s",
                         request_id, self.config.model, number, call.describe())
-            return VLMReply(reply, call)
+            return VLMReply(reply, call, confidences=confidences)
         call = report()
         logger.warning("[%s] %s gave no valid JSON: %s", request_id, self.config.model, call.describe())
         raise VLMResponseError(
@@ -464,6 +501,8 @@ class VLMClient:
             request["service_tier"] = self.config.service_tier
         if self.config.zdr:
             request.setdefault("extra_body", {})["provider"] = {"zdr": True}
+        if self._want_logprobs():
+            request["logprobs"] = True
         self._prompt_cache(request, prompts, [message["content"] for message in messages], json_schema)
 
         def reply_text(response):
@@ -505,12 +544,17 @@ class VLMClient:
             request["service_tier"] = self.config.service_tier
         if self.config.zdr:
             request.setdefault("extra_body", {})["provider"] = {"zdr": True}
+        if self._want_logprobs():
+            request["include"] = ["message.output_text.logprobs"]
         self._prompt_cache(request, prompts, [item["content"] for item in inputs], json_schema)
 
         def reply_text(response):
             return response.output_text
 
         return request, self._client.responses.create, reply_text
+
+    def _want_logprobs(self) -> bool:
+        return self.local if self.config.logprobs is None else self.config.logprobs
 
     def _prompt_cache(self, request, prompts, contents, json_schema) -> None:
         """Set the request's prompt caching; `contents` are the content blocks of each prompt's message."""

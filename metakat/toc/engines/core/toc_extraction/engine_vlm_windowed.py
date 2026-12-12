@@ -18,7 +18,14 @@ from collections.abc import Mapping, Sequence
 from statistics import median
 from typing import Any
 
-from metakat.common.vlm.client import VLMClient, VLMConfig, VLMImage, VLMPrompt, VLMResponseError
+from metakat.common.vlm.client import (
+    VLMClient,
+    VLMConfig,
+    VLMImage,
+    VLMPrompt,
+    VLMResponseError,
+    parse_vlm_confidence,
+)
 from metakat.toc.engines.core.pipeline_utils import toc_page_to_image
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize
@@ -27,6 +34,7 @@ from metakat.toc.engines.core.models import TocBase, TocPageInput
 from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import (
     DEFAULT_CONFIDENCE,
     entries_to_toc_base,
+    slice_entry_confidences,
 )
 from metakat.toc.engines.core.toc_extraction.vlm_windowed.windowing import (
     DEFAULT_MAX_LINES,
@@ -124,13 +132,7 @@ class TocExtractionEngineVLMWindowed:
         self.local = self.vlm_config.vllm_server
         self._client = client
 
-        self.confidence = self.config.get("confidence", DEFAULT_CONFIDENCE)
-        if (
-            isinstance(self.confidence, bool)
-            or not isinstance(self.confidence, (int, float))
-            or not 0 <= self.confidence <= 1
-        ):
-            raise ValueError("TOC extraction confidence must be a number from 0 to 1")
+        self.confidence = parse_vlm_confidence(self.config, "TOC extraction")
 
         self.max_lines = self.config.get("max_lines", DEFAULT_MAX_LINES)
         if isinstance(self.max_lines, bool) or not isinstance(self.max_lines, int) or self.max_lines <= 0:
@@ -150,6 +152,7 @@ class TocExtractionEngineVLMWindowed:
         alto_pages = [ALTOReader().read(str(page.alto_path)) for page in pages]
 
         all_entries: list[dict[str, Any]] = []
+        all_confidences: list[dict[tuple[str | int, ...], float]] = []
         reports: list[VLMCallReport] = []
         headings: list[dict[str, Any]] = []
         recent: list[dict[str, Any]] = []
@@ -251,14 +254,16 @@ class TocExtractionEngineVLMWindowed:
                                 continue
 
                             reports.append(reply.report.for_engine(self.name, (), report_keys))
+                            raw_list = reply.data.get("entries") or ()
                             raw_entries = [
-                                entry for entry in reply.data.get("entries") or () if isinstance(entry, Mapping)
+                                entry for entry in raw_list if isinstance(entry, Mapping)
                             ]
                             if raw_entries:
                                 advance(headings, recent, raw_entries)
                                 all_entries.extend(
                                     _map_window_entries(raw_entries, page_indices, scan_index, request_id)
                                 )
+                                all_confidences.extend(slice_entry_confidences(raw_list, reply.confidences))
                     finally:
                         if previous_image is not None:
                             previous_image.close()
@@ -272,5 +277,6 @@ class TocExtractionEngineVLMWindowed:
 
         return entries_to_toc_base(
             all_entries, alto_pages, keys, self.confidence, reports=reports,
+            entry_confidences=all_confidences,
             to_image=[toc_page_to_image(page, alto_page) for page, alto_page in zip(pages, alto_pages)],
         )

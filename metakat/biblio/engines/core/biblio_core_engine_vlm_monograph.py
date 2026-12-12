@@ -49,6 +49,7 @@ from metakat.common.vlm import (
     VLMImage,
     VLMPrompt,
     VLMResponseError,
+    parse_vlm_confidence,
 )
 from metakat.common.vlm.image_preprocessing import (
     DEFAULT_LINE_HEIGHT_PX,
@@ -114,13 +115,7 @@ class BiblioCoreEngineVLMMonograph(BiblioCoreEngine):
         self.local = self.vlm_config.vllm_server
         self._client = client
 
-        self.confidence = self.config.get("confidence", DEFAULT_CONFIDENCE)
-        if (
-            isinstance(self.confidence, bool)
-            or not isinstance(self.confidence, (int, float))
-            or not 0 <= self.confidence <= 1
-        ):
-            raise ValueError("Biblio core confidence must be a number from 0 to 1")
+        self.confidence = parse_vlm_confidence(self.config, "Biblio core")
 
         self.aligner = _text_aligner()
         logger.info(
@@ -211,7 +206,7 @@ class BiblioCoreEngineVLMMonograph(BiblioCoreEngine):
             geometry = None if region is None else region.alto_geometry
             return DetectionEvidence(
                 text=text.strip(),
-                confidence=self.confidence,
+                confidence=answer.confidence(path, self.confidence),
                 bbox=None if geometry is None else to_image.box(geometry),
                 page_key=page.page_key,
                 alto=AltoRefs() if region is None else AltoRefs.from_words(region.words),

@@ -110,12 +110,14 @@ from metakat.toc.engines.core.models import (
 from metakat.common.models import AgentRole, AltoRefs, DetectionEvidence
 from metakat.common.page_geometry import AltoToImage
 from metakat.common.vlm import (
+    DEFAULT_VLM_CONFIDENCE,
     VLMCallReport,
     VLMClient,
     VLMConfig,
     VLMImage,
     VLMResponseError,
     load_prompts,
+    parse_vlm_confidence,
     prompt_refs,
     prompt_sources,
     render_prompts,
@@ -130,7 +132,7 @@ logger = logging.getLogger(__name__)
 
 _RESOURCES = Path(__file__).parent / "vlm_prompts"
 _CONFIG_KEYS = {"name", "vlm", "prompt_profile", "system_prompt_path", "user_prompt_path", "confidence"}
-DEFAULT_CONFIDENCE = 0.95
+DEFAULT_CONFIDENCE = DEFAULT_VLM_CONFIDENCE
 # The CP-SAT selection is exact but may take long on a page with many
 # candidates; past this limit the best selection found so far is used.
 _SELECTION_TIME_LIMIT_SECONDS = 10.0
@@ -166,13 +168,7 @@ class TocExtractionEngineVLMPrompts:
         self.prompts = load_prompts(prompt_files)
         self.schema = json.loads(schema_path.read_text(encoding="utf-8"))
         self.prompt_refs = prompt_refs([*prompt_sources(prompt_files), ("schema", schema_path)])
-        self.confidence = self.config.get("confidence", DEFAULT_CONFIDENCE)
-        if (
-            isinstance(self.confidence, bool)
-            or not isinstance(self.confidence, (int, float))
-            or not 0 <= self.confidence <= 1
-        ):
-            raise ValueError("Chapter extraction confidence must be a number from 0 to 1")
+        self.confidence = parse_vlm_confidence(self.config, "Chapter extraction")
 
     def process(self, toc_pages: Sequence[TocPageInput]) -> TocBase:
         from text_geometry_aligner import ALTOReader
@@ -197,9 +193,11 @@ class TocExtractionEngineVLMPrompts:
             return TocBase((), reports=() if error.report is None else (self._report(error.report, keys),))
         reply, report = answer.data, self._report(answer.report, keys)
 
-        entries = [entry for entry in reply.get("entries") or () if isinstance(entry, Mapping)]
+        raw_entries = reply.get("entries") or ()
+        entries = [entry for entry in raw_entries if isinstance(entry, Mapping)]
         return entries_to_toc_base(
             entries, alto_pages, keys, self.confidence, reports=(report,),
+            entry_confidences=slice_entry_confidences(raw_entries, answer.confidences),
             to_image=[toc_page_to_image(page, alto_page, image)
                       for page, alto_page, image in zip(pages, alto_pages, images)],
         )
@@ -250,6 +248,18 @@ def locate_entries(entries: Sequence[Mapping[str, Any]], alto_pages) -> dict:
     return located
 
 
+def slice_entry_confidences(
+    raw_entries: Sequence[Any],
+    confidences: Mapping[tuple[str | int, ...], float],
+) -> list[dict[tuple[str | int, ...], float]]:
+    """Per-entry confidence maps (keyed by path relative to each entry) for kept Mapping entries."""
+    by_raw: dict[int, dict[tuple[str | int, ...], float]] = {}
+    for path, value in confidences.items():
+        if len(path) >= 3 and path[0] == "entries" and isinstance(path[1], int):
+            by_raw.setdefault(path[1], {})[path[2:]] = value
+    return [by_raw.get(idx, {}) for idx, entry in enumerate(raw_entries) if isinstance(entry, Mapping)]
+
+
 def entries_to_toc_base(
     entries: Sequence[Mapping[str, Any]],
     alto_pages,
@@ -258,6 +268,7 @@ def entries_to_toc_base(
     *,
     reports: Sequence[VLMCallReport] = (),
     to_image: Sequence[AltoToImage] | None = None,
+    entry_confidences: Sequence[Mapping[tuple[str | int, ...], float]] | None = None,
 ) -> TocBase:
     """Ground flat TOC entry dicts in ALTO and build the shared TocBase hierarchy.
 
@@ -266,8 +277,13 @@ def entries_to_toc_base(
     they are given as they are."""
     located = locate_entries(entries, alto_pages)
 
+    def field_confidence(index: int, conf_path: tuple[str | int, ...] | None) -> float:
+        if entry_confidences is None or conf_path is None or index >= len(entry_confidences):
+            return confidence
+        return entry_confidences[index].get(conf_path, confidence)
+
     def evidence(index: int, field: str, text: Any, item: tuple = (),
-                 lang: Any = None) -> Optional[DetectionEvidence]:
+                 lang: Any = None, conf_path: tuple[str | int, ...] | None = None) -> Optional[DetectionEvidence]:
         if not isinstance(text, str) or not text.strip():
             return None
         key = (index, field, *item)
@@ -275,7 +291,7 @@ def entries_to_toc_base(
         geometry = None if region is None else region.alto_geometry
         return DetectionEvidence(
             text=text.strip(),
-            confidence=confidence,
+            confidence=field_confidence(index, conf_path),
             bbox=None if geometry is None else (
                 AltoToImage() if to_image is None else to_image[page_index]).box(geometry),
             page_key=page_keys[page_index],
@@ -283,44 +299,69 @@ def entries_to_toc_base(
             lang=lang if isinstance(lang, str) else None,
         )
 
-    result = TocBase(build_hierarchy(entries, evidence, page_keys, confidence), reports=tuple(reports))
+    result = TocBase(
+        build_hierarchy(entries, evidence, page_keys, confidence, entry_confidences=entry_confidences),
+        reports=tuple(reports),
+    )
     logger.info("TOC extraction produced %d entry/entries, %d root(s); located %d value(s) in the ALTO",
                 len(entries), len(result.entries), len(located))
     return result
 
 
 def build_hierarchy(entries: Sequence[Mapping[str, Any]], evidence, page_keys: Sequence[str],
-                    confidence: float = DEFAULT_CONFIDENCE) -> tuple:
+                    confidence: float = DEFAULT_CONFIDENCE, *,
+                    entry_confidences: Sequence[Mapping[tuple[str | int, ...], float]] | None = None) -> tuple:
     """The flat entries as a tree: the parent of an entry is the nearest preceding entry of a smaller level.
-    An entry's `kind` is classified with `confidence`."""
+    An entry's `kind` is classified with its logprob confidence or `confidence`."""
     roots: list[dict] = []
     open_entries: list[tuple[int, dict]] = []
     for index, entry in enumerate(entries):
         level = entry.get("level") if isinstance(entry.get("level"), int) and entry.get("level") > 0 else 1
-        reference = evidence(index, "pageReference", entry.get("pageReference"))
+        reference = evidence(index, "pageReference", entry.get("pageReference"), conf_path=("pageReference",))
         runs = page_runs(entry.get("pages")) if reference is not None else None
         kind = entry.get("kind")
-        title_info = _first_title_info(entry)
+        indexed_titles = _indexed_title_infos(entry)
+        main_ti, title_info = indexed_titles[0] if indexed_titles else (None, {})
         lang = title_info.get("lang")
         title = _own_title(entry)
+        kind_conf = (
+            entry_confidences[index].get(("kind",), confidence)
+            if entry_confidences is not None and index < len(entry_confidences)
+            else confidence
+        )
         node = {
             "chapter": dict(
                 toc_page_key=page_keys[_page_index(entry, len(page_keys))],
-                title_toc_page=evidence(index, "title", title, lang=lang),
-                subtitle_toc_page=evidence(index, "subTitle", title_info.get("subTitle"), lang=lang),
-                description_toc_page=evidence(index, "description", title_info.get("description"), lang=lang),
+                title_toc_page=evidence(
+                    index, "title", title, lang=lang,
+                    conf_path=None if main_ti is None else ("titleInfo", main_ti, "title"),
+                ),
+                subtitle_toc_page=evidence(
+                    index, "subTitle", title_info.get("subTitle"), lang=lang,
+                    conf_path=None if main_ti is None else ("titleInfo", main_ti, "subTitle"),
+                ),
+                description_toc_page=evidence(
+                    index, "description", title_info.get("description"), lang=lang,
+                    conf_path=None if main_ti is None else ("titleInfo", main_ti, "description"),
+                ),
                 agents_toc_page=_toc_agents(index, entry, evidence),
-                etal_toc_page=evidence(index, "etal", entry.get("etal")),
-                author_cipher_toc_page=evidence(index, "authorCipher", entry.get("authorCipher")),
+                etal_toc_page=evidence(index, "etal", entry.get("etal"), conf_path=("etal",)),
+                author_cipher_toc_page=evidence(
+                    index, "authorCipher", entry.get("authorCipher"), conf_path=("authorCipher",),
+                ),
                 parallel_titles_toc_page=_parallel_titles(index, entry, evidence),
                 title_translated_toc_page=(title_info.get("translated")
                                            if isinstance(title_info.get("translated"), bool) else None),
-                designation_toc_page=evidence(index, "designation", entry.get("designation")),
-                part_number_toc_page=evidence(index, "partNumber", entry.get("partNumber")),
+                designation_toc_page=evidence(
+                    index, "designation", entry.get("designation"), conf_path=("designation",),
+                ),
+                part_number_toc_page=evidence(
+                    index, "partNumber", entry.get("partNumber"), conf_path=("partNumber",),
+                ),
                 page_number_toc_page=None if reference is None else page_number(reference, runs),
                 page_reference_toc_page=reference,
                 page_runs_toc_page=runs,
-                kind_toc_page=(ClassifiedValue[TocEntryKind](text=TocEntryKind(kind), confidence=confidence)
+                kind_toc_page=(ClassifiedValue[TocEntryKind](text=TocEntryKind(kind), confidence=kind_conf)
                                if kind in TocEntryKind._value2member_map_ else None),
                 reviewed_works_toc_page=_reviewed_works(index, entry, evidence),
             ),
@@ -386,12 +427,15 @@ def _page_index(entry: Mapping[str, Any], page_count: int) -> int:
     return min(max(index, 0), page_count - 1)
 
 
+def _indexed_title_infos(entry: Mapping[str, Any]) -> list[tuple[int, Mapping[str, Any]]]:
+    # The entry's language versions with original titleInfo indices: main first, then parallel.
+    items = [(i, item) for i, item in enumerate(entry.get("titleInfo") or ()) if isinstance(item, Mapping)]
+    main = next((pair for pair in items if pair[1].get("translated") is not True), items[0] if items else None)
+    return [] if main is None else [main, *(pair for pair in items if pair is not main)]
+
+
 def _title_infos(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    # The entry's language versions, the main one - the first not flagged
-    # translated, the first if all are - first, then the parallel ones.
-    items = [item for item in entry.get("titleInfo") or () if isinstance(item, Mapping)]
-    main = next((item for item in items if item.get("translated") is not True), items[0] if items else None)
-    return [] if main is None else [main, *(item for item in items if item is not main)]
+    return [item for _, item in _indexed_title_infos(entry)]
 
 
 def _first_title_info(entry: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -406,11 +450,19 @@ def _own_title(entry: Mapping[str, Any]) -> Optional[str]:
     return title if isinstance(title, str) and title.strip() else None
 
 
-def _agents(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    # The entry's agents with a name, in a role the stage knows.
-    return [agent for agent in entry.get("agents") or ()
+def _indexed_agents(entry: Mapping[str, Any]) -> list[tuple[int, Mapping[str, Any]]]:
+    # The entry's agents with a name, in a role the stage knows, paired with original indices.
+    return [(i, agent) for i, agent in enumerate(entry.get("agents") or ())
             if isinstance(agent, Mapping) and agent.get("role") in _ROLES
             and isinstance(agent.get("name"), str) and agent["name"].strip()]
+
+
+def _agents(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [agent for _, agent in _indexed_agents(entry)]
+
+
+def _indexed_texts(values: Any) -> list[tuple[int, str]]:
+    return [(i, text) for i, text in enumerate(values or ()) if isinstance(text, str) and text.strip()]
 
 
 def _descriptions(agent: Mapping[str, Any]) -> list[str]:
@@ -433,20 +485,26 @@ def _terms(agent: Mapping[str, Any]) -> list[str]:
 def _toc_agents(index: int, entry: Mapping[str, Any], evidence) -> tuple[TocAgent, ...]:
     # Every value of an agent is located by its path in _entry_texts.
     agents = []
-    for item, agent in enumerate(_agents(entry)):
+    for item, (raw_ai, agent) in enumerate(_indexed_agents(entry)):
 
-        def located(field: str, texts: list[str]) -> tuple:
-            return tuple(evidence(index, "agents", text, (item, field, number)) for number, text in enumerate(texts))
+        def located(field: str, raw_field: str) -> tuple:
+            return tuple(
+                evidence(
+                    index, "agents", text, (item, field, number),
+                    conf_path=("agents", raw_ai, raw_field, raw_vi),
+                )
+                for number, (raw_vi, text) in enumerate(_indexed_texts(agent.get(raw_field)))
+            )
 
         label = agent.get("type")
         agents.append(TocAgent(
             role=_ROLES[agent["role"]],
-            name=evidence(index, "agents", agent["name"], (item, "name")),
+            name=evidence(index, "agents", agent["name"], (item, "name"), conf_path=("agents", raw_ai, "name")),
             type=NameType(label) if isinstance(label, str) and label in NameType._value2member_map_ else None,
-            affiliations=located("affiliations", _affiliations(agent)),
-            terms_of_address=located("termsOfAddress", _terms(agent)),
-            dates=evidence(index, "agents", agent.get("dates"), (item, "dates")),
-            descriptions=located("descriptions", _descriptions(agent)),
+            affiliations=located("affiliations", "affiliation"),
+            terms_of_address=located("termsOfAddress", "termsOfAddress"),
+            dates=evidence(index, "agents", agent.get("dates"), (item, "dates"), conf_path=("agents", raw_ai, "dates")),
+            descriptions=located("descriptions", "description"),
         ))
     return tuple(agents)
 
@@ -458,41 +516,64 @@ def _title_versions(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 def _parallel_titles(index: int, entry: Mapping[str, Any], evidence) -> tuple[TocTitleVersion, ...]:
     versions = []
-    for number, item in enumerate(_title_versions(entry), start=1):
+    for number, (raw_ti, item) in enumerate(_indexed_title_infos(entry)[1:], start=1):
         lang = item.get("lang")
         version = TocTitleVersion(
-            title=evidence(index, f"title.{number}", item.get("title"), lang=lang),
-            subtitle=evidence(index, f"subTitle.{number}", item.get("subTitle"), lang=lang),
-            description=evidence(index, f"description.{number}", item.get("description"), lang=lang),
+            title=evidence(index, f"title.{number}", item.get("title"), lang=lang,
+                           conf_path=("titleInfo", raw_ti, "title")),
+            subtitle=evidence(index, f"subTitle.{number}", item.get("subTitle"), lang=lang,
+                              conf_path=("titleInfo", raw_ti, "subTitle")),
+            description=evidence(index, f"description.{number}", item.get("description"), lang=lang,
+                                 conf_path=("titleInfo", raw_ti, "description")),
         )
         if version != TocTitleVersion():
             versions.append(version)
     return tuple(versions)
 
 
+def _indexed_reviewed_work_entries(entry: Mapping[str, Any]) -> list[tuple[int, Mapping[str, Any]]]:
+    return [(i, work) for i, work in enumerate(entry.get("reviewedWorks") or ()) if isinstance(work, Mapping)]
+
+
 def _reviewed_work_entries(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    return [work for work in entry.get("reviewedWorks") or () if isinstance(work, Mapping)]
+    return [work for _, work in _indexed_reviewed_work_entries(entry)]
 
 
 def _reviewed_works(index: int, entry: Mapping[str, Any], evidence) -> tuple[TocReviewedWork, ...]:
     works: list[TocReviewedWork] = []
-    for work_index, work in enumerate(_reviewed_work_entries(entry)):
-        title_info = _first_title_info(work)
+    for work_index, (raw_wi, work) in enumerate(_indexed_reviewed_work_entries(entry)):
+        work_titles = _indexed_title_infos(work)
+        work_ti, title_info = work_titles[0] if work_titles else (None, {})
         lang = title_info.get("lang")
         work_agents: list[TocAgent] = []
-        for agent_index, agent in enumerate(_agents(work)):
+        for agent_index, (raw_ai, agent) in enumerate(_indexed_agents(work)):
             label = agent.get("type")
             work_agents.append(TocAgent(
                 role=_ROLES[agent["role"]],
-                name=evidence(index, "reviewedWorks", agent["name"], (work_index, "agents", agent_index, "name")),
+                name=evidence(
+                    index, "reviewedWorks", agent["name"], (work_index, "agents", agent_index, "name"),
+                    conf_path=("reviewedWorks", raw_wi, "agents", raw_ai, "name"),
+                ),
                 type=NameType(label) if isinstance(label, str) and label in NameType._value2member_map_ else None,
             ))
         built = TocReviewedWork(
-            title=evidence(index, "reviewedWorks", title_info.get("title"), (work_index, "title"), lang=lang),
-            subtitle=evidence(index, "reviewedWorks", title_info.get("subTitle"), (work_index, "subTitle"), lang=lang),
+            title=evidence(
+                index, "reviewedWorks", title_info.get("title"), (work_index, "title"), lang=lang,
+                conf_path=None if work_ti is None else ("reviewedWorks", raw_wi, "titleInfo", work_ti, "title"),
+            ),
+            subtitle=evidence(
+                index, "reviewedWorks", title_info.get("subTitle"), (work_index, "subTitle"), lang=lang,
+                conf_path=None if work_ti is None else ("reviewedWorks", raw_wi, "titleInfo", work_ti, "subTitle"),
+            ),
             agents=tuple(work_agents),
-            citation=evidence(index, "reviewedWorks", work.get("citation"), (work_index, "citation")),
-            etal=evidence(index, "reviewedWorks", work.get("etal"), (work_index, "etal")),
+            citation=evidence(
+                index, "reviewedWorks", work.get("citation"), (work_index, "citation"),
+                conf_path=("reviewedWorks", raw_wi, "citation"),
+            ),
+            etal=evidence(
+                index, "reviewedWorks", work.get("etal"), (work_index, "etal"),
+                conf_path=("reviewedWorks", raw_wi, "etal"),
+            ),
         )
         if built != TocReviewedWork():
             works.append(built)

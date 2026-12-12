@@ -470,3 +470,54 @@ def test_located_boxes_are_in_pixels_of_an_image_of_another_size(tmp_path):
     first = engine.process(pages).entries[0]
 
     assert first.title_toc_page.bbox == BoundingBox(70, 100, 50, 15)
+
+
+def test_entries_to_toc_base_propagates_per_field_logprob_confidences(tmp_path):
+    from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import (
+        entries_to_toc_base,
+        slice_entry_confidences,
+    )
+
+    page = _ocr_page(tmp_path, _line("A", 1, ("Úvod", 100, 80), ("Jan", 220, 60), ("17", 800, 30)))
+    raw_entries = [
+        "skip-non-mapping",
+        {
+            "tocPage": 0,
+            "level": 1,
+            "kind": "item",
+            "titleInfo": [
+                {"title": "Translated", "translated": True, "lang": "eng"},
+                {"title": "Úvod", "lang": "cze"},
+            ],
+            "agents": [
+                {"role": "unknown_role", "name": "Ignored"},
+                {"role": "author", "name": "Jan"},
+            ],
+            "pageReference": "17",
+            "pages": ["17"],
+        },
+    ]
+    confidences = {
+        ("entries", 1, "titleInfo", 0, "title"): 0.61,
+        ("entries", 1, "titleInfo", 1, "title"): 0.82,
+        ("entries", 1, "agents", 1, "name"): 0.73,
+        ("entries", 1, "pageReference"): 0.91,
+        ("entries", 1, "kind"): 0.88,
+    }
+    entries = [e for e in raw_entries if isinstance(e, dict)]
+    toc = entries_to_toc_base(
+        entries,
+        [page],
+        ["0001"],
+        0.95,
+        entry_confidences=slice_entry_confidences(raw_entries, confidences),
+    )
+    [entry] = toc.entries
+    assert entry.title_toc_page.text == "Úvod"
+    assert entry.title_toc_page.confidence == pytest.approx(0.82)
+    assert entry.parallel_titles_toc_page[0].title.confidence == pytest.approx(0.61)
+    assert entry.agents_toc_page[0].name.confidence == pytest.approx(0.73)
+    assert entry.page_reference_toc_page.confidence == pytest.approx(0.91)
+    assert entry.page_number_toc_page.confidence == pytest.approx(0.91)
+    assert entry.kind_toc_page.confidence == pytest.approx(0.88)
+
