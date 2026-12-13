@@ -41,13 +41,13 @@ from metakat.toc.engines.core.toc_extraction.vlm_windowed.windowing import (
     GUTTER_WIDTH,
     SEAM_TILE_SIZE,
     advance,
-    line24_target_size,
     page_seams,
     prompt,
     read_alto,
     reading_regions,
     render_window,
     restore_source_pages,
+    scan_window_size,
     split_window,
     stitch_window,
     window_plan,
@@ -198,11 +198,7 @@ class TocExtractionEngineVLMWindowed:
                         )
                         while pending:
                             base_window, label, stitch_with_previous = pending.popleft()
-                            x0, y0, x1, y1 = base_window["crop"]
-                            size = line24_target_size(
-                                (max(1, round(x1 - x0)), max(1, round(y1 - y0))),
-                                body,
-                            )
+                            size = scan_window_size(base_window["crop"], body, (width, height), image.size)
                             earlier = None
                             page_indices = [scan_index]
                             window = dict(base_window)
@@ -213,6 +209,7 @@ class TocExtractionEngineVLMWindowed:
                                     previous_page_key,
                                     previous_dimensions,
                                     previous_regions,
+                                    previous_image_size=previous_image.size,
                                 )
                                 earlier = previous_image
                                 page_indices = [scan_index - 1, scan_index]

@@ -24,6 +24,7 @@ from metakat.toc.engines.core.toc_extraction.vlm_windowed.windowing import (
     read_alto,
     reading_regions,
     render_window,
+    scan_window_size,
     restore_source_pages,
     split_window,
     stitch_window,
@@ -137,7 +138,9 @@ def test_reading_regions_splits_two_columns_and_spanning_heading():
 
 
 def test_line24_target_size_respects_min_width_and_token_cap():
-    assert line24_target_size((400, 600), 48) == (512, 768)
+    assert line24_target_size((400, 600), 48) == (400, 600)
+    assert line24_target_size((1200, 1800), 96) == (512, 768)
+    assert scan_window_size((0, 0, 600, 900), 48, (1000, 1500), (500, 750)) == (300, 450)
     w, h = line24_target_size((3000, 5000), 24)
     assert max(1, round(w / 32)) * max(1, round(h / 32)) <= 2500
 
@@ -165,6 +168,19 @@ def test_advance_and_restore_source_pages():
     assert [item["tocPage"] for item in restored] == [3, 4]
     with pytest.raises(ValueError, match="Invalid tocPage"):
         restore_source_pages([{"tocPage": 2}], [3, 4])
+
+
+def test_stitched_window_keeps_narrow_previous_crop_at_native_size():
+    window = {"crop": [0, 0, 400, 600], "core": [0, 0, 400, 600], "before": [], "lines": []}
+    previous_regions = [((0, 0, 100, 100), [Line(0, 10, 100, 30, "Previous line")])]
+    stitched = stitch_window(window, (400, 600), "previous", (100, 100), previous_regions,
+                             previous_image_size=(100, 100))
+    assert stitched["previous_parts"][0][1:] == (100, 100)
+    previous = Image.new("RGB", (100, 100), "red")
+    current = Image.new("RGB", (400, 600), "blue")
+    rendered = render_window(current, stitched, 400, 600, previous_image=previous)
+    assert rendered.getpixel((GUTTER_WIDTH + 99, 2)) == (255, 0, 0)
+    assert rendered.getpixel((GUTTER_WIDTH + 100, 2)) == (255, 255, 255)
 
 
 def test_stitched_window_renders_left_stripe_and_horizontal_checker_seam(multipage_toc):

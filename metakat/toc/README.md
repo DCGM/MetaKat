@@ -1380,15 +1380,15 @@ For each selected TOC scan in order:
    ALTO word coordinates, partitions the scan into reading-order regions, and
    plans deterministic windows of up to `max_lines` rows (default `32`, capped
    at 2,200 OCR characters) with up to two context rows above and below.
-2. Each crop is resized with the shared `line24` helper in
-   `metakat.common.vlm.image_preprocessing.line_height_target_size`
-   (`target_line_px=24.0`, `min_width=512`, `max_image_tokens=2500`,
-   `allow_upscale_min_width=True`). A 12-pixel left margin is added with a solid
-   black stripe beside the target rows where entries may start.
+2. Each crop uses its actual scan pixel dimensions and the shared `line24`
+   scaler. It targets 24 px text, with a 512 px width floor where the crop is
+   already that wide and an estimated budget of 2500 visual tokens. Narrow
+   crops retain their native resolution when the budget permits. A 12-pixel
+   left gutter marks the target rows.
 3. On the first window of every TOC scan after the first, the preceding scan's
    last two available OCR rows and corresponding image strips are stitched
-   above the current crop, separated by a 12-pixel horizontal black-and-white
-   checker band whose normalized `y` position (0–1000) is passed in the prompt.
+   above the current crop. Narrow strips are padded to the canvas width. A 12-pixel black-and-white
+   checker band separates the pages. The prompt includes its normalized `y` position (0–1000).
 4. Each window prompt carries the rolling previous TOC context (active
    `headings` and last two `recentItems`), surrounding OCR, and target-region
    coordinates.

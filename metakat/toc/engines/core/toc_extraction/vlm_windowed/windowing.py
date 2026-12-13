@@ -319,7 +319,6 @@ def line24_target_size(
         min_width=min_width,
         max_image_tokens=max_image_tokens,
         patch_size=PATCH,
-        allow_upscale_min_width=True,
     )
 
 
@@ -464,30 +463,35 @@ def stitch_window(
     dimensions: tuple[float, float],
     previous_regions: Sequence[tuple[tuple[float, float, float, float], Sequence[Line]]],
     target_rows: int = 0,
+    *,
+    previous_image_size: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Prepend the previous scan's last two rows in reading order."""
     width, height = size
-    parts: list[tuple[list[float], int]] = []
+    parts: list[tuple[list[float], int, int]] = []
     context: list[str] = []
     target_text: list[str] = []
     target_height = 0
+    image_size = previous_image_size or tuple(max(1, round(d)) for d in dimensions)
     for region in reversed(previous_regions):
         (left, _, right, _), _ = region
         edges, texts = region_rows(region)
         end = len(texts)
         start = end - (target_rows if not parts else 0)
         first = max(0, start - (2 - len(context)))
-        span_x = max(1e-6, right - left)
-        part_height = max(1, round(width * (edges[end] - edges[first]) / span_x))
+        box = [left, edges[first], right, edges[end]]
+        x0, y0, x1, y1 = crop_bounds(box, dimensions, image_size)
+        part_width = min(width, x1 - x0)
+        part_height = max(1, round((y1 - y0) * part_width / (x1 - x0)))
         if target_rows and not parts:
             target_text = texts[start:end]
             denom = max(1e-6, edges[end] - edges[first])
             target_height = round(part_height * (edges[end] - edges[start]) / denom)
         context[:0] = texts[first:start]
-        parts.insert(0, ([left, edges[first], right, edges[end]], part_height))
+        parts.insert(0, (box, part_width, part_height))
         if len(context) == 2:
             break
-    previous_height = sum(part_height for _, part_height in parts)
+    previous_height = sum(part_height for _, _, part_height in parts)
     x0, y0, x1, y1 = window["crop"]
     left, top, right, bottom = window["core"]
     span_x = max(1e-6, x1 - x0)
@@ -530,17 +534,33 @@ def restore_source_pages(
     return result
 
 
+def crop_bounds(crop, page_size, image_size):
+    """Map ALTO coordinates to a nonempty crop in scan pixels."""
+    width, height = page_size
+    iw, ih = image_size
+    x0, y0, x1, y1 = crop
+    left = max(0, min(iw - 1, round(x0 * iw / width))) if width > 0 else 0
+    top = max(0, min(ih - 1, round(y0 * ih / height))) if height > 0 else 0
+    right = max(left + 1, min(iw, round(x1 * iw / width))) if width > 0 else iw
+    bottom = max(top + 1, min(ih, round(y1 * ih / height))) if height > 0 else ih
+    return left, top, right, bottom
+
+
+def scan_window_size(crop, body, page_size, image_size):
+    """Size the actual scan crop using OCR height converted to scan pixels."""
+    left, top, right, bottom = crop_bounds(crop, page_size, image_size)
+    if body is not None and page_size[1] > 0:
+        body *= image_size[1] / page_size[1]
+    return line24_target_size((right - left, bottom - top), body)
+
+
 def crop_image(image, crop: Sequence[float], width: float, height: float, size: tuple[int, int] | None = None):
     from PIL import Image
 
-    iw, ih = image.size
-    x0, y0, x1, y1 = crop
-    left = max(0, min(iw, round(x0 * iw / width))) if width > 0 else 0
-    top = max(0, min(ih, round(y0 * ih / height))) if height > 0 else 0
-    right = max(left + 1, min(iw, round(x1 * iw / width))) if width > 0 else iw
-    bottom = max(top + 1, min(ih, round(y1 * ih / height))) if height > 0 else ih
-    cropped = image.crop((left, top, right, bottom))
-    return cropped.resize(size, Image.Resampling.LANCZOS) if size else cropped
+    cropped = image.crop(crop_bounds(crop, (width, height), image.size))
+    if size is None or size == cropped.size:
+        return cropped
+    return cropped.resize(size, Image.Resampling.LANCZOS)
 
 
 def mark_window(image, window: Mapping[str, Any]):
@@ -591,10 +611,10 @@ def render_window(
     (seam,) = window["page_seams"]
     content_width, content_height = window["content_width"], window["content_height"]
     current = crop_image(image, window["current_crop"], width, height, (content_width, content_height - seam))
-    canvas = Image.new("RGB", (content_width, content_height))
+    canvas = Image.new("RGB", (content_width, content_height), "white")
     top = 0
-    for part_box, part_height in window["previous_parts"]:
-        previous = crop_image(previous_image, part_box, *window["previous_dimensions"], (content_width, part_height))
+    for part_box, part_width, part_height in window["previous_parts"]:
+        previous = crop_image(previous_image, part_box, *window["previous_dimensions"], (part_width, part_height))
         canvas.paste(previous, (0, top))
         top += part_height
     canvas.paste(current, (0, seam))

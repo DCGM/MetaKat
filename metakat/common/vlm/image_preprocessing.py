@@ -254,11 +254,9 @@ def line_height_target_size(
     lands at `target_line_px` (default 24 px), without shrinking width below
     `min_width`, and caps total size by `max_image_tokens` visual patches.
 
-    When `allow_upscale_min_width` is False (whole-page scans, e.g. article
-    opening detection), scale is clamped to `<= 1.0` so images are never
-    upscaled. When True (cropped windows, e.g. windowed TOC extraction), narrow
-    crops under `min_width` are upscaled to `min_width` before applying the
-    visual-token cap.
+    By default the scale is clamped to `<= 1.0`. Opting into
+    `allow_upscale_min_width` enlarges narrow inputs to `min_width` before
+    applying the visual-token budget.
     """
     if target_line_px <= 0:
         raise ValueError("target_line_px must be positive")
