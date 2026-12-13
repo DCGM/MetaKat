@@ -115,10 +115,10 @@ def test_line_height_target_size_matches_fine_tuned_vlm_modes():
     assert line_height_target_size((2000, 3000), 48.0) == (1000, 1500)
     # Custom target_line_px (e.g. 32 px).
     assert line_height_target_size((2000, 3000), 64.0, target_line_px=32.0) == (1000, 1500)
-    # Whole-page mode (default): never upscales narrow scans past 1.0.
-    assert line_height_target_size((400, 600), 48.0, allow_upscale_min_width=False) == (400, 600)
-    # Windowed-crop mode: upscales narrow crops to min_width=512.
-    assert line_height_target_size((400, 600), 48.0, allow_upscale_min_width=True) == (512, 768)
+    assert line_height_target_size((400, 600), 48.0) == (400, 600)
+    assert line_height_target_size((1800, 1200), 96.0) == (768, 512)
+    assert line_height_target_size((1200, 1800), 96.0) == (512, 768)
+    assert line_height_target_size((1600, 1600), 96.0) == (627, 627)
     # Visual token cap (<= 2500 patches at 32 px).
     w, h = line_height_target_size((3000, 5000), 24.0)
     assert image_tokens(w, h) <= 2500

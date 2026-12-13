@@ -15,7 +15,6 @@ import io
 import logging
 from collections import deque
 from collections.abc import Mapping, Sequence
-from statistics import median
 from typing import Any
 
 from metakat.common.vlm.client import (
@@ -29,6 +28,7 @@ from metakat.common.vlm.client import (
 from metakat.toc.engines.core.pipeline_utils import toc_page_to_image
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMCallReport, VLMImageSize
+from metakat.common.vlm.image_preprocessing import body_text_height
 from metakat.engine_config import require_config_mapping, require_known_keys
 from metakat.toc.engines.core.models import TocBase, TocPageInput
 from metakat.toc.engines.core.toc_extraction.engine_vlm_prompts import (
@@ -183,9 +183,9 @@ class TocExtractionEngineVLMWindowed:
                         previous_page_key = ""
                         continue
 
-                    body = median(line.y1 - line.y0 for line in lines) if lines else 24.0
                     with Image.open(page.image_path) as opened:
                         image = opened.convert("RGB")
+                    body = body_text_height(page.alto_path, image.size)
 
                     try:
                         pending: deque[tuple[dict[str, Any], str, bool]] = deque(

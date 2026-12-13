@@ -34,7 +34,7 @@ This module holds both VLM image-sizing modes used across MetaKat:
    - scales by the *character-weighted median body* text line height
      (`body_text_height`, no OCR confidence filter) so body text lands at
      `target_line_px` (default `24.0` px);
-   - guards narrow inputs with `min_width` (default `512` px);
+   - preserves a minimum image area when the source has enough pixels;
    - caps total image size by visual-token budget (`max_image_tokens=2500`
      at `patch_size=32` px for Qwen3.5).
 """
@@ -66,7 +66,7 @@ MIN_TEXT_CHARACTERS = 3
 
 # Defaults for fine-tuned local Qwen3.5 VLM engines (e.g. line24 + OCR).
 DEFAULT_LINE_HEIGHT_PX = 24.0
-DEFAULT_LINE_HEIGHT_MIN_WIDTH = 512
+DEFAULT_LINE_HEIGHT_MIN_PIXELS = 512 * 768
 DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS = 2500
 DEFAULT_VISUAL_PATCH_SIZE = 32
 
@@ -243,25 +243,19 @@ def line_height_target_size(
     body_height: Optional[float],
     *,
     target_line_px: float = DEFAULT_LINE_HEIGHT_PX,
-    min_width: int = DEFAULT_LINE_HEIGHT_MIN_WIDTH,
+    min_pixels: int = DEFAULT_LINE_HEIGHT_MIN_PIXELS,
     max_image_tokens: int = DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS,
     patch_size: int = DEFAULT_VISUAL_PATCH_SIZE,
-    allow_upscale_min_width: bool = False,
 ) -> tuple[int, int]:
-    """Compute target `(width, height)` for fine-tuned local VLM line-height resizing.
+    """Aim for the OCR line height subject to an area floor and token ceiling.
 
-    Scales an image (or cropped window) so body text of height `body_height` px
-    lands at `target_line_px` (default 24 px), without shrinking width below
-    `min_width`, and caps total size by `max_image_tokens` visual patches.
-
-    By default the scale is clamped to `<= 1.0`. Opting into
-    `allow_upscale_min_width` enlarges narrow inputs to `min_width` before
-    applying the visual-token budget.
+    Preserve aspect ratio and never enlarge the source. The token ceiling
+    takes precedence when it conflicts with the area floor.
     """
     if target_line_px <= 0:
         raise ValueError("target_line_px must be positive")
-    if min_width < 0:
-        raise ValueError("min_width must be non-negative")
+    if min_pixels < 0:
+        raise ValueError("min_pixels must be non-negative")
     if max_image_tokens <= 0:
         raise ValueError("max_image_tokens must be positive")
 
@@ -271,14 +265,30 @@ def line_height_target_size(
     else:
         scale = 1.0
 
-    if width > 0 and min_width > 0 and width * scale < min_width:
-        min_width_scale = min_width / width
-        scale = min_width_scale if allow_upscale_min_width else min(1.0, min_width_scale)
+    if width <= 0 or height <= 0:
+        raise ValueError("image dimensions must be positive")
+    scale = min(1.0, max(scale, math.sqrt(min_pixels / (width * height))))
 
-    tokens = image_tokens(width * scale, height * scale, patch_size=patch_size)
-    if tokens > max_image_tokens:
-        scale *= math.sqrt(max_image_tokens / tokens)
-    return max(1, round(width * scale)), max(1, round(height * scale))
+    def scaled_size(factor):
+        return max(1, round(width * factor)), max(1, round(height * factor))
+
+    target = scaled_size(scale)
+    tokens = image_tokens(*target, patch_size=patch_size)
+    if tokens <= max_image_tokens:
+        return target
+
+    # Rounded grid dimensions can still exceed the budget after area scaling.
+    high = scale
+    low = scale * math.sqrt(max_image_tokens / tokens)
+    if image_tokens(*scaled_size(low), patch_size=patch_size) > max_image_tokens:
+        high, low = low, 0.0
+    for _ in range(32):
+        midpoint = (low + high) / 2
+        if image_tokens(*scaled_size(midpoint), patch_size=patch_size) <= max_image_tokens:
+            low = midpoint
+        else:
+            high = midpoint
+    return scaled_size(low)
 
 
 def resize_to_line_height(
@@ -286,10 +296,9 @@ def resize_to_line_height(
     body_height: Optional[float],
     *,
     target_line_px: float = DEFAULT_LINE_HEIGHT_PX,
-    min_width: int = DEFAULT_LINE_HEIGHT_MIN_WIDTH,
+    min_pixels: int = DEFAULT_LINE_HEIGHT_MIN_PIXELS,
     max_image_tokens: int = DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS,
     patch_size: int = DEFAULT_VISUAL_PATCH_SIZE,
-    allow_upscale_min_width: bool = False,
 ) -> Any:
     """Resize a PIL Image using `line_height_target_size` and LANCZOS resampling."""
     from PIL import Image
@@ -298,10 +307,9 @@ def resize_to_line_height(
         image.size,
         body_height,
         target_line_px=target_line_px,
-        min_width=min_width,
+        min_pixels=min_pixels,
         max_image_tokens=max_image_tokens,
         patch_size=patch_size,
-        allow_upscale_min_width=allow_upscale_min_width,
     )
     if target == image.size:
         return image

@@ -126,8 +126,8 @@ therefore do not use the `image_preprocessing` resizer above but other helpers i
   Unlike the resizer above, they apply no confidence filter, matching the
   training preprocessing.
 - `line_height_target_size` scales the image so that the body text is
-  `target_line_px` (24) high. The width floor (`min_width=512`) applies when
-  the source is at least that wide. The estimated visual-token budget
+  `target_line_px` (24) high. The area floor (`min_pixels=393216`) applies when
+  the source has at least that many pixels. The estimated visual-token budget
   (`max_image_tokens=2500`, 32 px per axis) can reduce the size further.
   The local whole-page and TOC engines use downsample-only sizing.
 - `resize_to_line_height` applies that size to a PIL image with LANCZOS

@@ -140,7 +140,7 @@ def test_reading_regions_splits_two_columns_and_spanning_heading():
 def test_line24_target_size_respects_min_width_and_token_cap():
     assert line24_target_size((400, 600), 48) == (400, 600)
     assert line24_target_size((1200, 1800), 96) == (512, 768)
-    assert scan_window_size((0, 0, 600, 900), 48, (1000, 1500), (500, 750)) == (300, 450)
+    assert scan_window_size((0, 0, 600, 900), 24, (1000, 1500), (500, 750)) == (300, 450)
     w, h = line24_target_size((3000, 5000), 24)
     assert max(1, round(w / 32)) * max(1, round(h / 32)) <= 2500
 

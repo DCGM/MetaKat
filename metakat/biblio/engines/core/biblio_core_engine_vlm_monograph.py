@@ -7,7 +7,7 @@ format:
 
 - one page per request, with a single `user` message carrying the page's ALTO
   OCR text (`alto_text`) and its `line24`-scaled image (`body_text_height` +
-  `line_height_target_size` with `target_line_px=24.0`, `min_width=512`,
+  `line_height_target_size` with `target_line_px=24.0`, `min_pixels=393216`,
   `max_image_tokens=2500`, no upscaling);
 - no system prompt;
 - sparse structured JSON parsed with `page_from_reply()` and aligned back to
@@ -52,9 +52,8 @@ from metakat.common.vlm import (
     parse_vlm_confidence,
 )
 from metakat.common.vlm.image_preprocessing import (
-    DEFAULT_LINE_HEIGHT_PX,
     body_text_height,
-    line_height_target_size,
+    resize_to_line_height,
 )
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.report import VLMImageSize
@@ -76,15 +75,8 @@ def line24_page_image(page: BiblioPage) -> VLMImage:
     with Image.open(page.image) as image:
         width, height = image.size
         body_height = body_text_height(page.alto, (width, height)) if page.alto is not None else None
-        size = line_height_target_size(
-            (width, height),
-            body_height,
-            target_line_px=DEFAULT_LINE_HEIGHT_PX,
-            allow_upscale_min_width=False,
-        )
-        rgb = image.convert("RGB")
-        if size != (width, height):
-            rgb = rgb.resize(size, Image.Resampling.LANCZOS)
+        rgb = resize_to_line_height(image.convert("RGB"), body_height)
+        size = rgb.size
         buffer = io.BytesIO()
         rgb.save(buffer, format="JPEG", quality=95)
     data = base64.b64encode(buffer.getvalue()).decode("ascii")

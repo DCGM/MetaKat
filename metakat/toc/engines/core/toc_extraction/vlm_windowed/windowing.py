@@ -15,7 +15,7 @@ from typing import Any, Mapping, Sequence
 
 from metakat.common.vlm.image_preprocessing import (
     DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS,
-    DEFAULT_LINE_HEIGHT_MIN_WIDTH,
+    DEFAULT_LINE_HEIGHT_MIN_PIXELS,
     DEFAULT_LINE_HEIGHT_PX,
     DEFAULT_VISUAL_PATCH_SIZE,
     image_tokens,
@@ -24,7 +24,7 @@ from metakat.common.vlm.image_preprocessing import (
 
 PATCH = DEFAULT_VISUAL_PATCH_SIZE
 DEFAULT_MAX_LINES = 32
-DEFAULT_MIN_WIDTH = DEFAULT_LINE_HEIGHT_MIN_WIDTH
+DEFAULT_MIN_PIXELS = DEFAULT_LINE_HEIGHT_MIN_PIXELS
 DEFAULT_MAX_IMAGE_TOKENS = DEFAULT_LINE_HEIGHT_MAX_IMAGE_TOKENS
 
 GUTTER_WIDTH = 12
@@ -308,7 +308,7 @@ def line24_target_size(
     size: tuple[float, float],
     body: float | None,
     *,
-    min_width: int = DEFAULT_MIN_WIDTH,
+    min_pixels: int = DEFAULT_MIN_PIXELS,
     max_image_tokens: int = DEFAULT_MAX_IMAGE_TOKENS,
 ) -> tuple[int, int]:
     """Compute the line24 target (width, height) matching Qwen3.5 TOC training."""
@@ -316,7 +316,7 @@ def line24_target_size(
         size,
         body,
         target_line_px=DEFAULT_LINE_HEIGHT_PX,
-        min_width=min_width,
+        min_pixels=min_pixels,
         max_image_tokens=max_image_tokens,
         patch_size=PATCH,
     )
@@ -547,10 +547,8 @@ def crop_bounds(crop, page_size, image_size):
 
 
 def scan_window_size(crop, body, page_size, image_size):
-    """Size the actual scan crop using OCR height converted to scan pixels."""
+    """Size the actual scan crop using body text height in scan pixels."""
     left, top, right, bottom = crop_bounds(crop, page_size, image_size)
-    if body is not None and page_size[1] > 0:
-        body *= image_size[1] / page_size[1]
     return line24_target_size((right - left, bottom - top), body)
 
 

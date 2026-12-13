@@ -8,7 +8,7 @@ format:
 - one page per request, with a single `user` message carrying the page's
   body-text-cut ALTO OCR text (`body_text_cut`) and its `line24`-scaled image
   (`body_text_height` + `line_height_target_size` with `target_line_px=24.0`,
-  `min_width=512`, `max_image_tokens=2500`, no upscaling);
+  `min_pixels=393216`, `max_image_tokens=2500`, no upscaling);
 - no system prompt;
 - sparse structured JSON parsed with `page_from_reply()` and aligned back to
   that page's ALTO words via `_text_aligner()`;

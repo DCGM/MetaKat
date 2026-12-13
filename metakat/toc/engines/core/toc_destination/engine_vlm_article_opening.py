@@ -26,9 +26,8 @@ from metakat.common.vlm.client import (
     parse_vlm_confidence,
 )
 from metakat.common.vlm.image_preprocessing import (
-    DEFAULT_LINE_HEIGHT_PX,
-    line_height_target_size,
-    weighted_median_line_height,
+    body_text_height,
+    resize_to_line_height,
 )
 from metakat.common.vlm.local_server import serve
 from metakat.common.vlm.logprobs import mean_confidence
@@ -137,36 +136,27 @@ def _forced_response_schema(min_items: int = 1) -> dict:
 
 
 def read_ocr(alto_path):
-    """Use ALTO line order and character-weighted body height as in training."""
+    """Keep the ALTO text in reading order for the user prompt."""
     root = ElementTree.parse(alto_path).getroot()
-    lines, heights = [], []
+    lines = []
     for line in root.findall(".//{*}TextLine"):
         words = [word.get("CONTENT") for word in line.findall("{*}String") if word.get("CONTENT")]
         if not words:
             continue
         lines.append(" ".join(words))
-        chars = sum(map(len, words))
-        height = float(line.get("HEIGHT") or 0)
-        if chars >= 3 and height > 0:
-            heights.append((height, chars))
-    return "\n".join(lines), weighted_median_line_height(heights)
+    return "\n".join(lines)
 
 
-def line24_image(page, body_height):
+def line24_image(page):
     from PIL import Image
 
     with Image.open(page.image_path) as image:
         width, height = image.size
-        if body_height and page.alto_dimensions is not None:
-            body_height *= height / page.alto_dimensions.height
-        size = line_height_target_size(
-            (width, height),
-            body_height,
-            target_line_px=DEFAULT_LINE_HEIGHT_PX,
-            allow_upscale_min_width=False,
-        )
+        body = body_text_height(page.alto_path, image.size)
+        resized = resize_to_line_height(image.convert("RGB"), body)
+        size = resized.size
         buffer = io.BytesIO()
-        image.convert("RGB").resize(size, Image.Resampling.LANCZOS).save(buffer, format="JPEG", quality=95)
+        resized.save(buffer, format="JPEG", quality=95)
     data = base64.b64encode(buffer.getvalue()).decode("ascii")
     return VLMImage(f"data:image/jpeg;base64,{data}", VLMImageSize(original=(width, height), sent=size))
 
@@ -263,8 +253,8 @@ class TocDestinationEngineVLMArticleOpening:
                     client = normal_client
                     schema = _RESPONSE_SCHEMA
                     request_id = page.page_key
-                ocr, body = read_ocr(page.alto_path)
-                image = line24_image(page, body)
+                ocr = read_ocr(page.alto_path)
+                image = line24_image(page)
                 try:
                     reply = client.request(
                         [VLMPrompt("user", ocr)],

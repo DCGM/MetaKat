@@ -207,8 +207,8 @@ class TocDestinationEngineVLMChapterOpening:
                     client = normal_client
                     schema = _RESPONSE_SCHEMA
                     request_id = page.page_key
-                ocr, body = read_ocr(page.alto_path)
-                image = line24_image(page, body)
+                ocr = read_ocr(page.alto_path)
+                image = line24_image(page)
                 try:
                     reply = client.request(
                         [VLMPrompt("user", ocr)],

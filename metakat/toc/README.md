@@ -1381,8 +1381,8 @@ For each selected TOC scan in order:
    plans deterministic windows of up to `max_lines` rows (default `32`, capped
    at 2,200 OCR characters) with up to two context rows above and below.
 2. Each crop uses its actual scan pixel dimensions and the shared `line24`
-   scaler. It targets 24 px text, with a 512 px width floor where the crop is
-   already that wide and an estimated budget of 2500 visual tokens. Narrow
+   scaler. It targets 24 px text, with a minimum area of 393,216 pixels where the source
+   has enough pixels and an estimated budget of 2500 visual tokens. Narrow
    crops retain their native resolution when the budget permits. A 12-pixel
    left gutter marks the target rows.
 3. On the first window of every TOC scan after the first, the preceding scan's

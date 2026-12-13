@@ -127,7 +127,7 @@ def test_single_page_extraction_and_alignment(tmp_path):
     assert span.reading.agents[0].name.alto.words == ("W2", "W3")
     assert span.reading.publications[0].date_issued.text == "1855"
 
-    # Prompt has single user message (no system prompt) with ALTO text and line24 image (48px -> 24px => 500x750, min_width=512 -> 512x768)
+    # Prompt has single user message (no system prompt) with ALTO text and line24 image (48px -> 24px => 500x750, min_pixels=393216 -> 512x768)
     assert len(endpoint.requests) == 1
     messages = endpoint.requests[0]["messages"]
     assert [m["role"] for m in messages] == ["user"]
