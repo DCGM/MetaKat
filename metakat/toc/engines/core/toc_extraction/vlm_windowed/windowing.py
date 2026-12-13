@@ -592,6 +592,54 @@ def mark_window(image, window: Mapping[str, Any]):
     return canvas
 
 
+def fit_marked_window(window, size):
+    """Fit the entire view, including its fixed-width gutter and seams."""
+    parts = window.get("previous_parts", ())
+    seams = page_seams(window)
+
+    def dimensions(scale):
+        width, height = (max(1, round(length * scale)) for length in size)
+        strips = [
+            (box, max(1, round(part_width * scale)), max(1, round(part_height * scale)))
+            for box, part_width, part_height in parts
+        ]
+        return width, height, strips
+
+    def fits(scale):
+        width, height, strips = dimensions(scale)
+        height += sum(part[2] for part in strips)
+        return image_tokens(*marked_size(width, height, len(seams))) <= DEFAULT_MAX_IMAGE_TOKENS
+
+    if fits(1):
+        return window, size
+    low, high = 0.0, 1.0
+    for _ in range(32):
+        midpoint = (low + high) / 2
+        if fits(midpoint):
+            low = midpoint
+        else:
+            high = midpoint
+    width, height, strips = dimensions(low)
+    if not strips:
+        return window, (width, height)
+
+    (old_seam,) = seams
+    seam = sum(part[2] for part in strips)
+    old_width, old_height = window["content_width"], window["content_height"]
+    left, top, right, bottom = window["core"]
+
+    def map_row(row):
+        if row < old_seam:
+            return seam + (row - old_seam) * strips[-1][2] / parts[-1][2]
+        return seam + (row - old_seam) * height / (old_height - old_seam)
+
+    return dict(
+        window, crop=[0, 0, width, seam + height],
+        core=[left * width / old_width, map_row(top), right * width / old_width, map_row(bottom)],
+        page_seams=[seam], content_width=width, content_height=seam + height, previous_parts=strips,
+    ), (width, height)
+
+
 def render_window(
     image,
     window: Mapping[str, Any],

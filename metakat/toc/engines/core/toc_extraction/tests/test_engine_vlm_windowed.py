@@ -19,6 +19,7 @@ from metakat.toc.engines.core.toc_extraction.vlm_windowed.windowing import (
     SEAM_TILE_SIZE,
     Line,
     advance,
+    fit_marked_window,
     line24_target_size,
     prompt,
     read_alto,
@@ -181,6 +182,26 @@ def test_stitched_window_keeps_narrow_previous_crop_at_native_size():
     rendered = render_window(current, stitched, 400, 600, previous_image=previous)
     assert rendered.getpixel((GUTTER_WIDTH + 99, 2)) == (255, 0, 0)
     assert rendered.getpixel((GUTTER_WIDTH + 100, 2)) == (255, 255, 255)
+
+
+@pytest.mark.parametrize("with_previous", [False, True])
+def test_final_toc_image_fits_visual_budget(with_previous):
+    size = (1615, 1599)
+    window = {"crop": [0, 0, *size], "core": [0, 0, *size], "before": [], "lines": []}
+    previous = None
+    if with_previous:
+        previous = Image.new("RGB", (1600, 512), "red")
+        previous_regions = [((0, 0, 1600, 512), [Line(0, 0, 1600, 512, "Previous line")])]
+        window = stitch_window(window, size, "previous", previous.size, previous_regions,
+                               previous_image_size=previous.size)
+    image = Image.new("RGB", size, "blue")
+    fitted, fitted_size = fit_marked_window(window, size)
+    rendered = render_window(image, fitted, *size, fitted_size, previous)
+    assert fitted_size != size
+    assert round(rendered.width / 32) * round(rendered.height / 32) <= 2500
+    if with_previous:
+        assert fitted["page_seams"][0] == sum(part[2] for part in fitted["previous_parts"])
+        assert fitted["core"][1] == fitted["page_seams"][0]
 
 
 def test_stitched_window_renders_left_stripe_and_horizontal_checker_seam(multipage_toc):

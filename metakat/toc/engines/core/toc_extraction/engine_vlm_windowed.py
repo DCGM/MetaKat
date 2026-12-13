@@ -41,6 +41,7 @@ from metakat.toc.engines.core.toc_extraction.vlm_windowed.windowing import (
     GUTTER_WIDTH,
     SEAM_TILE_SIZE,
     advance,
+    fit_marked_window,
     page_seams,
     prompt,
     read_alto,
@@ -214,6 +215,7 @@ class TocExtractionEngineVLMWindowed:
                                 earlier = previous_image
                                 page_indices = [scan_index - 1, scan_index]
 
+                            window, size = fit_marked_window(window, size)
                             rendered = render_window(image, window, width, height, size, earlier)
                             window["content_width"] = rendered.width - GUTTER_WIDTH
                             window["content_height"] = rendered.height - len(page_seams(window)) * SEAM_TILE_SIZE
